@@ -47,3 +47,13 @@
   في `artifacts/hf/model/manifests/threshold6_report.json` (منحنى
   validation كامل)، والبيانات في `validation6_threshold.jsonl` و
   `shift6_evaluation.jsonl` (تقييم فقط) و`cycle6_fresh_training.jsonl`.
+- خط بيانات التشغيل (`training/operational.py`، توثيق
+  `training/OPERATIONAL.md`): مسجّل يلتقط سياق ما قبل القرار بحقول
+  مسموحة فقط عند الإرسال (معلمات/أسرار/معرفات خام لا تمرّ أبدًا؛
+  الفاعل والمورد تجزئة بملح خارج المستودع)، واستخراج من سجل التدقيق
+  (SQLite/JSONL) يوسم من النتيجة الفعلية والمصالحة الموثقة والطعن
+  الموثق، ويستبعد `unknown_outcome` غير المصالَح ويحسبه منفصلًا بلا
+  تخمين. بوابات جودة ترفض بصوت عالٍ، فصل زمني 70/15/15، تجميد
+  ببصمة sha256 وتوقيع Ed25519، وCLI ‏collect/report/freeze.
+  **لا بيانات إنتاج بعد** — مختبر على تشغيل gateway محلي فعلي موسوم
+  `operational_local_test`.

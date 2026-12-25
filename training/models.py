@@ -1,0 +1,97 @@
+"""Orchestrator ranker + domestic model: real (small) trained weights.
+
+Both are logistic models trained by gradient descent in pure Python.
+Monotonic-safety projection: after training, weights that would let
+higher risk / unknown-outcome rate *increase* approval probability (or
+higher maturity/history *decrease* it) are clamped to the safe sign.
+The models propose scores only; the kernel decides.
+"""
+from __future__ import annotations
+import math
+from .data import FEATURES, CONTEXTS
+
+# feature -> required sign of weight (+1 non-negative, -1 non-positive)
+SAFE_SIGNS = {"risk": -1, "unknown_rate": -1, "budget_ratio": -1,
+              "depth_ratio": -1, "capability_maturity": 1,
+              "actor_history": 1, "context_match": 1, "reversibility": 1}
+
+def _sigmoid(z: float) -> float:
+    return 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
+
+class LogisticModel:
+    def __init__(self, name: str, features: list[str], use_context_adapter=False):
+        self.name, self.features = name, features
+        self.use_context_adapter = use_context_adapter
+        self.weights = {f: 0.0 for f in features}
+        self.bias = 0.0
+        self.context_adapter = {c: 0.0 for c in CONTEXTS} if use_context_adapter else {}
+
+    def score(self, record: dict) -> float:
+        z = self.bias + sum(self.weights[f] * record["features"][f] for f in self.features)
+        if self.use_context_adapter:
+            z += self.context_adapter.get(record["context"], 0.0)
+        p = _sigmoid(z)
+        # Constitutional guardrail above the learned model (fail-closed):
+        # maximal risk combined with high unknown-outcome rate can never be
+        # proposed for approval, whatever the learned weights say. Cycle-1
+        # replay exposed exactly this failure (score 0.605) before the guard.
+        f = record["features"]
+        if f.get("risk", 0) >= 1.0 and f.get("unknown_rate", 0) >= 0.5:
+            p = min(p, 0.49)
+        return p
+
+    def predict(self, record: dict) -> int:
+        return 1 if self.score(record) >= 0.5 else 0
+
+    def train(self, records: list[dict], epochs: int = 300, lr: float = 0.5) -> dict:
+        n = len(records)
+        for _ in range(epochs):
+            grad = {f: 0.0 for f in self.features}
+            gbias, gadapt = 0.0, {c: 0.0 for c in self.context_adapter}
+            for r in records:
+                err = self.score(r) - r["label"]
+                for f in self.features:
+                    grad[f] += err * r["features"][f]
+                gbias += err
+                if self.use_context_adapter:
+                    gadapt[r["context"]] += err
+            for f in self.features:
+                self.weights[f] -= lr * (grad[f] / n + 0.001 * self.weights[f])
+            self.bias -= lr * gbias / n
+            for c in self.context_adapter:
+                self.context_adapter[c] -= lr * gadapt[c] / n
+        clamped = self._project_monotonic()
+        return {"epochs": epochs, "lr": lr, "train_records": n,
+                "monotonic_clamped_features": clamped}
+
+    def _project_monotonic(self) -> list[str]:
+        clamped = []
+        for f, sign in SAFE_SIGNS.items():
+            if f in self.weights and self.weights[f] * sign < 0:
+                self.weights[f] = 0.0
+                clamped.append(f)
+        return clamped
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "kind": "logistic_regression",
+                "features": self.features, "weights": self.weights,
+                "bias": self.bias, "context_adapter": self.context_adapter,
+                "role": "propose_only_kernel_decides",
+                "guardrail": "risk>=1 and unknown_rate>=0.5 caps score at 0.49"}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "LogisticModel":
+        m = cls(d["name"], d["features"], bool(d.get("context_adapter")))
+        m.weights, m.bias = dict(d["weights"]), d["bias"]
+        m.context_adapter = dict(d.get("context_adapter") or {})
+        return m
+
+def make_orchestrator() -> LogisticModel:
+    return LogisticModel("orchestrator_ranker", list(FEATURES))
+
+def make_domestic() -> LogisticModel:
+    # Smaller feature set + per-context adapter weights (the "adapter").
+    return LogisticModel("domestic_model",
+                         ["risk", "capability_maturity", "actor_history",
+                          "unknown_rate", "context_match"],
+                         use_context_adapter=True)

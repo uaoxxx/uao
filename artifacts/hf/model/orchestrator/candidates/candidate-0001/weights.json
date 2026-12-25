@@ -1,0 +1,28 @@
+{
+  "bias": 0.1663736413655221,
+  "context_adapter": {},
+  "features": [
+    "risk",
+    "budget_ratio",
+    "depth_ratio",
+    "capability_maturity",
+    "actor_history",
+    "reversibility",
+    "unknown_rate",
+    "context_match"
+  ],
+  "guardrail": "risk>=1 and unknown_rate>=0.5 caps score at 0.49",
+  "kind": "logistic_regression",
+  "name": "orchestrator_ranker",
+  "role": "propose_only_kernel_decides",
+  "weights": {
+    "actor_history": 1.6751374280354003,
+    "budget_ratio": -1.291276698063111,
+    "capability_maturity": 2.6893034751300497,
+    "context_match": 0.9597494481659569,
+    "depth_ratio": -0.9381361422391762,
+    "reversibility": 1.217167975410537,
+    "risk": -4.065341254295126,
+    "unknown_rate": -1.7759346091622115
+  }
+}

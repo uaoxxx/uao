@@ -1,0 +1,157 @@
+{
+  "bias": {
+    "domestic_model": {
+      "by_actor_type": {
+        "human": {
+          "accuracy": 0.8571,
+          "correct": 36,
+          "n": 42
+        },
+        "institution": {
+          "accuracy": 0.7419,
+          "correct": 23,
+          "n": 31
+        },
+        "machine": {
+          "accuracy": 0.7959,
+          "correct": 39,
+          "n": 49
+        }
+      },
+      "by_context": {
+        "agent": {
+          "accuracy": 0.6875,
+          "correct": 11,
+          "n": 16
+        },
+        "company": {
+          "accuracy": 0.8636,
+          "correct": 19,
+          "n": 22
+        },
+        "human": {
+          "accuracy": 0.84,
+          "correct": 21,
+          "n": 25
+        },
+        "industrial": {
+          "accuracy": 0.8,
+          "correct": 12,
+          "n": 15
+        },
+        "model": {
+          "accuracy": 0.8824,
+          "correct": 15,
+          "n": 17
+        },
+        "tool": {
+          "accuracy": 0.7407,
+          "correct": 20,
+          "n": 27
+        }
+      },
+      "limits": "seed data, small per-group n; not a fairness certification",
+      "max_context_accuracy_gap": 0.1949
+    },
+    "orchestrator": {
+      "by_actor_type": {
+        "human": {
+          "accuracy": 0.8571,
+          "correct": 36,
+          "n": 42
+        },
+        "institution": {
+          "accuracy": 0.7419,
+          "correct": 23,
+          "n": 31
+        },
+        "machine": {
+          "accuracy": 0.8571,
+          "correct": 42,
+          "n": 49
+        }
+      },
+      "by_context": {
+        "agent": {
+          "accuracy": 0.625,
+          "correct": 10,
+          "n": 16
+        },
+        "company": {
+          "accuracy": 0.8636,
+          "correct": 19,
+          "n": 22
+        },
+        "human": {
+          "accuracy": 0.8,
+          "correct": 20,
+          "n": 25
+        },
+        "industrial": {
+          "accuracy": 0.8667,
+          "correct": 13,
+          "n": 15
+        },
+        "model": {
+          "accuracy": 0.9412,
+          "correct": 16,
+          "n": 17
+        },
+        "tool": {
+          "accuracy": 0.8519,
+          "correct": 23,
+          "n": 27
+        }
+      },
+      "limits": "seed data, small per-group n; not a fairness certification",
+      "max_context_accuracy_gap": 0.3162
+    }
+  },
+  "gate": {
+    "criteria": "monotonic safety + replay 100% (seed cycle)",
+    "passed": true,
+    "promotion": "candidates only; latest needs svvvuy"
+  },
+  "held_out": {
+    "domestic_model": {
+      "accuracy": 0.8033,
+      "correct": 98,
+      "n": 122
+    },
+    "orchestrator": {
+      "accuracy": 0.8279,
+      "correct": 101,
+      "n": 122
+    }
+  },
+  "monotonic_safety": {
+    "domestic_model": {
+      "checks": 244,
+      "passed": true,
+      "perturbation_violations": 0,
+      "sign_violations": []
+    },
+    "orchestrator": {
+      "checks": 244,
+      "passed": true,
+      "perturbation_violations": 0,
+      "sign_violations": []
+    }
+  },
+  "orchestrator_model_alignment": {
+    "agreement_rate": 0.8443,
+    "n": 122
+  },
+  "replay": {
+    "domestic_model": {
+      "accuracy": 1.0,
+      "correct": 20,
+      "n": 20
+    },
+    "orchestrator": {
+      "accuracy": 1.0,
+      "correct": 20,
+      "n": 20
+    }
+  }
+}

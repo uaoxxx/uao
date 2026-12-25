@@ -1,0 +1,207 @@
+import os, sys, time, unittest, uuid
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+from uaoxxx.categories import Authority, Capability, Effect, Evidence, Principal, canonical_json
+from uaoxxx.client import ActorKey
+from uaoxxx.crypto import verify_ed25519, verify_sshsig
+from uaoxxx.delegation import DelegationAuthority, attenuation_violations
+from uaoxxx.errors import *
+from uaoxxx.kernel import Kernel
+from uaoxxx.shell import MockAdapter
+
+def make_kernel():
+    k = Kernel()
+    key = ActorKey()
+    alice = k.register_principal(Principal("alice", "agent", "human-alice", key.public_key_hex))
+    bob = k.register_principal(Principal("bob", "human", "human-bob"))
+    auth = k.grant("alice", ["echo", "pay", "read"], resources=["r1"], risk_ceiling="R3")
+    return k, key, alice, bob, auth
+
+def signed(key, effect):
+    return key.sign(canonical_json({"fingerprint": effect.request_fingerprint()}))
+
+class TestCategories(unittest.TestCase):
+    def test_human_requires_identity(self):
+        with self.assertRaises(ValidationError): Principal("x", "human")
+    def test_unknown_actor_kind_rejected(self):
+        with self.assertRaises(ValidationError): Principal("x", "superuser")
+    def test_bad_pubkey_rejected(self):
+        with self.assertRaises(ValidationError): Principal("x", "agent", None, "zz")
+    def test_no_privileged_user_kind(self):
+        for kind in ("human", "machine", "institution", "state", "agent", "service"):
+            Principal("p", kind, "h1" if kind == "human" else None)
+
+class TestCrypto(unittest.TestCase):
+    def test_ed25519_real_verify(self):
+        key = ActorKey()
+        sig = key.sign(b"hello")
+        self.assertTrue(verify_ed25519(key.public_key_hex, b"hello", sig))
+        self.assertFalse(verify_ed25519(key.public_key_hex, b"hellx", sig))
+        self.assertFalse(verify_ed25519(key.public_key_hex, b"hello", "00" * 64))
+        self.assertFalse(verify_ed25519(key.public_key_hex, b"hello", "nothex"))
+    def test_sshsig_real_ssh_keygen(self):
+        import subprocess, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["ssh-keygen", "-t", "ed25519", "-f", f"{d}/id", "-N", ""],
+                           check=True, capture_output=True)
+            msg = b"uaoxxx sshsig test"
+            with open(f"{d}/msg", "wb") as f: f.write(msg)
+            subprocess.run(["ssh-keygen", "-Y", "sign", "-f", f"{d}/id",
+                            "-n", "uaoxxx", f"{d}/msg"], check=True, capture_output=True)
+            pub = open(f"{d}/id.pub").read()
+            sig = open(f"{d}/msg.sig").read()
+            self.assertTrue(verify_sshsig(pub, "uaoxxx", msg, sig))
+            self.assertFalse(verify_sshsig(pub, "uaoxxx", b"tampered", sig))
+            self.assertFalse(verify_sshsig(pub, "other-ns", msg, sig))
+
+class TestDelegation(unittest.TestCase):
+    def setUp(self):
+        self.parent = Authority("a", "alice", frozenset({"echo", "pay"}),
+                                frozenset({"r1", "r2"}), time.time() + 3600,
+                                100.0, 3, 100, "R2")
+        self.d = DelegationAuthority()
+    def test_attenuated_child_ok_and_depth_decreases(self):
+        child = self.d.delegate(self.parent, "child", operations=["echo"], budget=10)
+        self.assertEqual(child.max_depth, 2)
+        self.assertTrue(self.d.verify_chain([self.parent, child]))
+    def test_every_expansion_dimension_rejected(self):
+        cases = [
+            dict(operations=["echo", "pay", "admin"]),
+            dict(resources=["r1", "r3"]),
+            dict(expires_at=self.parent.expires_at + 10),
+            dict(budget=101.0),
+            dict(max_calls=101),
+            dict(risk_ceiling="R3"),
+        ]
+        for kw in cases:
+            with self.assertRaises(DelegationError, msg=str(kw)):
+                self.d.delegate(self.parent, "child", **kw)
+    def test_depth_exhaustion_fail_closed(self):
+        leaf = Authority("l", "x", frozenset({"echo"}), frozenset(),
+                         time.time() + 60, 1.0, 0, 1, "R1")
+        with self.assertRaises(DelegationError): self.d.delegate(leaf, "y")
+    def test_chain_expansion_detected(self):
+        bad = Authority("b", "c", frozenset({"echo", "pay", "x"}), frozenset(),
+                        time.time() + 60, 1.0, 2, 1, "R1")
+        self.assertFalse(self.d.verify_chain([self.parent, bad]))
+        self.assertTrue(attenuation_violations(self.parent, bad))
+
+class TestGateway(unittest.TestCase):
+    def test_happy_path_signed(self):
+        k, key, alice, bob, auth = make_kernel()
+        e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {}, 0, "R1")
+        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
+        self.assertEqual(r.status, "executed")
+        self.assertTrue(k.audit.verify()[0])
+    def test_bad_signature_denied(self):
+        k, key, alice, bob, auth = make_kernel()
+        e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {}, 0, "R1")
+        r = k.gateway.submit(alice, auth, e, "mock", signature_hex="00" * 64)
+        self.assertEqual(r.status, "denied")
+    def test_unknown_operation_fail_closed(self):
+        k, key, alice, bob, auth = make_kernel()
+        e = Effect(uuid.uuid4().hex, "launch_missiles", "alice", "r1", {}, 0, "R1")
+        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
+        self.assertEqual(r.status, "denied")
+    def test_no_authority_fail_closed(self):
+        k, key, alice, bob, auth = make_kernel()
+        e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {}, 0, "R1")
+        r = k.gateway.submit(alice, None, e, "mock", signature_hex=signed(key, e))
+        self.assertEqual(r.status, "denied")
+    def test_expired_authority_denied(self):
+        k, key, alice, bob, auth = make_kernel()
+        old = Authority("o", "alice", frozenset({"echo"}), frozenset(),
+                        time.time() - 1, 10, 1, 10, "R3")
+        e = Effect(uuid.uuid4().hex, "echo", "alice", None, {}, 0, "R1")
+        r = k.gateway.submit(alice, old, e, "mock", signature_hex=signed(key, e))
+        self.assertEqual(r.status, "denied")
+    def test_high_risk_requires_distinct_human_approval_single_use(self):
+        k, key, alice, bob, auth = make_kernel()
+        e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {"amt": 5}, 5, "R3")
+        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
+        self.assertEqual(r.status, "denied")  # no approval presented
+        approval = k.approvals.approve(e, alice, bob)
+        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e),
+                             approval_id=approval.approval_id)
+        self.assertEqual(r.status, "executed")
+        # single-use: replaying same approval on a fresh identical effect fails fingerprint/use
+        with self.assertRaises(ApprovalError):
+            k.approvals.consume(approval.approval_id, e)
+    def test_self_approval_same_human_two_identities_forbidden(self):
+        k, key, alice, bob, auth = make_kernel()
+        alice2 = Principal("alice-alt", "agent", "human-alice")
+        e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {}, 5, "R3")
+        with self.assertRaises(ApprovalError):
+            k.approvals.approve(e, alice, alice2)
+    def test_approval_fingerprint_binding(self):
+        k, key, alice, bob, auth = make_kernel()
+        e1 = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {"amt": 5}, 5, "R3")
+        e2 = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {"amt": 5000}, 5, "R3")
+        a = k.approvals.approve(e1, alice, bob)
+        with self.assertRaises(ApprovalError): k.approvals.consume(a.approval_id, e2)
+    def test_unknown_outcome_no_retry_until_verified_evidence(self):
+        k, key, alice, bob, auth = make_kernel()
+        k.adapters["mock"] = MockAdapter(fail_mode="ambiguous")
+        k.gateway.adapters = k.adapters
+        e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {}, 0, "R1")
+        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
+        self.assertEqual(r.status, "unknown_outcome")
+        with self.assertRaises(UnknownOutcomeError):
+            k.reconciler.assert_retry_allowed(e)
+        unverified = Evidence("ev1", "receipt", e.effect_id, {}, verified=False)
+        with self.assertRaises(UnknownOutcomeError):
+            k.reconciler.reconcile(e, unverified, "executed")
+        verified = Evidence("ev2", "receipt", e.effect_id, {"tx": "1"}, verified=True)
+        k.reconciler.reconcile(e, verified, "executed")
+        self.assertEqual(e.status, "reconciled")
+        k.reconciler.assert_retry_allowed(e)  # no raise after reconciliation
+    def test_capacity_fail_closed(self):
+        k, key, alice, bob, auth = make_kernel()
+        k.gateway.max_active = 0
+        e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {}, 0, "R1")
+        with self.assertRaises(CapacityError):
+            k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
+
+class TestAudit(unittest.TestCase):
+    def test_chain_and_anchor_detect_tampering(self):
+        k, *_ = make_kernel()
+        for i in range(5): k.audit.append("ev", "alice", {"i": i})
+        self.assertTrue(k.audit.verify()[0])
+        k.anchor.anchor(k.audit)
+        self.assertTrue(k.anchor.verify_against(k.audit)[0])
+        # replacement
+        k.audit.entries[2].detail = {"i": 999}
+        self.assertFalse(k.audit.verify()[0])
+    def test_anchor_detects_truncation_and_rollback(self):
+        k, *_ = make_kernel()
+        for i in range(5): k.audit.append("ev", "alice", {"i": i})
+        k.anchor.anchor(k.audit)
+        k.audit.entries = k.audit.entries[:3]  # rollback: bare chain still valid
+        self.assertTrue(k.audit.verify()[0])
+        self.assertFalse(k.anchor.verify_against(k.audit)[0])
+    def test_deletion_detected(self):
+        k, *_ = make_kernel()
+        for i in range(5): k.audit.append("ev", "alice", {"i": i})
+        del k.audit.entries[2]
+        self.assertFalse(k.audit.verify()[0])
+
+class TestInbox(unittest.TestCase):
+    def test_no_stage_skip_and_distinct_human(self):
+        k, key, alice, bob, auth = make_kernel()
+        cap = Capability("cap1", "echo", "R1")
+        k.inbox.discover(cap, alice)
+        with self.assertRaises(InboxError):
+            k.inbox.advance("cap1", "tested", alice, {"passed": True})
+        k.inbox.advance("cap1", "quarantined", alice)
+        k.inbox.advance("cap1", "inspected", alice)
+        with self.assertRaises(InboxError):
+            k.inbox.advance("cap1", "tested", alice, {"passed": False})
+        k.inbox.advance("cap1", "tested", alice, {"passed": True})
+        alice_human = Principal("alice-h", "human", "human-alice")
+        with self.assertRaises(InboxError):
+            k.inbox.advance("cap1", "approved", alice_human)
+        k.inbox.advance("cap1", "approved", bob)
+        k.inbox.advance("cap1", "activated", bob)
+        self.assertTrue(k.inbox.is_active("cap1"))
+
+if __name__ == "__main__":
+    unittest.main()

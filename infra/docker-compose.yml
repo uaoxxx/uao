@@ -1,0 +1,29 @@
+# Infrastructure DEFINITIONS — NOT tested in this environment:
+# docker/podman are not installed on the build machine (verified).
+# These describe the intended production topology; running them is a
+# Phase-6 task (see docs/GAPS.md). Nothing here is claimed as provisioned.
+services:
+  kernel:
+    build: ..
+    command: ["uaoxxx", "serve", "--port", "8765", "--token", "${UAOXXX_API_TOKEN:?set token}"]
+    ports: ["127.0.0.1:8765:8765"]
+    read_only: true
+    cap_drop: ["ALL"]
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: uaoxxx
+      POSTGRES_USER: uaoxxx
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set password}"
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    # HA (Patroni/replication) is defined in infra/ha/ and NOT tested.
+  vault:
+    image: hashicorp/vault:1.16
+    cap_add: ["IPC_LOCK"]
+    # KMS/HSM backing (SoftHSM/PKCS#11) defined in infra/kms/ and NOT tested.
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0
+    command: ["start-dev"]
+    # IdP (OIDC) — NOT tested; local API uses bearer-token auth meanwhile.
+volumes:
+  pgdata:

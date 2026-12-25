@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Local micro-benchmark. Measures THIS machine, in-process, mock adapter.
+It does NOT measure 10k concurrent agents, SLA, RPO or RTO — those remain
+unverified targets (see METRICS.md)."""
+import json, os, statistics, sys, time, uuid
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+from uaoxxx.categories import Effect, Principal, canonical_json
+from uaoxxx.client import ActorKey
+from uaoxxx.kernel import Kernel
+from uaoxxx.shell import DEFAULT_CONTEXTS
+
+def main(n=2000):
+    k = Kernel(); key = ActorKey()
+    alice = k.register_principal(Principal("alice", "agent", "h-alice", key.public_key_hex))
+    auth = k.grant("alice", ["echo"], risk_ceiling="R3")
+    lat = []
+    start = time.time()
+    for _ in range(n):
+        e = Effect(uuid.uuid4().hex, "echo", "alice", None, {}, 0, "R1")
+        sig = key.sign(canonical_json({"fingerprint": e.request_fingerprint()}))
+        t0 = time.time()
+        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=sig)
+        lat.append((time.time() - t0) * 1000)
+        assert r.status == "executed", r
+    total = time.time() - start
+    lat.sort()
+    p95 = lat[int(0.95 * (len(lat) - 1))]
+    # shell mutation switch time, measured
+    switches = []
+    for ctx in DEFAULT_CONTEXTS * 3:
+        m = k.shell.mutate(ctx)
+        switches.append(m.switch_seconds * 1000)
+    print(json.dumps({
+        "sample_n": n, "adapter": "mock (in-process)", "machine_local": True,
+        "gateway_latency_ms": {"mean": round(statistics.mean(lat), 3),
+                               "p50": round(lat[len(lat)//2], 3),
+                               "p95": round(p95, 3), "max": round(lat[-1], 3)},
+        "throughput_per_sec": round(n / total, 1),
+        "audit_entries": len(k.audit.entries), "audit_ok": k.audit.verify()[0],
+        "shell_switch_ms": {"mean": round(statistics.mean(switches), 3),
+                            "max": round(max(switches), 3), "n": len(switches)},
+        "contexts_supported_local": len(DEFAULT_CONTEXTS),
+    }, indent=2))
+
+if __name__ == "__main__":
+    main(int(sys.argv[1]) if len(sys.argv) > 1 else 2000)

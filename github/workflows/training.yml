@@ -1,27 +1,22 @@
 name: training-loop
-# HF_TOKEN is read from GitHub Secrets (owner creates it in repo settings;
-# no value lives in this file). Upload step runs only on explicit dispatch.
+# Safe CI: tests + release check only. No signing-key generation on the runner,
+# no HF upload, no training pipeline run (which would overwrite cycle artifacts).
+# HF_TOKEN is NOT exposed to this workflow; uploads stay a manual, reviewed step.
 on:
   workflow_dispatch:
-    inputs:
-      execute_upload:
-        description: "Upload candidates to Hugging Face"
-        type: boolean
-        default: false
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
 jobs:
-  train:
+  test:
     runs-on: ubuntu-latest
-    env:
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install cryptography huggingface_hub
+      - run: pip install cryptography
       - run: PYTHONPATH=src:. python -m unittest discover -s tests
-      - run: PYTHONPATH=src:. python -m training.pipeline
-      - run: PYTHONPATH=src:. python -m training.upload_hf
-      - name: Upload candidates (explicit only, never latest)
-        if: ${{ inputs.execute_upload }}
-        run: PYTHONPATH=src:. python -m training.upload_hf --execute
+      - run: PYTHONPATH=src:. python -m uaoxxx.cli verify-lock kernel.lock

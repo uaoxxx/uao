@@ -1,66 +1,36 @@
 {
-  "base_summary": {
-    "audit_detail": "ok",
-    "audit_entries": 1102,
-    "audit_head_hash": "d58fe8c25a40ccce6442b31219d18018b9bd8976ccc69d4ad1fc92a3fbf54db4",
-    "audit_verified": true,
-    "generated_at_unix": 1798163481.95747,
-    "kernel_abi": "uaoxxx-kernel-abi/1",
-    "kernel_fingerprint": "3762df1be0bc60f56d60ef2958627483b4173f00274c99785303ef46a38cf782",
-    "label_balance": {
-      "accept": 333,
-      "reject": 867
-    },
-    "outcome_counts": {
-      "denied": 809,
-      "executed": 314,
-      "unknown_outcome": 77
-    },
-    "scenarios_run": 1200,
-    "source_note": "kernel-generated outcomes from scripted local scenarios through ToolGateway; NOT production traffic"
+  "adopted_thresholds": {
+    "domestic_model": 0.5,
+    "orchestrator": 0.22
   },
-  "broad_summary": {
-    "audit_detail": "ok",
-    "audit_entries": 827,
-    "audit_verified": true,
-    "label_balance": {
-      "accept": 295,
-      "reject": 605
-    },
-    "outcome_counts": {
-      "denied": 572,
-      "executed": 277,
-      "unknown_outcome": 51
-    },
-    "scenarios_run": 900,
-    "source_note": "kernel-generated broader combinatorial outcomes (original axes; depth/boundary coverage); shift set excluded; NOT production traffic"
-  },
-  "candidate": "candidate-0004",
-  "cycle": 4,
+  "candidate": "candidate-0005",
+  "cycle": 5,
   "dataset_sha256": "6d7771b87a3d761b14ff0c3630a64d731bbfedefec8d9423d987e4c36bc78a02",
   "domestic_model": {
+    "class_weight": {
+      "0": 0.7133,
+      "1": 1.672
+    },
     "epochs": 1000,
     "lr": 1.0,
     "monotonic_clamped_features": [
       "actor_history",
-      "adapter_known",
-      "approval_usable",
-      "authority_covers_operation",
       "authority_present",
-      "authority_risk_headroom",
       "capability_maturity",
-      "context_match",
-      "delegation_valid",
       "operation_known",
       "risk",
       "signature_state"
     ],
     "projected": true,
-    "train_records": 1670
+    "train_records": 2100
   },
   "kernel_generated": true,
   "kernel_trained": false,
   "orchestrator": {
+    "class_weight": {
+      "0": 0.7133,
+      "1": 1.672
+    },
     "epochs": 1000,
     "lr": 1.0,
     "monotonic_clamped_features": [
@@ -69,14 +39,10 @@
       "approval_distinct_human",
       "approval_fingerprint_match",
       "approval_present",
-      "approval_usable",
       "authority_belongs_to_principal",
-      "authority_budget_covers",
-      "authority_covers_operation",
       "authority_covers_resource",
       "authority_not_expired",
       "authority_present",
-      "authority_risk_headroom",
       "capability_maturity",
       "context_match",
       "delegation_valid",
@@ -86,16 +52,15 @@
       "signature_state"
     ],
     "projected": true,
-    "train_records": 1670
+    "train_records": 2100
   },
   "production_data": false,
   "records": {
-    "held_out": 430,
+    "final_shift_evaluation_only": 600,
     "replay": 20,
-    "shift_evaluation_only": 600,
-    "total": 2100,
-    "train": 1670
+    "train": 2100,
+    "validation_threshold_only": 600
   },
-  "source_note": "cycle-3-style (new seed) + broader combinatorial (depth/boundary, original axes); shift set and shift axes excluded from training",
-  "trained_at_unix": 1798163500.0022323
+  "source_note": "class-balanced retraining on cycle-4 training data + validation-chosen decision thresholds; final shift set evaluation-only",
+  "trained_at_unix": 1798163694.431876
 }

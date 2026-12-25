@@ -27,6 +27,9 @@ class LogisticModel:
         self.weights = {f: 0.0 for f in features}
         self.bias = 0.0
         self.context_adapter = {c: 0.0 for c in CONTEXTS} if use_context_adapter else {}
+        # Decision threshold on the proposal score (cycle 5). Chosen on a
+        # validation set only, never on the final shift set; 0.5 = original.
+        self.decision_threshold = 0.5
 
     def score(self, record: dict) -> float:
         z = self.bias + sum(self.weights[f] * record["features"][f] for f in self.features)
@@ -43,22 +46,29 @@ class LogisticModel:
         return p
 
     def predict(self, record: dict) -> int:
-        return 1 if self.score(record) >= 0.5 else 0
+        # The constitutional guardrail binds at ANY threshold: lowering the
+        # decision threshold (cycle 5) must never re-enable proposing
+        # approval for maximal-risk + high-unknown requests.
+        f = record["features"]
+        if f.get("risk", 0) >= 1.0 and f.get("unknown_rate", 0) >= 0.5:
+            return 0
+        return 1 if self.score(record) >= self.decision_threshold else 0
 
     def train(self, records: list[dict], epochs: int = 300, lr: float = 0.5,
-              projected: bool = False) -> dict:
+              projected: bool = False, class_weight: dict | None = None) -> dict:
         # Projected gradient descent: monotonic sign constraints are
         # enforced after EVERY epoch, not only at the end. Cycle-3 internal
         # validation showed end-only clamping destroys the fit when many
         # collinear decisive features are clamped to zero post-hoc
         # (orchestrator val 59.8% end-only vs 79.9% projected, same data).
-        n = len(records)
+        n = sum((class_weight or {}).get(r["label"], 1.0) for r in records)
         clamped_ever: set[str] = set()
         for _ in range(epochs):
             grad = {f: 0.0 for f in self.features}
             gbias, gadapt = 0.0, {c: 0.0 for c in self.context_adapter}
             for r in records:
-                err = self.score(r) - r["label"]
+                w = (class_weight or {}).get(r["label"], 1.0)
+                err = w * (self.score(r) - r["label"])
                 for f in self.features:
                     grad[f] += err * r["features"][f]
                 gbias += err
@@ -73,7 +83,8 @@ class LogisticModel:
                 clamped_ever.update(self._project_monotonic())
         clamped = sorted(clamped_ever | set(self._project_monotonic()))
         return {"epochs": epochs, "lr": lr, "projected": projected,
-                "train_records": n,
+                "class_weight": class_weight,
+                "train_records": len(records),
                 "monotonic_clamped_features": clamped}
 
     def _project_monotonic(self) -> list[str]:
@@ -88,6 +99,7 @@ class LogisticModel:
         return {"name": self.name, "kind": "logistic_regression",
                 "features": self.features, "weights": self.weights,
                 "bias": self.bias, "context_adapter": self.context_adapter,
+                "decision_threshold": self.decision_threshold,
                 "role": "propose_only_kernel_decides",
                 "guardrail": "risk>=1 and unknown_rate>=0.5 caps score at 0.49"}
 
@@ -96,6 +108,7 @@ class LogisticModel:
         m = cls(d["name"], d["features"], bool(d.get("context_adapter")))
         m.weights, m.bias = dict(d["weights"]), d["bias"]
         m.context_adapter = dict(d.get("context_adapter") or {})
+        m.decision_threshold = float(d.get("decision_threshold", 0.5))
         return m
 
 def make_orchestrator(v3: bool = False) -> LogisticModel:

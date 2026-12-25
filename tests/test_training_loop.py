@@ -157,3 +157,64 @@ class TestTrainingCycle4Shift(unittest.TestCase):
         self.assertIn(report["verdict"], ("holds", "degraded", "collapse"))
         self.assertIn("candidate_0003_latest_as_is", report)
         self.assertFalse(report["candidate_0004"]["recommend_promotion"])
+
+class TestTrainingCycle5Threshold(unittest.TestCase):
+    """Cycle 5: validation-chosen decision threshold, one-shot final shift."""
+
+    def test_axes_disjoint_from_training_cycle4_and_each_other(self):
+        from training.threshold import _axes_disjoint_assertions
+        _axes_disjoint_assertions()  # raises on any overlap
+
+    def test_guardrail_binds_at_any_threshold(self):
+        m = make_orchestrator(v3=True)
+        m.decision_threshold = 0.05
+        feats = {f: 1.0 for f in m.features}
+        feats["risk"], feats["unknown_rate"] = 1.0, 0.9
+        record = {"features": feats, "context": "human", "label": 0}
+        self.assertEqual(m.predict(record), 0)
+
+    def test_threshold_selection_constraints_on_validation(self):
+        from training.threshold import (collect_axes_outcomes,
+                                        select_threshold, VALIDATION_AXES)
+        from training.data import golden_replay_cases
+        records, summary = collect_axes_outcomes(
+            VALIDATION_AXES, n=200, seed=4242, prefix="valtest")
+        self.assertTrue(summary["audit_verified"])
+        self.assertTrue({r["operation"] for r in records} <=
+                        set(VALIDATION_AXES["operations"]
+                            + [VALIDATION_AXES["unknown_operation"]]))
+        path = os.path.join(os.path.dirname(__file__), "..", "artifacts",
+                            "hf", "model", "orchestrator", "candidates",
+                            "candidate-0003", "weights.json")
+        with open(path) as f:
+            model = LogisticModel.from_dict(json.load(f))
+        sel = select_threshold(model, records, golden_replay_cases())
+        self.assertEqual(len(sel["curve"]), 91)
+        if sel["eligible"]:
+            self.assertGreaterEqual(sel["at_selected"]["reject_recall"], 0.85)
+            self.assertEqual(sel["at_selected"]["replay_accuracy"], 1.0)
+
+    def test_threshold_roundtrip_in_weights(self):
+        m = make_orchestrator(v3=True)
+        m.decision_threshold = 0.31
+        restored = LogisticModel.from_dict(m.to_dict())
+        self.assertEqual(restored.decision_threshold, 0.31)
+        legacy = m.to_dict(); del legacy["decision_threshold"]
+        self.assertEqual(LogisticModel.from_dict(legacy).decision_threshold,
+                         0.5)
+
+    def test_threshold_report_artifact(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "artifacts",
+                            "hf", "model", "manifests",
+                            "threshold_report.json")
+        if not os.path.exists(path):
+            self.skipTest("cycle-5 artifacts not generated in this checkout")
+        with open(path) as f:
+            report = json.load(f)
+        self.assertEqual(report["cycle"], 5)
+        self.assertIn("candidate_0003_original_threshold",
+                      report["final_evaluation"])
+        self.assertIn("candidate_0005_class_balanced_new_threshold",
+                      report["final_evaluation"])
+        self.assertEqual(
+            report["final_shift_summary"]["scenarios_run"], 600)

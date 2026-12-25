@@ -29,3 +29,12 @@
   ومحاورها خارج التدريب، ويُقارن بعتبة معلنة مسبقًا. التقرير الكامل في
   `artifacts/hf/model/manifests/shift_report.json`، ومجموعة الإزاحة في
   `artifacts/hf/dataset/shift_evaluation.jsonl` (تقييم فقط، لا تدريب).
+- الدورة 5 (`python -m training.threshold`): إعادة تصميم عتبة قرار
+  المنسّق. العتبات تُختار على validation بمحاور خاصة فقط
+  (`threshold.py:THRESHOLD_CRITERION`)، والحكم مرة واحدة على إزاحة
+  نهائية بمحاور جديدة كليًا؛ مجموعة الدورة 4 المكشوفة لا تُضبط عليها
+  ولا تُعاد كحكم. candidate-0005 بموازنة فئات وعتبته مضمّنة في
+  أوزانه (`decision_threshold`). التقرير في
+  `artifacts/hf/model/manifests/threshold_report.json` (يشمل منحنى
+  العتبة على validation فقط)، والبيانات في
+  `validation_threshold.jsonl` و`shift5_evaluation.jsonl` (تقييم فقط).

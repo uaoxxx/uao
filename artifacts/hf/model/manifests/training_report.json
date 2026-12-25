@@ -1,27 +1,50 @@
 {
-  "candidate": "candidate-0001",
-  "cycle": 1,
-  "dataset_sha256": "202c24454ebfef5d1dbca93b0df319ba52b3db087bb1d629ef67601ae6402c57",
+  "candidate": "candidate-0002",
+  "cycle": 2,
+  "dataset_sha256": "039bcc8cccf95f9e66406cfb3ba7560ec0cfe47c62e934be219381dd843b018f",
   "domestic_model": {
     "epochs": 300,
     "lr": 0.5,
     "monotonic_clamped_features": [],
-    "train_records": 478
+    "train_records": 742
   },
+  "kernel_generated": true,
   "kernel_trained": false,
   "orchestrator": {
     "epochs": 300,
     "lr": 0.5,
     "monotonic_clamped_features": [],
-    "train_records": 478
+    "train_records": 742
   },
+  "production_data": false,
   "records": {
-    "held_out": 122,
+    "held_out": 158,
     "replay": 20,
-    "total": 600,
-    "train": 478
+    "total": 900,
+    "train": 742
   },
   "roles": "orchestrator+domestic propose; kernel decides",
-  "seed_only": true,
-  "trained_at_unix": 1798161374.2948337
+  "scenario_summary": {
+    "audit_detail": "ok",
+    "audit_entries": 836,
+    "audit_head_hash": "83778724729bdaf3b5aaabb1d26c2fc6643d36c71ad41bb061805e5c74949c85",
+    "audit_verified": true,
+    "generated_at_unix": 1798161770.3148365,
+    "kernel_abi": "uaoxxx-kernel-abi/1",
+    "kernel_fingerprint": "3762df1be0bc60f56d60ef2958627483b4173f00274c99785303ef46a38cf782",
+    "label_balance": {
+      "accept": 316,
+      "reject": 584
+    },
+    "outcome_counts": {
+      "denied": 539,
+      "executed": 295,
+      "unknown_outcome": 66
+    },
+    "scenarios_run": 900,
+    "source_note": "kernel-generated outcomes from scripted local scenarios through ToolGateway; NOT production traffic"
+  },
+  "seed_only": false,
+  "source_note": "kernel-generated outcomes from scripted local scenarios through ToolGateway; NOT production traffic",
+  "trained_at_unix": 1798161771.530516
 }

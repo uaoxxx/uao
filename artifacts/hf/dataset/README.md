@@ -1,3 +1,3 @@
 # uaoxxx/dataset
 
-Cycle-1 seed dataset (synthetic, labelled). Digest: `202c24454ebfef5d1dbca93b0df319ba52b3db087bb1d629ef67601ae6402c57`. Not production data.
+Cycle-2 dataset. kernel-generated outcomes from scripted local scenarios through ToolGateway; NOT production traffic. Digest: `039bcc8cccf95f9e66406cfb3ba7560ec0cfe47c62e934be219381dd843b018f`. Not production data.

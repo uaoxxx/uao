@@ -12,3 +12,8 @@
 - `training/` كاملة: جمع seed، تجميد+توقيع، تدريب مشترك، تقييم، manifests، anchor proof، رفع dry-run.
 - `.github/workflows/training.yml` يقرأ `secrets.HF_TOKEN` بلا قيمة.
 - التالي: رفع المرشحين إلى HF عبر Vault، PR لمراجعة svvvuy، بيانات تشغيل حقيقية بدل seed.
+
+## حلقة التدريب — الدورة 2
+- `training/kernel_scenarios.py`: 900 سيناريو فعلي عبر النواة/ToolGateway (موافقات/تفويض/unknown/مصالحات/توقيعات) والنتائج من سجل التدقيق — kernel-generated، ليست إنتاجية.
+- candidate-0002 موقّع ومقيّم ومقارن بـcandidate-0001 على نفس held-out: لا تحسّن واضح (Δ منسّق 0، داخلي +0.63 نقطة) — لا توصية ترقية.
+- المالك: سر HF_TOKEN موجود في المستودع، ولا حاجة للمراجع في هذه المراحل (رُقّي candidate-0001 إلى latest من الأب). دفع workflow ما زال 403 بصلاحية workflows للتكامل، لا بالسر.

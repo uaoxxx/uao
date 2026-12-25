@@ -1,14 +1,20 @@
 {
-  "records": 620,
-  "seed_only": true,
-  "sha256": "202c24454ebfef5d1dbca93b0df319ba52b3db087bb1d629ef67601ae6402c57",
+  "kernel_generated": true,
+  "production_data": false,
+  "records": 920,
+  "seed_only": false,
+  "sha256": "039bcc8cccf95f9e66406cfb3ba7560ec0cfe47c62e934be219381dd843b018f",
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "d740da541513846c2f70e18db08b910ac89d83103c7c2ca0486844356615ae8d0e4bf7f444b4847e1d1ba58cd1f05dd6b40c2393035428a2ea3f716c7374e905"
+    "signature_hex": "0e8085b75a4793632b97db0f7295efdf39c33e0a2214084a95d0567e4007d8af18658a536a56c8bd6e8c1247099638e39fd6d1b22c646a791cc55efd6bdbe904"
+  },
+  "source_counts": {
+    "golden_replay": 20,
+    "kernel_generated_outcome": 900
   },
   "sources": [
     "golden_replay",
-    "seed_synthetic"
+    "kernel_generated_outcome"
   ]
 }

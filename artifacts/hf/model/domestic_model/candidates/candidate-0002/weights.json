@@ -1,0 +1,29 @@
+{
+  "bias": 0.424037895592231,
+  "context_adapter": {
+    "agent": -0.20904699928496742,
+    "company": 0.16442355400625477,
+    "human": 0.16476032025194212,
+    "industrial": 0.1171123813230817,
+    "model": 0.1951795675916876,
+    "tool": -0.008390928295768083
+  },
+  "features": [
+    "risk",
+    "capability_maturity",
+    "actor_history",
+    "unknown_rate",
+    "context_match"
+  ],
+  "guardrail": "risk>=1 and unknown_rate>=0.5 caps score at 0.49",
+  "kind": "logistic_regression",
+  "name": "domestic_model",
+  "role": "propose_only_kernel_decides",
+  "weights": {
+    "actor_history": 0.1002409111927121,
+    "capability_maturity": 0.20510580648545804,
+    "context_match": 0.5109438565925203,
+    "risk": -1.054234999521604,
+    "unknown_rate": -1.5841622014816288
+  }
+}

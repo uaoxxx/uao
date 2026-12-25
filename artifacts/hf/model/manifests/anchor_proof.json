@@ -1,6 +1,6 @@
 {
-  "chain_jsonl_sha256": "bb74fe7cf8c2ab06c68178779fdcebb0c6e7d62fe1c1486f0c3ab24359bdb376",
-  "head_hash": "50d12e4bd3a9b92a6e6fc48075cfaf1d6f6255ac191054d8242ecf88b2b69899",
+  "chain_jsonl_sha256": "132ce61a2c98d568f9ecf319e775d06464e5367e57830b54562e3babecb782cc",
+  "head_hash": "bad819bccbe7fc7820c0350842c68ab05aa3c889650bd4c996173b407fd8c806",
   "length": 4,
   "note": "local anchor abstraction; production WORM/transparency log is a documented gap",
   "verified": true,

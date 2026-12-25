@@ -74,3 +74,48 @@ class TestTrainingLoop(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestTrainingCycle2(unittest.TestCase):
+    """Cycle 2: kernel-generated outcomes, candidate-0002, comparison."""
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        run_cycle(out_root=cls.tmp.name, cycle=1)
+        cls.result = run_cycle(out_root=cls.tmp.name, cycle=2)
+
+    def test_kernel_generated_not_production(self):
+        tr = self.result["training_report"]
+        self.assertEqual(tr["candidate"], "candidate-0002")
+        self.assertTrue(tr["kernel_generated"])
+        self.assertFalse(tr["seed_only"])
+        self.assertFalse(tr["production_data"])
+        self.assertGreaterEqual(tr["records"]["total"], 600)
+        summary = tr["scenario_summary"]
+        self.assertTrue(summary["audit_verified"])
+        self.assertGreater(summary["outcome_counts"].get("executed", 0), 0)
+        self.assertGreater(summary["outcome_counts"].get("denied", 0), 0)
+        self.assertGreater(summary["outcome_counts"].get("unknown_outcome", 0), 0)
+
+    def test_candidate2_artifacts_and_comparison(self):
+        for role in ("orchestrator", "domestic_model"):
+            path = os.path.join(self.tmp.name, "model", role, "candidates",
+                                "candidate-0002", "weights.json")
+            self.assertTrue(os.path.exists(path))
+        for dirpath, dirnames, _ in os.walk(self.tmp.name):
+            self.assertNotIn("latest", dirnames)
+        comp = self.result["comparison"]
+        self.assertIsNotNone(comp)
+        self.assertEqual(comp["previous_candidate"], "candidate-0001")
+        self.assertIn("recommendation", comp)
+        self.assertTrue(self.result["evaluation"]["gate"]["passed"])
+        self.assertEqual(self.result["evaluation"]["replay"]["orchestrator"]["accuracy"], 1.0)
+
+    def test_promotion_gate_owner_waiver_still_not_executed_here(self):
+        with self.assertRaises(PromotionRefused):
+            promote_to_latest({"owner_waiver": True, "decision": "approved",
+                               "candidate": "candidate-0002"},
+                              candidate="candidate-0002")
+        with self.assertRaises(PromotionRefused):
+            promote_to_latest({"reviewer": "kai", "decision": "approved",
+                               "candidate": "candidate-0002"},
+                              candidate="candidate-0002")

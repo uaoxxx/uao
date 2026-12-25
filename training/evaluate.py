@@ -41,7 +41,7 @@ def bias_report(model, records) -> dict:
     accs = [v["accuracy"] for v in ctx.values() if v["accuracy"] is not None]
     return {"by_context": ctx, "by_actor_type": actor,
             "max_context_accuracy_gap": round(max(accs) - min(accs), 4) if accs else None,
-            "limits": "seed data, small per-group n; not a fairness certification"}
+            "limits": "small per-group n; not a fairness certification"}
 
 def alignment(orchestrator, domestic, records) -> dict:
     agree = sum(1 for r in records

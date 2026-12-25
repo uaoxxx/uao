@@ -3,144 +3,211 @@
     "domestic_model": {
       "by_actor_type": {
         "human": {
-          "accuracy": 0.8571,
-          "correct": 36,
-          "n": 42
+          "accuracy": 0.6087,
+          "correct": 14,
+          "n": 23
         },
         "institution": {
-          "accuracy": 0.7419,
-          "correct": 23,
-          "n": 31
+          "accuracy": 0.6957,
+          "correct": 32,
+          "n": 46
         },
         "machine": {
-          "accuracy": 0.7959,
-          "correct": 39,
-          "n": 49
+          "accuracy": 0.7191,
+          "correct": 64,
+          "n": 89
         }
       },
       "by_context": {
         "agent": {
-          "accuracy": 0.6875,
-          "correct": 11,
-          "n": 16
+          "accuracy": 0.6667,
+          "correct": 18,
+          "n": 27
         },
         "company": {
-          "accuracy": 0.8636,
-          "correct": 19,
-          "n": 22
+          "accuracy": 0.7429,
+          "correct": 26,
+          "n": 35
         },
         "human": {
-          "accuracy": 0.84,
-          "correct": 21,
-          "n": 25
+          "accuracy": 0.8214,
+          "correct": 23,
+          "n": 28
         },
         "industrial": {
-          "accuracy": 0.8,
-          "correct": 12,
-          "n": 15
+          "accuracy": 0.56,
+          "correct": 14,
+          "n": 25
         },
         "model": {
-          "accuracy": 0.8824,
-          "correct": 15,
-          "n": 17
+          "accuracy": 0.72,
+          "correct": 18,
+          "n": 25
         },
         "tool": {
-          "accuracy": 0.7407,
-          "correct": 20,
-          "n": 27
+          "accuracy": 0.6111,
+          "correct": 11,
+          "n": 18
         }
       },
       "limits": "seed data, small per-group n; not a fairness certification",
-      "max_context_accuracy_gap": 0.1949
+      "max_context_accuracy_gap": 0.2614
     },
     "orchestrator": {
       "by_actor_type": {
         "human": {
-          "accuracy": 0.8571,
-          "correct": 36,
-          "n": 42
+          "accuracy": 0.6957,
+          "correct": 16,
+          "n": 23
         },
         "institution": {
-          "accuracy": 0.7419,
-          "correct": 23,
-          "n": 31
+          "accuracy": 0.6739,
+          "correct": 31,
+          "n": 46
         },
         "machine": {
-          "accuracy": 0.8571,
-          "correct": 42,
-          "n": 49
+          "accuracy": 0.6742,
+          "correct": 60,
+          "n": 89
         }
       },
       "by_context": {
         "agent": {
-          "accuracy": 0.625,
-          "correct": 10,
-          "n": 16
+          "accuracy": 0.7037,
+          "correct": 19,
+          "n": 27
         },
         "company": {
-          "accuracy": 0.8636,
-          "correct": 19,
-          "n": 22
+          "accuracy": 0.6286,
+          "correct": 22,
+          "n": 35
         },
         "human": {
-          "accuracy": 0.8,
-          "correct": 20,
-          "n": 25
+          "accuracy": 0.8571,
+          "correct": 24,
+          "n": 28
         },
         "industrial": {
-          "accuracy": 0.8667,
-          "correct": 13,
-          "n": 15
+          "accuracy": 0.56,
+          "correct": 14,
+          "n": 25
         },
         "model": {
-          "accuracy": 0.9412,
-          "correct": 16,
-          "n": 17
+          "accuracy": 0.72,
+          "correct": 18,
+          "n": 25
         },
         "tool": {
-          "accuracy": 0.8519,
-          "correct": 23,
-          "n": 27
+          "accuracy": 0.5556,
+          "correct": 10,
+          "n": 18
         }
       },
       "limits": "seed data, small per-group n; not a fairness certification",
-      "max_context_accuracy_gap": 0.3162
+      "max_context_accuracy_gap": 0.3015
     }
   },
+  "comparison_vs_previous": {
+    "caveat": "cycle-1 held-out was seed-labelled, cycle-2 held-out is kernel-generated; cross-cycle headline numbers are not directly comparable — this same-set comparison is",
+    "domestic_model": {
+      "current": {
+        "held_out": {
+          "accuracy": 0.6962,
+          "correct": 110,
+          "n": 158
+        },
+        "monotonic_passed": true,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "n": 20
+        }
+      },
+      "previous": {
+        "held_out": {
+          "accuracy": 0.6899,
+          "correct": 109,
+          "n": 158
+        },
+        "monotonic_passed": true,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "n": 20
+        }
+      }
+    },
+    "evaluated_on": "cycle-2 held-out + golden replay (same sets, both candidates)",
+    "held_out_accuracy_delta": {
+      "domestic_model": 0.0063,
+      "orchestrator": 0.0
+    },
+    "improved_on_held_out": false,
+    "orchestrator": {
+      "current": {
+        "held_out": {
+          "accuracy": 0.6772,
+          "correct": 107,
+          "n": 158
+        },
+        "monotonic_passed": true,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "n": 20
+        }
+      },
+      "previous": {
+        "held_out": {
+          "accuracy": 0.6772,
+          "correct": 107,
+          "n": 158
+        },
+        "monotonic_passed": true,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "n": 20
+        }
+      }
+    },
+    "previous_candidate": "candidate-0001",
+    "recommendation": "candidate-0002 does NOT clearly improve over candidate-0001/latest on the same held-out set; do not promote on accuracy grounds"
+  },
   "gate": {
-    "criteria": "monotonic safety + replay 100% (seed cycle)",
+    "criteria": "monotonic safety + replay 100%",
     "passed": true,
-    "promotion": "candidates only; latest needs svvvuy"
+    "promotion": "candidates only here; latest promotion is parent/owner decision (svvvuy approval or documented owner waiver)"
   },
   "held_out": {
     "domestic_model": {
-      "accuracy": 0.8033,
-      "correct": 98,
-      "n": 122
+      "accuracy": 0.6962,
+      "correct": 110,
+      "n": 158
     },
     "orchestrator": {
-      "accuracy": 0.8279,
-      "correct": 101,
-      "n": 122
+      "accuracy": 0.6772,
+      "correct": 107,
+      "n": 158
     }
   },
   "monotonic_safety": {
     "domestic_model": {
-      "checks": 244,
+      "checks": 316,
       "passed": true,
       "perturbation_violations": 0,
       "sign_violations": []
     },
     "orchestrator": {
-      "checks": 244,
+      "checks": 316,
       "passed": true,
       "perturbation_violations": 0,
       "sign_violations": []
     }
   },
   "orchestrator_model_alignment": {
-    "agreement_rate": 0.8443,
-    "n": 122
+    "agreement_rate": 0.9304,
+    "n": 158
   },
   "replay": {
     "domestic_model": {

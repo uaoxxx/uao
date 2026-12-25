@@ -79,7 +79,13 @@ def canonical(obj) -> bytes:
 
 def freeze_dataset(records: list[dict]) -> dict:
     body = b"\n".join(canonical(r) for r in sorted(records, key=lambda r: r["id"]))
+    sources = sorted({r["source"] for r in records})
     return {"sha256": hashlib.sha256(body).hexdigest(),
             "records": len(records),
-            "sources": sorted({r["source"] for r in records}),
-            "seed_only": all(r["source"] != "production" for r in records)}
+            "sources": sources,
+            "source_counts": {src: sum(1 for r in records if r["source"] == src)
+                              for src in sources},
+            "seed_only": sources == ["seed_synthetic"] or
+                         set(sources) <= {"seed_synthetic", "golden_replay"},
+            "kernel_generated": "kernel_generated_outcome" in sources,
+            "production_data": False}

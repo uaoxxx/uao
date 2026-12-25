@@ -115,3 +115,112 @@ class AuditStore:
 
     def close(self):
         self.conn.close()
+
+class GatewayStateStore:
+    """Durable gateway replay/usage state (N-03).
+
+    Consumed request fingerprints, consumed idempotency keys and
+    cumulative authority usage (calls + spent budget) live in SQLite,
+    so replay protection and cumulative bounds survive a kernel
+    restart.  Reservation is one ``BEGIN IMMEDIATE`` transaction:
+    check-everything-then-consume, so two processes sharing the file
+    cannot both reserve the same fingerprint or overspend an authority.
+    """
+
+    def __init__(self, path: str):
+        self.path = path
+        self.conn = sqlite3.connect(path, check_same_thread=False)
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS consumed_fingerprints ("
+            "fingerprint TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL,"
+            " effect_id TEXT NOT NULL, consumed_at REAL NOT NULL)")
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS consumed_idempotency ("
+            "idempotency_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL)")
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS authority_usage ("
+            "authority_id TEXT PRIMARY KEY, calls INTEGER NOT NULL,"
+            " spent REAL NOT NULL)")
+        self.conn.commit()
+
+    def fingerprint_consumed(self, fingerprint: str) -> bool:
+        row = self.conn.execute(
+            "SELECT 1 FROM consumed_fingerprints WHERE fingerprint = ?",
+            (fingerprint,)).fetchone()
+        return row is not None
+
+    def idempotency_fingerprint(self, key: str) -> str | None:
+        row = self.conn.execute(
+            "SELECT fingerprint FROM consumed_idempotency"
+            " WHERE idempotency_key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def usage(self, authority_id: str) -> dict:
+        row = self.conn.execute(
+            "SELECT calls, spent FROM authority_usage WHERE authority_id = ?",
+            (authority_id,)).fetchone()
+        return {"calls": row[0], "spent": row[1]} if row else \
+            {"calls": 0, "spent": 0.0}
+
+    def reserve(self, fingerprint: str, idempotency_key: str,
+                effect_id: str, charges: list, now: float) -> tuple[bool, str]:
+        """Atomically consume fingerprint/idempotency and charge usage.
+
+        ``charges`` is a list of ``(authority, cost)``; every authority's
+        cumulative max_calls/budget is checked inside the transaction.
+        Returns (False, reason) consuming nothing on any refusal."""
+        cur = self.conn.cursor()
+        try:
+            cur.execute("BEGIN IMMEDIATE")
+            if cur.execute(
+                    "SELECT 1 FROM consumed_fingerprints"
+                    " WHERE fingerprint = ?", (fingerprint,)).fetchone():
+                cur.execute("ROLLBACK")
+                return False, ("replay rejected: request fingerprint "
+                               "already consumed")
+            row = cur.execute(
+                "SELECT fingerprint FROM consumed_idempotency"
+                " WHERE idempotency_key = ?", (idempotency_key,)).fetchone()
+            if row is not None and row[0] != fingerprint:
+                cur.execute("ROLLBACK")
+                return False, ("replay rejected: idempotency key already "
+                               "consumed for a different request")
+            if row is not None:
+                cur.execute("ROLLBACK")
+                return False, ("replay rejected: request fingerprint "
+                               "already consumed")
+            for auth, cost in charges:
+                u = cur.execute(
+                    "SELECT calls, spent FROM authority_usage"
+                    " WHERE authority_id = ?", (auth.authority_id,)).fetchone()
+                calls, spent = (u[0], u[1]) if u else (0, 0.0)
+                if calls + 1 > auth.max_calls:
+                    cur.execute("ROLLBACK")
+                    return False, "authority max_calls exhausted"
+                if spent + cost > auth.budget:
+                    cur.execute("ROLLBACK")
+                    return False, "cumulative cost exceeds authority budget"
+            cur.execute(
+                "INSERT INTO consumed_fingerprints VALUES (?, ?, ?, ?)",
+                (fingerprint, idempotency_key, effect_id, now))
+            cur.execute(
+                "INSERT INTO consumed_idempotency VALUES (?, ?)",
+                (idempotency_key, fingerprint))
+            for auth, cost in charges:
+                cur.execute(
+                    "INSERT INTO authority_usage VALUES (?, 1, ?)"
+                    " ON CONFLICT(authority_id) DO UPDATE SET"
+                    " calls = calls + 1, spent = spent + excluded.spent",
+                    (auth.authority_id, cost))
+            cur.execute("COMMIT")
+            return True, "ok"
+        except Exception:
+            try:
+                cur.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise
+
+    def close(self):
+        self.conn.close()

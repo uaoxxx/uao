@@ -5,19 +5,20 @@ unverified targets (see METRICS.md)."""
 import json, os, statistics, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Effect, Principal, canonical_json
-from uaoxxx.client import ActorKey
+from uaoxxx.client import ActorKey, grant_authority, sign_request
 from uaoxxx.kernel import Kernel
 from uaoxxx.shell import DEFAULT_CONTEXTS
 
 def main(n=2000):
     k = Kernel(); key = ActorKey()
-    alice = k.register_principal(Principal("alice", "agent", "h-alice", key.public_key_hex))
-    auth = k.grant("alice", ["echo"], risk_ceiling="R3")
+    alice = k.register_principal(Principal("alice", "agent", "h-alice", key.public_key_hex), genesis=True)
+    auth = grant_authority(k, key, "alice", ["echo"], risk_ceiling="R3",
+                           max_calls=10 ** 9)
     lat = []
     start = time.time()
     for _ in range(n):
         e = Effect(uuid.uuid4().hex, "echo", "alice", None, {}, 0, "R1")
-        sig = key.sign(canonical_json({"fingerprint": e.request_fingerprint()}))
+        sig = sign_request(key, e, "mock")
         t0 = time.time()
         r = k.gateway.submit(alice, auth, e, "mock", signature_hex=sig)
         lat.append((time.time() - t0) * 1000)

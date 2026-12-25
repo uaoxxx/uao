@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from uaoxxx.audit import AuditChain
 from uaoxxx.categories import Effect, Evidence, Principal
+from uaoxxx.client import ActorKey, grant_authority
 from uaoxxx.kernel import Kernel
 from uaoxxx.shell import MockAdapter
 from uaoxxx.store import AuditStore
@@ -23,6 +24,21 @@ from training.operational import (
     check_gates, dedup_records, extract_records, freeze_operational,
     main, quality_report, run_local_gateway_demo, signed_evidence, temporal_split)
 
+# N-06: tests must pass with a completely clean HOME and must never read
+# or write ~/workspace/uaoxxx-signing. Generate a throwaway signing key
+# and hashing salt in tmp (explicit generation, T-13/T-14) and point the
+# injectable env paths at them for this test process.
+_FIXTURE_TMP = tempfile.TemporaryDirectory(prefix="uaoxxx-test-signing-")
+from training.signing import generate_key as _generate_key
+_FIXTURE_KEY = os.path.join(_FIXTURE_TMP.name, "training_key.pem")
+_generate_key(_FIXTURE_KEY)
+os.environ["UAOXXX_TRAINING_KEY_PATH"] = _FIXTURE_KEY
+_FIXTURE_SALT = os.path.join(_FIXTURE_TMP.name, "operational_salt")
+_fd = os.open(_FIXTURE_SALT, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(_fd, "wb") as _f:
+    _f.write(b"uaoxxx-test-salt-not-a-secret")
+os.environ["UAOXXX_OPERATIONAL_SALT_PATH"] = _FIXTURE_SALT
+
 
 def small_kernel():
     kernel = Kernel()
@@ -31,9 +47,13 @@ def small_kernel():
     if "ambiguous" not in kernel.shell.context.adapters:
         kernel.shell.context.adapters.append("ambiguous")
     recorder = OperationalRecorder(kernel, source="operational_local_test")
-    actor = kernel.register_principal(Principal("actor-secret-id", "machine"))
-    authority = kernel.grant(actor.principal_id,
-                             ["echo", "read", "pay"], budget=1000.0)
+    actor_key = ActorKey()
+    actor = kernel.register_principal(
+        Principal("actor-secret-id", "machine", None,
+                  actor_key.public_key_hex), genesis=True)
+    recorder.register_actor_key(actor.principal_id, actor_key)
+    authority = grant_authority(kernel, actor_key, actor.principal_id,
+                                ["echo", "read", "pay"], budget=1000.0)
     return kernel, recorder, actor, authority
 
 

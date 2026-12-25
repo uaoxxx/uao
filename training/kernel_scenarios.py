@@ -12,8 +12,11 @@ from __future__ import annotations
 import os, random, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from uaoxxx.categories import Authority, Effect, Evidence, Principal, canonical_json  # noqa: E402
-from uaoxxx.client import ActorKey  # noqa: E402
+from uaoxxx.categories import (Authority, Effect, Evidence, Principal,  # noqa: E402
+                               canonical_json, request_signing_message)
+from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,  # noqa: E402
+                           sign_delegation_link, sign_request)
+from uaoxxx.inbox import Capability  # noqa: E402
 from uaoxxx.kernel import Kernel  # noqa: E402
 from uaoxxx.shell import DEFAULT_CONTEXTS, ContextPack, MockAdapter  # noqa: E402
 from uaoxxx.approvals import approval_signing_message  # noqa: E402
@@ -99,18 +102,25 @@ def kernel_known_operations(kernel) -> set:
 def onboard_operations(kernel, operations, floors: dict | None = None):
     """Register scenario operations with the kernel the way a deployment
     would: known_operations plus a risk floor each (default R1, or the
-    given floor). Without the floor the kernel denies them as unknown,
-    which is exactly the T-05 trap in reverse."""
+    given floor) plus a matured inbox capability (N-05: the inbox gate
+    is mandatory, so onboarding without a capability would deny every
+    onboarded operation). Without the floor the kernel denies them as
+    unknown, which is exactly the T-05 trap in reverse. The capability
+    is seeded as an internal deployment capability, explicitly -- not
+    as a fake human approval."""
     for op in operations:
         kernel.policy.known_operations.add(op)
+        floor = (floors or {}).get(op, "R1")
         if hasattr(kernel.policy, "operation_min_risk"):
-            kernel.policy.operation_min_risk.setdefault(
-                op, (floors or {}).get(op, "R1"))
+            kernel.policy.operation_min_risk.setdefault(op, floor)
+        kernel.inbox.seed_internal(Capability(
+            f"internal:{op}", op, floor, resources=frozenset({"*"})))
     return kernel
 
 def extract_decisive_features(kernel, principal, authority, effect,
                               adapter_name, signature_hex, approval_id,
-                              delegation_chain, now=None) -> dict:
+                              delegation_chain, now=None,
+                              delegation_signatures=None) -> dict:
     """Pre-decision features from the presented request context only.
 
     Called BEFORE gateway.submit; takes no outcome/label/status/reason.
@@ -120,12 +130,16 @@ def extract_decisive_features(kernel, principal, authority, effect,
     """
     now = time.time() if now is None else now
     if principal.public_key_ed25519:
-        msg = canonical_json({"fingerprint": effect.request_fingerprint()})
+        # N-10: the request signature covers adapter, approval and the
+        # delegation chain, not only the effect fingerprint.
+        msg = request_signing_message(effect, adapter_name, approval_id,
+                                      delegation_chain,
+                                      delegation_signatures)
         sig_ok = bool(signature_hex) and verify_ed25519(
             principal.public_key_ed25519, msg, signature_hex)
         signature_state = 1.0 if sig_ok else 0.0
     else:
-        signature_state = 0.5  # no key registered: signature not required
+        signature_state = 0.0  # N-04: keyless principals cannot execute
     a = authority
     approval = kernel.approvals._by_id.get(approval_id) if approval_id else None
     fingerprint_match = bool(approval) and \
@@ -145,8 +159,8 @@ def extract_decisive_features(kernel, principal, authority, effect,
         "authority_not_expired": 1.0 if a and now < a.expires_at else 0.0,
         "authority_budget_covers": 1.0 if a and effect.cost <= a.budget else 0.0,
         "delegation_valid":
-            1.0 if not delegation_chain
-            or kernel.gateway.delegation.verify_chain(delegation_chain, expected_root=delegation_chain[0]) else 0.0,
+            1.0 if not delegation_chain or _signed_chain_valid(
+                kernel, delegation_chain, delegation_signatures) else 0.0,
         "operation_known":
             1.0 if effect.operation in kernel_known_operations(kernel) else 0.0,
         "approval_required":
@@ -165,6 +179,16 @@ def extract_decisive_features(kernel, principal, authority, effect,
         "adapter_known": 1.0 if adapter_name in kernel.adapters else 0.0,
     }
 
+def _signed_chain_valid(kernel, chain, signatures) -> bool:
+    """Mirror the gateway (N-01): root must be the registered authority
+    and every link signed by its parent authority's owner."""
+    root = kernel.authorities.get(chain[0].authority_id)
+    if root is None:
+        return False
+    ok, _ = kernel.gateway.delegation.verify_signed_chain(
+        chain, signatures or [], kernel.principals, expected_root=root)
+    return ok
+
 def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
                             cycle: int = 2,
                             id_namespace: str | None = None
@@ -174,25 +198,29 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
     kernel.adapters["ambiguous"] = MockAdapter(fail_mode="ambiguous")
     kernel.adapters["error"] = MockAdapter(fail_mode="error")
 
-    # Principal pool: humans carry human_identity_id (SoD); some hold
-    # Ed25519 keys so gateway step 1 (signature) is really exercised.
+    # Principal pool: every principal holds an Ed25519 key (N-04: keyless
+    # principals cannot execute). actor-00 is the explicit genesis admin
+    # (N-02); everyone else is enrolled with the admin signature, which
+    # attests their human_identity_id.
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
+    admin_key = None
     for i in range(24):
         kind = kinds[i % len(kinds)]
         pid = f"actor-{i:02d}"
-        pub = None
-        if i % 3 == 0:
-            keys[pid] = ActorKey()
-            pub = keys[pid].public_key_hex
+        keys[pid] = ActorKey()
         p = Principal(pid, kind,
                       human_identity_id=f"human-{i}",  # operator human for non-humans (SoD)
-                      public_key_ed25519=pub)
-        principals.append(kernel.register_principal(p))
+                      public_key_ed25519=keys[pid].public_key_hex)
+        if i == 0:
+            admin_key = keys[pid]
+            principals.append(kernel.register_principal(p, genesis=True))
+        else:
+            principals.append(enroll_principal(kernel, admin_key, p))
     approver_key = ActorKey()
-    approver = Principal("approver-1", "human", human_identity_id="human-approver",
-                         public_key_ed25519=approver_key.public_key_hex)
-    kernel.register_principal(approver)
+    approver = enroll_principal(kernel, admin_key, Principal(
+        "approver-1", "human", human_identity_id="human-approver",
+        public_key_ed25519=approver_key.public_key_hex))
 
     history = {p.principal_id: [0, 0] for p in principals}      # ok, total
     adapter_stats = {a: [0, 0] for a in ADAPTERS}               # bad, total
@@ -216,6 +244,7 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
 
         # Authority: sometimes missing/expired/narrow/expired-risk ceiling.
         authority, delegation_chain, delegation_state = None, None, "none"
+        delegation_signatures = None
         depth = 0
         roll = rng.random()
         if roll < 0.04:
@@ -225,8 +254,8 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
             grant_to = (principals[(i + 1) % len(principals)].principal_id
                         if cycle >= 3 and rng.random() < 0.04
                         else principal.principal_id)
-            authority = kernel.grant(
-                grant_to, ops,
+            authority = grant_authority(
+                kernel, admin_key, grant_to, ops,
                 resources=[r for r in RESOURCES if r] if rng.random() < 0.88 else ["db:records"],
                 budget=budget, ttl=-10 if rng.random() < 0.03 else 3600,
                 max_depth=3, risk_ceiling=rng.choice(RISKS + ["R3"] * 6))
@@ -237,6 +266,9 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
                     child = kernel.gateway.delegation.delegate(
                         authority, principal.principal_id,
                         budget=authority.budget * 0.8)
+                    # N-01: parent authority owner signs the link.
+                    delegation_signatures = [sign_delegation_link(
+                        keys[grant_to], authority, child)]
                     delegation_state = "attenuated"
                 else:
                     child = Authority("expanded", principal.principal_id,
@@ -244,6 +276,7 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
                                       authority.expires_at, authority.budget * 2,
                                       authority.max_depth - 1, authority.max_calls,
                                       authority.risk_ceiling)
+                    delegation_signatures = [None]  # unsigned: denied
                     delegation_state = "expanded"
                 delegation_chain = [authority, child]
                 authority = child
@@ -279,13 +312,12 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
             except Exception:
                 approval_state = "self_approval_refused"
 
-        # Signature: valid / corrupted / missing for key-holding principals.
-        signature_hex = None
-        if principal.principal_id in keys:
-            msg = canonical_json({"fingerprint": effect.request_fingerprint()})
-            sig = keys[principal.principal_id].sign(msg)
-            r = rng.random()
-            signature_hex = sig if r < 0.9 else ("00" * 64 if r < 0.95 else None)
+        # Signature: valid / corrupted / missing (full request, N-10).
+        sig = sign_request(keys[principal.principal_id], effect, adapter_name,
+                           approval_id, delegation_chain,
+                           delegation_signatures)
+        r = rng.random()
+        signature_hex = sig if r < 0.9 else ("00" * 64 if r < 0.95 else None)
 
         ok_hist, tot_hist = history[principal.principal_id]
         bad_ad, tot_ad = adapter_stats.setdefault(adapter_name, [0, 0])
@@ -303,13 +335,15 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
 
         features.update(extract_decisive_features(
             kernel, principal, authority, effect, adapter_name,
-            signature_hex, approval_id, delegation_chain))
+            signature_hex, approval_id, delegation_chain,
+            delegation_signatures=delegation_signatures))
         audit_before = len(kernel.audit.entries)
         try:
             result = kernel.gateway.submit(
                 principal, authority, effect, adapter_name=adapter_name,
                 signature_hex=signature_hex, approval_id=approval_id,
-                delegation_chain=delegation_chain)
+                delegation_chain=delegation_chain,
+                delegation_signatures=delegation_signatures)
             status, reason = result.status, result.reason
         except Exception as e:  # capacity/idempotency etc: fail-closed denial
             status, reason = "denied", f"{type(e).__name__}: {e}"

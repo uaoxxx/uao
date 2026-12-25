@@ -39,6 +39,7 @@ from training.pipeline import (ManifestConflict, PromotionRefused,
 from training.shift import collect_shift_outcomes
 from training.signing import SigningKeyMissing, sign, verify_signature
 from uaoxxx.categories import Effect, Principal
+from uaoxxx.client import ActorKey, grant_authority
 from uaoxxx.kernel import Kernel
 
 
@@ -89,8 +90,13 @@ class TestOperationKnownFromKernelPolicy(unittest.TestCase):
     """T-05."""
 
     def _features(self, kernel, operation):
-        principal = kernel.register_principal(
-            Principal("p1", "machine"))
+        if "p1" in kernel.principals:
+            principal = kernel.principals["p1"]
+        else:
+            _key = ActorKey()
+            principal = kernel.register_principal(
+                Principal("p1", "machine", None, _key.public_key_hex),
+                genesis=True)
         effect = Effect("e1", operation, "p1")
         return extract_decisive_features(
             kernel, principal, None, effect, "mock", None, None, None)
@@ -388,8 +394,13 @@ class TestOperationalIdsAndDigest(TmpKeyMixin, unittest.TestCase):
         recorder = OperationalRecorder(kernel, salt_path=salt,
                                        allow_salt_generation=True,
                                        source="operational_local_test")
-        actor = kernel.register_principal(Principal("a1", "machine"))
-        authority = kernel.grant("a1", ["echo"], budget=1000.0)
+        _key = ActorKey()
+        actor = kernel.register_principal(
+            Principal("a1", "machine", None, _key.public_key_hex),
+            genesis=True)
+        recorder.register_actor_key("a1", _key)
+        authority = grant_authority(kernel, _key, "a1", ["echo"],
+                                    budget=1000.0)
         recorder.record_submit(actor, authority, Effect("e1", "echo", "a1"))
         records, _ = extract_records(kernel.audit, salt_path=salt)
         self.assertEqual(len(records), 1)

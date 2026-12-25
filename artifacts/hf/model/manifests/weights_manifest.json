@@ -1,0 +1,100 @@
+{
+ "audit_item": "N-09 (Section 9): published weights were unsigned; this signed manifest now covers them",
+ "generated_at": "2026-12-25T22:20:20.526027+00:00",
+ "hash_method": "sha256 over exact weights.json file bytes as published on HF main",
+ "hf_repo": "uaoxxx/model",
+ "manifest": "weights_manifest",
+ "note": "The weights themselves are unchanged by the Section 9 code remediation; this manifest only adds a signed hash record over the already-published candidates and latest. Upload to HF is performed by the parent agent.",
+ "signature": {
+  "algorithm": "Ed25519",
+  "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
+  "signature_hex": "a065a7dc85e734e880223c61ec259ce7ee4d97ce4ad3cf3cedff9ad771bb993b6cb3714fc8c3c3d9d3e1cf6a1db9615ce97c0fbef5304933547eaec71c78d000"
+ },
+ "weights": [
+  {
+   "bytes": 788,
+   "path": "domestic_model/candidates/candidate-0001/weights.json",
+   "sha256": "294edf220fd7c1830ea033e363d28001dbdcb2ab446943c7dc25d61d1a023d31",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 781,
+   "path": "domestic_model/candidates/candidate-0002/weights.json",
+   "sha256": "ffb54a091725924afcef0188204d997cbe43a390dfff0d1ebd7c661dcf7b44c8",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 1338,
+   "path": "domestic_model/candidates/candidate-0003/weights.json",
+   "sha256": "5aa5a101cd51dc414f593cd90859b86433d01c663445258273b79868fc2fcfe6",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 1344,
+   "path": "domestic_model/candidates/candidate-0004/weights.json",
+   "sha256": "924b0aefcb939d31a9e8b1d84d5484f794125d058159d0eb09a5251d4d906051",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 1353,
+   "path": "domestic_model/candidates/candidate-0005/weights.json",
+   "sha256": "ab39c061d8f2dbc7971933499e5676cdb5d51dfbd247cdf0948cd1301917219f",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 1354,
+   "path": "domestic_model/candidates/candidate-0006/weights.json",
+   "sha256": "918a933bc071671b52d4db6a4f73b0002c0daa6927e2852f256488e8402386a3",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 1329,
+   "path": "domestic_model/latest/weights.json",
+   "sha256": "6aad432cfcfd8633eb671b282850d48c7f8f2406891cb46693b441b701b08253",
+   "source": "fetched read-only from HF uaoxxx/model main (no local copy)"
+  },
+  {
+   "bytes": 753,
+   "path": "orchestrator/candidates/candidate-0001/weights.json",
+   "sha256": "9c2e733d4febe9d98efb8c11736d59283e321998fdc87389e856dd2de5879973",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 756,
+   "path": "orchestrator/candidates/candidate-0002/weights.json",
+   "sha256": "18f90df0b74d03a54f6fde487cb5a6c5bbfa1d5cab5179d75c8954ab815189b7",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 1852,
+   "path": "orchestrator/candidates/candidate-0003/weights.json",
+   "sha256": "994cb17b9d2b02240658ca5895975a72691fd40ce5ad6ccf94489d89015a7f5b",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 1824,
+   "path": "orchestrator/candidates/candidate-0004/weights.json",
+   "sha256": "f5c46f7ee53f71f837fab29759ad272407b5c973f71991dd9c0e6677f755bc69",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 1853,
+   "path": "orchestrator/candidates/candidate-0005/weights.json",
+   "sha256": "f76bafca44ccc04c24f6e3858c85d7ba9b508ce84cc30445ec6f00790d72af56",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 1836,
+   "path": "orchestrator/candidates/candidate-0006/weights.json",
+   "sha256": "60fb7d5251ec51184a9fa79462a6227af59bdd63c034834b5f319976d0029e93",
+   "source": "local file verified byte-identical to HF uaoxxx/model main"
+  },
+  {
+   "bytes": 1783,
+   "path": "orchestrator/latest/weights.json",
+   "sha256": "7e753239fc48daeb63bb8726da9f5085101465e5a4b88221c2ecc3426b0b0f3b",
+   "source": "fetched read-only from HF uaoxxx/model main (no local copy)"
+  }
+ ],
+ "weights_changed": false
+}

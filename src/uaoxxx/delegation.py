@@ -23,8 +23,33 @@ internal, unrooted check, and label it as such.
 """
 from __future__ import annotations
 import uuid
-from .categories import Authority, RISK_LEVELS
+from .categories import Authority, Principal, RISK_LEVELS, canonical_json
+from .crypto import verify_ed25519
 from .errors import DelegationError, ValidationError
+
+def delegation_signing_message(parent: Authority, child: Authority) -> bytes:
+    """Bytes the parent authority owner signs to create one link (N-01).
+
+    Covers the whole child link: delegate (child principal), operations,
+    resources, risk ceiling, budget, expiry, depth and max_calls, plus
+    both authority ids and the parent fingerprint.  A link minted by
+    anyone else -- in particular by the beneficiary themselves -- has
+    no valid signature and is refused by the gateway."""
+    return canonical_json({
+        "delegation_link": {
+            "parent_authority_id": parent.authority_id,
+            "parent_principal_id": parent.principal_id,
+            "parent_fingerprint": parent.authority_fingerprint(),
+            "child_authority_id": child.authority_id,
+            "delegate_principal_id": child.principal_id,
+            "operations": sorted(child.operations),
+            "resources": sorted(child.resources),
+            "risk_ceiling": child.risk_ceiling,
+            "budget": child.budget,
+            "expires_at": child.expires_at,
+            "max_depth": child.max_depth,
+            "max_calls": child.max_calls,
+        }})
 
 def attenuation_violations(parent: Authority, child: Authority) -> list[str]:
     v: list[str] = []
@@ -122,3 +147,37 @@ class DelegationAuthority:
                     anchor["head_fingerprint"] != chain[-1].authority_fingerprint():
                 return False
         return True
+
+    def verify_signed_chain(self, chain: list[Authority],
+                            signatures: list[str] | None,
+                            principals: dict[str, Principal],
+                            expected_root: Authority | None = None) -> tuple[bool, str]:
+        """Rooted attenuation + every link signed by its parent owner.
+
+        ``signatures[i]`` must be an Ed25519 signature by the registered
+        key of ``chain[i].principal_id`` over
+        ``delegation_signing_message(chain[i], chain[i+1])``.  A parent
+        without a registered key cannot delegate (fail closed)."""
+        if not chain:
+            return False, "empty delegation chain"
+        if expected_root is not None and chain[0] != expected_root:
+            return False, "delegation chain root is not a registered authority"
+        if not self.attenuation_ok(chain):
+            return False, "delegation chain expands authority"
+        if len(chain) == 1:
+            return True, "ok"
+        if not signatures or len(signatures) != len(chain) - 1:
+            return False, ("delegation links must each carry the parent "
+                           "owner's signature (N-01)")
+        for i in range(len(chain) - 1):
+            parent, child = chain[i], chain[i + 1]
+            signer = principals.get(parent.principal_id)
+            if signer is None or not signer.public_key_ed25519:
+                return False, ("delegation parent has no registered key; "
+                               "cannot verify link signature (fail closed)")
+            if not verify_ed25519(signer.public_key_ed25519,
+                                  delegation_signing_message(parent, child),
+                                  signatures[i]):
+                return False, ("delegation link signature invalid: parent "
+                               "owner did not sign this delegation (N-01)")
+        return True, "ok"

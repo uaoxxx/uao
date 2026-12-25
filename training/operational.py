@@ -56,7 +56,8 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.audit import AuditChain  # noqa: E402
 from uaoxxx.categories import Effect, Evidence, Principal, canonical_json  # noqa: E402
-from uaoxxx.client import ActorKey  # noqa: E402
+from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,  # noqa: E402
+                           sign_request)
 from uaoxxx.kernel import Kernel  # noqa: E402
 from uaoxxx.shell import DEFAULT_CONTEXTS, MockAdapter  # noqa: E402
 from uaoxxx.store import AuditStore  # noqa: E402
@@ -159,6 +160,7 @@ class OperationalRecorder:
         self.salt = _load_salt(salt_path,
                                allow_generation=allow_salt_generation)
         self.source = source
+        self._actor_keys: dict[str, ActorKey] = {}
         self._actor_hist: dict[str, list[int]] = {}    # ok, total (prior only)
         self._adapter_hist: dict[str, list[int]] = {}  # bad, total (prior only)
 
@@ -181,10 +183,20 @@ class OperationalRecorder:
                                    else 0.15),
         }
 
+    def register_actor_key(self, principal_id: str, key: ActorKey) -> None:
+        """Hold an actor's signing key recorder-side (never in the kernel)
+        so record_submit can sign the full request (N-04/N-10) when the
+        caller does not pass an explicit signature_hex."""
+        self._actor_keys[principal_id] = key
+
     def record_submit(self, principal, authority, effect, adapter_name="mock",
                       signature_hex=None, approval_id=None,
                       delegation_chain=None, capability_maturity=0.5,
-                      context_pack=None):
+                      context_pack=None, delegation_signatures=None):
+        if signature_hex is None and principal.principal_id in self._actor_keys:
+            signature_hex = sign_request(
+                self._actor_keys[principal.principal_id], effect, adapter_name,
+                approval_id, delegation_chain, delegation_signatures)
         kernel = self.kernel
         context_pack = context_pack or kernel.shell.context
         features = self._base_features(
@@ -192,7 +204,8 @@ class OperationalRecorder:
             capability_maturity, context_pack)
         features.update(extract_decisive_features(
             kernel, principal, authority, effect, adapter_name,
-            signature_hex, approval_id, delegation_chain))
+            signature_hex, approval_id, delegation_chain,
+            delegation_signatures=delegation_signatures))
         # Pre-decision context entry: allowlisted fields only. Parameters,
         # secrets and raw resource/actor ids never enter the audit detail.
         kernel.audit.append("request_context", "operational_recorder", {
@@ -210,7 +223,8 @@ class OperationalRecorder:
             result = kernel.gateway.submit(
                 principal, authority, effect, adapter_name=adapter_name,
                 signature_hex=signature_hex, approval_id=approval_id,
-                delegation_chain=delegation_chain)
+                delegation_chain=delegation_chain,
+                delegation_signatures=delegation_signatures)
             status = result.status
         except Exception as e:  # capacity/idempotency: fail-closed denial
             status = "denied"
@@ -498,20 +512,23 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227,
         allow_salt_generation=allow_salt_generation)
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
+    admin_key = None
     for i in range(24):
         kind = kinds[i % len(kinds)]
         pid = f"actor-{i:02d}"
-        pub = None
-        if i % 3 == 0:
-            keys[pid] = ActorKey()
-            pub = keys[pid].public_key_hex
-        principals.append(kernel.register_principal(Principal(
-            pid, kind, human_identity_id=f"human-{i}",
-            public_key_ed25519=pub)))
+        keys[pid] = ActorKey()  # N-04: every principal holds a key
+        _p = Principal(pid, kind, human_identity_id=f"human-{i}",
+                       public_key_ed25519=keys[pid].public_key_hex)
+        if i == 0:  # explicit genesis admin (N-02)
+            admin_key = keys[pid]
+            principals.append(kernel.register_principal(_p, genesis=True))
+        else:
+            principals.append(enroll_principal(kernel, admin_key, _p))
+        recorder.register_actor_key(pid, keys[pid])
     approver_key = ActorKey()
-    approver = kernel.register_principal(
-        Principal("approver-1", "human", human_identity_id="human-approver",
-                  public_key_ed25519=approver_key.public_key_hex))
+    approver = enroll_principal(kernel, admin_key, Principal(
+        "approver-1", "human", human_identity_id="human-approver",
+        public_key_ed25519=approver_key.public_key_hex))
     counts = {}
     for i in range(n):
         principal = principals[rng.randrange(len(principals))]
@@ -530,8 +547,8 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227,
         budget = rng.choice([100.0, 500.0, 1000.0, 1000.0])
         authority = None
         if rng.random() >= 0.04:
-            authority = kernel.grant(
-                principal.principal_id,
+            authority = grant_authority(
+                kernel, admin_key, principal.principal_id,
                 OPERATIONS if rng.random() < 0.88 else rng.sample(OPERATIONS, 4),
                 resources=[r for r in RESOURCES if r]
                 if rng.random() < 0.88 else ["db:records"],
@@ -551,12 +568,10 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227,
                     approver_key if who is approver else keys.get(who.principal_id)).approval_id
             except Exception:
                 approval_id = None
-        signature_hex = None
-        if principal.principal_id in keys:
-            sig = keys[principal.principal_id].sign(
-                canonical_json({"fingerprint": effect.request_fingerprint()}))
-            r = rng.random()
-            signature_hex = sig if r < 0.9 else ("00" * 64 if r < 0.95 else None)
+        sig = sign_request(keys[principal.principal_id], effect, adapter_name,
+                           approval_id)
+        r = rng.random()
+        signature_hex = sig if r < 0.9 else ("00" * 64 if r < 0.95 else None)
         result = recorder.record_submit(
             principal, authority, effect, adapter_name=adapter_name,
             signature_hex=signature_hex, approval_id=approval_id,

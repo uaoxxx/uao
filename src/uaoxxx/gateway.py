@@ -1,14 +1,17 @@
 """ToolGateway — the only path from a principal to an effect.
 
-1. Authenticate against the kernel registry (K-01): the presented
-   principal must be *the* registered principal (exact field equality,
-   so a forged look-alike with a different key/kind/operator is refused),
-   and if the registered principal holds a key, a valid Ed25519
-   signature over the request fingerprint is mandatory.  Authority
-   likewise comes from the kernel registry, never from the caller: a
-   presented authority must equal the registered one, or be the last
-   link of a delegation chain rooted in a registered authority (K-10).
-   A gateway wired without registries denies everything.
+1. Authenticate against the kernel registry (K-01/N-04): the presented
+   principal must be *the* registered principal (exact field equality)
+   AND hold a registered Ed25519 key AND sign the full request
+   (fingerprint + adapter + approval_id + delegation chain and its
+   link signatures, N-10).  A keyless principal cannot execute at
+   all -- field equality is not authentication.  Authority likewise
+   comes from the kernel registry, never from the caller: a presented
+   authority must equal the registered one, or be the last link of a
+   delegation chain rooted in a registered authority where *every
+   link is signed by the parent authority's owner* (N-01) and the
+   final beneficiary is the requester.  A gateway wired without
+   registries denies everything.
 2. Replay / unknown-outcome precheck (K-07/K-11): a request fingerprint
    is consumed exactly once, at dispatch.  Re-submitting a dispatched
    fingerprint (or its idempotency key) is denied and audited; retrying
@@ -16,10 +19,10 @@
    never an exception.  Pre-dispatch denials do not consume the
    fingerprint, so a request denied for missing approval may be
    resubmitted with one.
-3. Context pack (K-18) and capability inbox (K-19): the operation and
-   adapter must belong to the active shell context; once a capability
-   for the operation is registered in the inbox, an activated
-   capability is required.
+3. Context pack (K-18) and capability inbox (K-19/N-05): the operation
+   and adapter must belong to the active shell context, and an
+   activated capability (kernel-internal seed or inbox-matured) must
+   cover the operation/resource -- unconditionally.
 4. Policy at the kernel-floored effective risk (K-02), with active
    tighten learning records applied (K-17).
 5. Cumulative bounds (K-04): max_calls and budget are enforced across
@@ -40,7 +43,8 @@ import threading, time, uuid
 from dataclasses import dataclass
 from .approvals import ApprovalStore
 from .audit import AuditChain, ExternalAnchor
-from .categories import Authority, Effect, Evidence, Principal, canonical_json
+from .categories import (Authority, Effect, Evidence, Principal,
+                         request_signing_message)
 from .crypto import verify_ed25519
 from .delegation import DelegationAuthority
 from .errors import CapacityError, UnknownOutcomeError, ValidationError
@@ -69,7 +73,8 @@ class ToolGateway:
                  principals: dict[str, Principal] | None = None,
                  authorities: dict[str, Authority] | None = None,
                  inbox: CapabilityInbox | None = None,
-                 anchor: ExternalAnchor | None = None):
+                 anchor: ExternalAnchor | None = None,
+                 state_store=None):
         self.policy, self.approvals, self.audit = policy, approvals, audit
         self.reconciler, self.learning, self.shell = reconciler, learning, shell
         self.adapters = adapters
@@ -86,6 +91,10 @@ class ToolGateway:
         self.authorities = authorities
         self.inbox = inbox
         self.anchor = anchor
+        # N-03: durable replay/usage state when wired (SQLite); the
+        # in-memory sets below are only the no-state_path fallback and
+        # status() reports durable_state honestly.
+        self.state_store = state_store
         self.last_anchor_error: str | None = None
         self._lock = threading.Lock()
         self._consumed_fingerprints: set[str] = set()
@@ -108,7 +117,8 @@ class ToolGateway:
                effect: Effect, adapter_name: str = "mock",
                signature_hex: str | None = None,
                approval_id: str | None = None,
-               delegation_chain: list[Authority] | None = None) -> GatewayResult:
+               delegation_chain: list[Authority] | None = None,
+               delegation_signatures: list[str] | None = None) -> GatewayResult:
         start = time.time()
         decision_id = uuid.uuid4().hex
         recorded = False
@@ -158,11 +168,17 @@ class ToolGateway:
             principal = registered
             if effect.principal_id != principal.principal_id:
                 return deny(1, "effect principal mismatch")
-            if principal.public_key_ed25519:
-                msg = canonical_json({"fingerprint": fingerprint})
-                if not signature_hex or not verify_ed25519(
-                        principal.public_key_ed25519, msg, signature_hex):
-                    return deny(1, "signature verification failed")
+            # N-04: no key, no execution.  Field equality with the
+            # registered record is not authentication.
+            if not principal.public_key_ed25519:
+                return deny(1, "principal has no registered key; "
+                               "keyless execution refused (N-04)")
+            msg = request_signing_message(effect, adapter_name, approval_id,
+                                          delegation_chain,
+                                          delegation_signatures)
+            if not signature_hex or not verify_ed25519(
+                    principal.public_key_ed25519, msg, signature_hex):
+                return deny(1, "signature verification failed")
 
             # Step 2 — authority provenance: registry, or rooted delegation.
             usage_authorities: list[Authority] = []
@@ -172,9 +188,16 @@ class ToolGateway:
                 root = self.authorities.get(delegation_chain[0].authority_id)
                 if root is None or root != delegation_chain[0]:
                     return deny(2, "delegation chain root is not a registered authority")
-                if not self.delegation.verify_chain(delegation_chain,
-                                                    expected_root=root):
-                    return deny(2, "delegation chain expands authority")
+                # N-01: attenuation + root are not enough; every link
+                # must be signed by the parent authority's owner, and
+                # the final beneficiary must be the requester.
+                if delegation_chain[-1].principal_id != principal.principal_id:
+                    return deny(2, "delegation beneficiary is not the requester")
+                ok, why = self.delegation.verify_signed_chain(
+                    delegation_chain, delegation_signatures, self.principals,
+                    expected_root=root)
+                if not ok:
+                    return deny(2, why)
                 usage_authorities = list(delegation_chain)
             elif authority is not None:
                 registered_auth = self.authorities.get(authority.authority_id)
@@ -185,11 +208,16 @@ class ToolGateway:
                 authority = registered_auth
                 usage_authorities = [authority]
 
-            # Step 3 — replay / unknown-outcome precheck (K-07/K-11).
-            with self._lock:
-                replayed = fingerprint in self._consumed_fingerprints or (
-                    effect.idempotency_key in self._consumed_idempotency
-                    and self._consumed_idempotency[effect.idempotency_key] != fingerprint)
+            # Step 3 — replay / unknown-outcome precheck (K-07/K-11/N-03).
+            if self.state_store is not None:
+                replayed = self.state_store.fingerprint_consumed(fingerprint) or (
+                    self.state_store.idempotency_fingerprint(
+                        effect.idempotency_key) is not None)
+            else:
+                with self._lock:
+                    replayed = fingerprint in self._consumed_fingerprints or (
+                        effect.idempotency_key in self._consumed_idempotency
+                        and self._consumed_idempotency[effect.idempotency_key] != fingerprint)
             if replayed:
                 return deny(3, "replay rejected: request fingerprint already consumed")
             if self.reconciler.is_unknown(effect.effect_id):
@@ -210,29 +238,33 @@ class ToolGateway:
             if adapter is None:
                 return deny(4, f"unknown adapter {adapter_name!r} (fail closed)")
 
-            # Step 5 — capability inbox (K-19).
-            if self.inbox is not None:
-                if effect.capability_id is not None:
-                    item = self.inbox._items.get(effect.capability_id)
-                    if item is None:
-                        return deny(5, "capability not in inbox (fail closed)")
-                    if item.stage != "activated":
-                        return deny(5, f"capability {effect.capability_id!r} is "
-                                       f"{item.stage}, not activated")
-                    if item.capability.operation != effect.operation:
-                        return deny(5, "capability operation does not match effect")
-                    if effect.resource is not None and \
-                            effect.resource not in item.capability.resources:
-                        return deny(5, "capability does not cover resource")
-                elif self.inbox.has_registered_operation(effect.operation):
-                    active = self.inbox.active_for_operation(effect.operation)
-                    if not active:
-                        return deny(5, "no activated capability for operation "
-                                       "(inbox gate, fail closed)")
-                    if effect.resource is not None and not any(
-                            effect.resource in i.capability.resources
-                            for i in active):
-                        return deny(5, "no activated capability covers resource")
+            # Step 5 — capability inbox, mandatory (K-19/N-05): an
+            # activated capability (internal seed or inbox-matured)
+            # must cover operation+resource.  No capability, no effect.
+            if self.inbox is None:
+                return deny(5, "no capability inbox wired (fail closed)")
+            def _covers(item) -> bool:
+                if item.stage != "activated":
+                    return False
+                if item.capability.operation != effect.operation:
+                    return False
+                if effect.resource is None:
+                    return True
+                return ("*" in item.capability.resources
+                        or effect.resource in item.capability.resources)
+            if effect.capability_id is not None:
+                item = self.inbox._items.get(effect.capability_id)
+                if item is None:
+                    return deny(5, "capability not in inbox (fail closed)")
+                if item.stage != "activated":
+                    return deny(5, f"capability {effect.capability_id!r} is "
+                                   f"{item.stage}, not activated")
+                if not _covers(item):
+                    return deny(5, "capability does not cover operation/resource")
+            elif not any(_covers(i) for i in
+                         self.inbox.items_for_operation(effect.operation)):
+                return deny(5, "no activated capability for operation "
+                               "(inbox gate mandatory, fail closed)")
 
             # Step 6 — policy at effective risk, tightenings applied.
             self.policy.set_tightenings(self.learning.active_tightenings())
@@ -243,15 +275,18 @@ class ToolGateway:
 
             # Step 7 — cumulative max_calls / budget (K-04), prechecked
             # before any approval is consumed.
-            with self._lock:
-                for auth in usage_authorities:
-                    usage = self.authority_usage.get(
-                        auth.authority_id, {"calls": 0, "spent": 0.0})
-                    if usage["calls"] + 1 > auth.max_calls:
-                        return deny(7, "authority max_calls exhausted", eff_risk)
-                    if usage["spent"] + effect.cost > auth.budget:
-                        return deny(7, "cumulative cost exceeds authority budget",
-                                    eff_risk)
+            for auth in usage_authorities:
+                if self.state_store is not None:
+                    usage = self.state_store.usage(auth.authority_id)
+                else:
+                    with self._lock:
+                        usage = dict(self.authority_usage.get(
+                            auth.authority_id, {"calls": 0, "spent": 0.0}))
+                if usage["calls"] + 1 > auth.max_calls:
+                    return deny(7, "authority max_calls exhausted", eff_risk)
+                if usage["spent"] + effect.cost > auth.budget:
+                    return deny(7, "cumulative cost exceeds authority budget",
+                                eff_risk)
 
             # Step 8 — approval (K-05/K-06/K-20 enforced in the store).
             if decision.requires_approval:
@@ -271,31 +306,41 @@ class ToolGateway:
                                 eff_risk)
 
             # Step 9 — reserve exactly once: fingerprint, idempotency,
-            # cumulative usage, dispatch registration (K-04/K-07).
-            with self._lock:
-                if fingerprint in self._consumed_fingerprints:
-                    return deny(9, "replay rejected: request fingerprint "
-                                   "already consumed", eff_risk)
-                for auth in usage_authorities:
-                    usage = self.authority_usage.get(
-                        auth.authority_id, {"calls": 0, "spent": 0.0})
-                    if usage["calls"] + 1 > auth.max_calls:
-                        return deny(9, "authority max_calls exhausted", eff_risk)
-                    if usage["spent"] + effect.cost > auth.budget:
-                        return deny(9, "cumulative cost exceeds authority budget",
-                                    eff_risk)
-                try:
-                    self.reconciler.register_dispatch(effect)
-                    self.reconciler.assert_retry_allowed(effect)
-                except UnknownOutcomeError as e:
-                    return deny(9, str(e), eff_risk)
-                self._consumed_fingerprints.add(fingerprint)
-                self._consumed_idempotency[effect.idempotency_key] = fingerprint
-                for auth in usage_authorities:
-                    usage = self.authority_usage.setdefault(
-                        auth.authority_id, {"calls": 0, "spent": 0.0})
-                    usage["calls"] += 1
-                    usage["spent"] += effect.cost
+            # cumulative usage, dispatch registration (K-04/K-07/N-03).
+            # With a state store this is one SQLite transaction that
+            # survives restart; without one it is process-local only.
+            try:
+                self.reconciler.register_dispatch(effect)
+                self.reconciler.assert_retry_allowed(effect)
+            except UnknownOutcomeError as e:
+                return deny(9, str(e), eff_risk)
+            if self.state_store is not None:
+                ok, why = self.state_store.reserve(
+                    fingerprint, effect.idempotency_key, effect.effect_id,
+                    [(a, effect.cost) for a in usage_authorities],
+                    time.time())
+                if not ok:
+                    return deny(9, why, eff_risk)
+            else:
+                with self._lock:
+                    if fingerprint in self._consumed_fingerprints:
+                        return deny(9, "replay rejected: request fingerprint "
+                                       "already consumed", eff_risk)
+                    for auth in usage_authorities:
+                        usage = self.authority_usage.get(
+                            auth.authority_id, {"calls": 0, "spent": 0.0})
+                        if usage["calls"] + 1 > auth.max_calls:
+                            return deny(9, "authority max_calls exhausted", eff_risk)
+                        if usage["spent"] + effect.cost > auth.budget:
+                            return deny(9, "cumulative cost exceeds authority budget",
+                                        eff_risk)
+                    self._consumed_fingerprints.add(fingerprint)
+                    self._consumed_idempotency[effect.idempotency_key] = fingerprint
+                    for auth in usage_authorities:
+                        usage = self.authority_usage.setdefault(
+                            auth.authority_id, {"calls": 0, "spent": 0.0})
+                        usage["calls"] += 1
+                        usage["spent"] += effect.cost
 
             # Step 10 — execute once; ambiguity parks in unknown_outcome.
             try:

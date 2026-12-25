@@ -1,10 +1,16 @@
 """Capability inbox: discovered -> quarantined -> inspected -> tested ->
 approved (distinct human) -> activated. No stage may be skipped.
 
-K-19: the gateway consults this inbox.  Once a capability for an
-operation is registered here, effects for that operation need an
-*activated* capability (the one named by ``effect.capability_id`` when
-given); a merely discovered/tested capability authorises nothing.
+K-19/N-05: the gateway consults this inbox unconditionally.  Every
+effect needs an *activated* capability covering its operation (and
+resource); an operation with no matured capability is denied, even
+with an empty inbox.  Built-in operations are seeded at kernel boot
+as *internal* capabilities (``seed_internal``): they shipped with the
+kernel release (kernel.lock), which is their maturation record, and
+are marked ``internal=True`` in history -- they are not runtime
+discoveries and no fake human approval is claimed for them.  Any
+operation onboarded at runtime must mature through the stages below,
+with a distinct attested human approver, before it can execute.
 """
 from __future__ import annotations
 import time
@@ -23,14 +29,52 @@ class InboxItem:
     history: list[dict] = field(default_factory=list)
     test_evidence: dict | None = None
     approver_human_id: str | None = None
+    internal: bool = False  # kernel-shipped capability (N-05 seed)
 
 class CapabilityInbox:
     def __init__(self):
         self._items: dict[str, InboxItem] = {}
+        # principal_id -> attested human_identity_id, wired by Kernel
+        # (N-02).  When wired, the approved stage requires an attested
+        # human, not merely a self-claimed human_identity_id.
+        self.attested_human_ids: dict[str, str] | None = None
+        # Live reference to kernel policy floors, wired by Kernel, so
+        # runtime-onboarded operations (floor registered after boot)
+        # can mature through the inbox too (N-05).
+        self.known_floors: dict[str, str] | None = None
+
+    def _floor(self, operation: str) -> str | None:
+        if self.known_floors is not None and operation in self.known_floors:
+            return self.known_floors[operation]
+        return OPERATION_MIN_RISK.get(operation)
+    def seed_internal(self, capability: Capability) -> InboxItem:
+        """Register a kernel-shipped capability as activated (N-05).
+
+        Only for operations that ship with the kernel release; the
+        history records the internal seed explicitly instead of
+        fabricating inbox stages or a human approval."""
+        if capability.capability_id in self._items:
+            return self._items[capability.capability_id]
+        floor = self._floor(capability.operation)
+        if floor is None:
+            raise InboxError(
+                f"internal capability operation {capability.operation!r} "
+                "has no kernel risk floor (fail closed)")
+        if RISK_LEVELS[capability.risk] < RISK_LEVELS[floor]:
+            raise InboxError("internal capability risk below operation floor")
+        system = Principal("kernel-internal", "service")
+        item = InboxItem(capability, system, stage="activated",
+                         internal=True)
+        item.history.append({"stage": "activated", "by": "kernel-internal",
+                             "at": time.time(),
+                             "note": "internal seed: shipped with kernel "
+                                     "release, not a runtime discovery"})
+        self._items[capability.capability_id] = item
+        return item
     def discover(self, capability: Capability, discoverer: Principal) -> InboxItem:
         if capability.capability_id in self._items:
             raise InboxError("capability already in inbox")
-        floor = OPERATION_MIN_RISK.get(capability.operation)
+        floor = self._floor(capability.operation)
         if floor is None:
             raise InboxError(
                 f"capability operation {capability.operation!r} has no "
@@ -61,6 +105,11 @@ class CapabilityInbox:
         if to_stage == "approved":
             if actor.kind != "human" or not actor.human_identity_id:
                 raise InboxError("approval requires a human with human_identity_id")
+            if self.attested_human_ids is not None and \
+                    self.attested_human_ids.get(actor.principal_id) != \
+                    actor.human_identity_id:
+                raise InboxError(
+                    "approval requires an attested human identity (N-02)")
             if item.discoverer.human_identity_id is not None and \
                     actor.human_identity_id == item.discoverer.human_identity_id:
                 raise InboxError("approver must be a different human than discoverer")

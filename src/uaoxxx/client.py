@@ -3,23 +3,20 @@
 Deliberately outside the kernel: private keys never enter kernel modules.
 Used by CLI/IPC/API clients and tests.
 
-Assumed kernel interface (audit fix, parallel kernel track):
-  * ``Kernel.register_principal(principal, authority)`` registers the
-    principal *and* its authority; ``authority`` may be optional.
-  * The kernel keeps a registry of granted authorities, exposed as
-    ``kernel.authorities`` (dict authority_id -> Authority, dict
-    principal_id -> Authority/[Authority], or a list/set of Authority)
-    and/or a lookup method ``authorities_for`` / ``authority_for`` /
-    ``get_authority`` / ``get_authorities``.
-Transports (IPC/API) must only ever use an authority found in that
-registry for the authenticated principal; they never mint one (I-01).
-The helpers below read whichever of those shapes exists and fail closed
-(empty result) when none does -- they never fall back to granting.
+Enrollment/grant/delegation/request signing helpers (N-01/N-02/N-10)
+live here because they need private keys: the admin key signs
+enrollments and grants, a parent authority owner signs delegation
+links, and a requester signs the full request.  The kernel only
+verifies.  Transports (IPC/API) must only ever use an authority found
+in the kernel registry for the authenticated principal; they never
+mint one (I-01), and these helpers never mutate a registry directly.
 """
 from __future__ import annotations
-import inspect
-from .categories import Authority, Principal
+from .categories import Authority, Effect, Principal, request_signing_message
+from .delegation import delegation_signing_message
 from .errors import CryptoError
+from .kernel import (authority_signing_message, enrollment_signing_message,
+                     grant_signing_message)
 
 class ActorKey:
     def __init__(self, private_bytes: bytes | None = None):
@@ -96,28 +93,66 @@ def select_registered_authority(kernel, principal_id: str, operation: str,
             return a
     return candidates[0] if candidates else None
 
+def sign_enrollment(admin_key: ActorKey, principal: Principal,
+                    authority: Authority | None = None) -> str:
+    return admin_key.sign(enrollment_signing_message(principal, authority))
+
+def sign_authority(admin_key: ActorKey, authority: Authority) -> str:
+    return admin_key.sign(authority_signing_message(authority))
+
+def sign_grant(admin_key: ActorKey, principal_id: str, operations,
+               resources=(), budget=1000.0, ttl=3600.0, max_depth=3,
+               max_calls=1000, risk_ceiling="R3") -> str:
+    return admin_key.sign(grant_signing_message(
+        principal_id, operations, resources, budget, ttl, max_depth,
+        max_calls, risk_ceiling))
+
+def enroll_principal(kernel, admin_key: ActorKey, principal: Principal,
+                     authority: Authority | None = None) -> Principal:
+    """Admin-signed enrollment (N-02); attests human_identity_id."""
+    return kernel.register_principal(
+        principal, authority,
+        enrollment_signature_hex=sign_enrollment(admin_key, principal,
+                                                 authority))
+
+def grant_authority(kernel, admin_key: ActorKey, principal_id: str,
+                    operations, resources=(), budget=1000.0, ttl=3600.0,
+                    max_depth=3, max_calls=1000,
+                    risk_ceiling="R3") -> Authority:
+    """Admin-signed grant (N-02)."""
+    return kernel.grant(
+        principal_id, operations, resources=resources, budget=budget,
+        ttl=ttl, max_depth=max_depth, max_calls=max_calls,
+        risk_ceiling=risk_ceiling,
+        admin_signature_hex=sign_grant(admin_key, principal_id, operations,
+                                       resources, budget, ttl, max_depth,
+                                       max_calls, risk_ceiling))
+
+def sign_delegation_link(parent_owner_key: ActorKey, parent: Authority,
+                         child: Authority) -> str:
+    """Parent owner signs one delegation link (N-01)."""
+    return parent_owner_key.sign(delegation_signing_message(parent, child))
+
+def sign_request(key: ActorKey, effect: Effect, adapter_name: str = "mock",
+                 approval_id: str | None = None, delegation_chain=None,
+                 delegation_signatures=None) -> str:
+    """Requester signature over the full request (N-10)."""
+    return key.sign(request_signing_message(
+        effect, adapter_name, approval_id, delegation_chain,
+        delegation_signatures))
+
 def register_principal_with_authority(kernel, principal: Principal,
-                                      authority: Authority | None = None) -> Principal:
-    """Register via the expected ``register_principal(principal, authority)``
-    interface, tolerating the legacy one-argument form. When the kernel
-    does not itself record the authority in a registry, record the exact
-    authority object handed in (never a newly minted/widened one)."""
-    fn = kernel.register_principal
-    try:
-        params = [p for p in inspect.signature(fn).parameters.values()
-                  if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD,
-                                p.VAR_POSITIONAL)]
-        takes_authority = any(p.kind == p.VAR_POSITIONAL for p in params) or len(params) >= 2
-    except (TypeError, ValueError):
-        takes_authority = False
-    result = fn(principal, authority) if takes_authority else fn(principal)
-    registered = result if isinstance(result, Principal) else principal
-    if authority is not None and not registered_authorities(kernel, principal.principal_id):
-        registry = getattr(kernel, "authorities", None)
-        if isinstance(registry, dict):
-            registry[authority.authority_id] = authority
-        elif isinstance(registry, list):
-            registry.append(authority)
-        elif registry is None:
-            kernel.authorities = {authority.authority_id: authority}
-    return registered
+                                      authority: Authority | None = None,
+                                      *, genesis: bool = False,
+                                      admin_key: ActorKey | None = None
+                                      ) -> Principal:
+    """Register a principal (genesis, or admin-signed enrollment).
+
+    No registry mutation fallback: if the kernel refuses, so do we."""
+    if genesis:
+        return kernel.register_principal(principal, authority, genesis=True)
+    if admin_key is None:
+        raise CryptoError(
+            "enrollment requires the admin key (N-02); "
+            "pass admin_key= or genesis=True for the first principal")
+    return enroll_principal(kernel, admin_key, principal, authority)

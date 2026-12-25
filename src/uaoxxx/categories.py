@@ -204,6 +204,22 @@ class Effect:
                             "capability_id": self.capability_id,
                             "idempotency_key": self.idempotency_key})
 
+def request_signing_message(effect: "Effect", adapter_name: str = "mock",
+                            approval_id: str | None = None,
+                            delegation_chain=None,
+                            delegation_signatures=None) -> bytes:
+    """Bytes the requester signs (N-10): fingerprint + adapter +
+    approval_id + the full delegation chain and its link signatures.
+    Swapping adapter/approval/chain after signing invalidates it."""
+    return canonical_json({
+        "fingerprint": effect.request_fingerprint(),
+        "adapter": adapter_name,
+        "approval_id": approval_id,
+        "delegation_chain": [a.authority_fingerprint()
+                             for a in (delegation_chain or [])],
+        "delegation_signatures": list(delegation_signatures or []),
+    })
+
 @dataclass(frozen=True)
 class Evidence:
     """Evidence is verified only by a checked Ed25519 signature (A-02).

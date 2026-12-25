@@ -9,7 +9,8 @@ from uaoxxx.approvals import ApprovalStore, approval_signing_message
 from uaoxxx.audit import AuditChain, ExternalAnchor
 from uaoxxx.categories import (Authority, Capability, Effect, Evidence,
                                Principal, canonical_json)
-from uaoxxx.client import ActorKey
+from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
+                           sign_delegation_link, sign_request)
 from uaoxxx.crypto import verify_sshsig
 from uaoxxx.delegation import DelegationAuthority, attenuation_violations
 from uaoxxx.errors import *
@@ -28,23 +29,27 @@ def make_kernel(context=None, budget=1000.0, max_calls=1000):
     if context is not None:
         k.shell.context = context
     alice_key, bob_key, carol_key = ActorKey(), ActorKey(), ActorKey()
+    # alice is the explicit genesis admin (N-02); bob/carol are enrolled
+    # with her admin signature, which attests their human identities.
     alice = k.register_principal(Principal(
-        "alice", "agent", "human-alice", alice_key.public_key_hex))
-    bob = k.register_principal(Principal(
+        "alice", "agent", "human-alice", alice_key.public_key_hex),
+        genesis=True)
+    bob = enroll_principal(k, alice_key, Principal(
         "bob", "human", "human-bob", bob_key.public_key_hex))
-    carol = k.register_principal(Principal(
+    carol = enroll_principal(k, alice_key, Principal(
         "carol", "human", "human-carol", carol_key.public_key_hex))
-    auth = k.grant("alice", ["echo", "read", "write", "pay", "execute"],
-                   resources=["r1"], budget=budget, max_calls=max_calls,
-                   risk_ceiling="R3")
+    auth = grant_authority(k, alice_key, "alice",
+                           ["echo", "read", "write", "pay", "execute"],
+                           resources=["r1"], budget=budget,
+                           max_calls=max_calls, risk_ceiling="R3")
     return k, alice_key, bob_key, carol_key, alice, bob, carol, auth
 
 def effect(op="echo", principal="alice", resource=None, cost=0.0, risk="R1",
            **kw):
     return Effect(uuid.uuid4().hex, op, principal, resource, {}, cost, risk, **kw)
 
-def sign(key, e):
-    return key.sign(canonical_json({"fingerprint": e.request_fingerprint()}))
+def sign(key, e, adapter="mock", approval_id=None, chain=None, sigs=None):
+    return sign_request(key, e, adapter, approval_id, chain, sigs)
 
 def approve_signed(k, e, requester, approver, approver_key):
     sig = approver_key.sign(approval_signing_message(
@@ -115,7 +120,7 @@ class TestAuthenticationRegistry(unittest.TestCase):
         p = Principal("dave", "agent", "human-dave", key.public_key_hex)
         auth = Authority("auth-dave", "dave", frozenset({"echo"}),
                          frozenset(), time.time() + 3600, 10, 1, 10, "R1")
-        k.register_principal(p, auth)
+        k.register_principal(p, auth, genesis=True)
         self.assertIn("auth-dave", k.authorities)
         e = effect(principal="dave")
         r = k.gateway.submit(p, auth, e, "mock", signature_hex=sign(key, e))
@@ -123,19 +128,22 @@ class TestAuthenticationRegistry(unittest.TestCase):
         with self.assertRaises(ValidationError):
             k.register_principal(Principal("dave", "human", "human-other"))
         with self.assertRaises(ValidationError):
-            k.grant("ghost", ["echo"])
+            grant_authority(k, key, "ghost", ["echo"])
 
     def test_delegation_chain_rooted_in_registry(self):
         k, alice_key, _bk, _ck, alice, _b, _c, auth = make_kernel()
         child_key = ActorKey()
-        child_p = k.register_principal(Principal(
+        child_p = enroll_principal(k, alice_key, Principal(
             "alice-child", "agent", "human-alice", child_key.public_key_hex))
         child = k.gateway.delegation.delegate(auth, "alice-child",
                                               operations=["echo"], budget=10)
+        link_sig = sign_delegation_link(alice_key, auth, child)
         e = effect(principal="alice-child")
         r = k.gateway.submit(child_p, child, e, "mock",
-                             signature_hex=sign(child_key, e),
-                             delegation_chain=[auth, child])
+                             signature_hex=sign(child_key, e, chain=[auth, child],
+                                                sigs=[link_sig]),
+                             delegation_chain=[auth, child],
+                             delegation_signatures=[link_sig])
         self.assertEqual(r.status, "executed")
         # Forged root: same shape, never registered.
         forged_root = Authority("forged-root", "alice", auth.operations,
@@ -143,8 +151,11 @@ class TestAuthenticationRegistry(unittest.TestCase):
                                 auth.max_depth, auth.max_calls, "R3")
         e2 = effect(principal="alice-child")
         r = k.gateway.submit(child_p, child, e2, "mock",
-                             signature_hex=sign(child_key, e2),
-                             delegation_chain=[forged_root, child])
+                             signature_hex=sign(child_key, e2,
+                                                chain=[forged_root, child],
+                                                sigs=[link_sig]),
+                             delegation_chain=[forged_root, child],
+                             delegation_signatures=[link_sig])
         self.assertEqual(r.status, "denied")
 
 class TestRiskFloor(unittest.TestCase):
@@ -154,12 +165,13 @@ class TestRiskFloor(unittest.TestCase):
         k, alice_key, bob_key, _ck, alice, bob, _c, auth = make_kernel(COMPANY)
         e = effect("pay", resource="r1", cost=5, risk="R0")
         r = k.gateway.submit(alice, auth, e, "company",
-                             signature_hex=sign(alice_key, e))
+                             signature_hex=sign(alice_key, e, "company"))
         self.assertEqual(r.status, "denied")
         self.assertEqual(r.effective_risk, "R3")
         approval = approve_signed(k, e, alice, bob, bob_key)
         r = k.gateway.submit(alice, auth, e, "company",
-                             signature_hex=sign(alice_key, e),
+                             signature_hex=sign(alice_key, e, "company",
+                                                approval.approval_id),
                              approval_id=approval.approval_id)
         self.assertEqual(r.status, "executed")
         self.assertEqual(r.effective_risk, "R3")
@@ -188,10 +200,11 @@ class TestRiskFloor(unittest.TestCase):
 
     def test_risk_ceiling_uses_effective_risk(self):
         k, alice_key, _bk, _ck, alice, _b, _c, _auth = make_kernel(COMPANY)
-        low = k.grant("alice", ["pay"], resources=["r1"], risk_ceiling="R1")
+        low = grant_authority(k, alice_key, "alice", ["pay"],
+                              resources=["r1"], risk_ceiling="R1")
         e = effect("pay", resource="r1", cost=5, risk="R0")
         r = k.gateway.submit(alice, low, e, "company",
-                             signature_hex=sign(alice_key, e))
+                             signature_hex=sign(alice_key, e, "company"))
         self.assertEqual(r.status, "denied")
         self.assertIn("ceiling", r.reason)
 
@@ -199,39 +212,41 @@ class TestApprovalsSoD(unittest.TestCase):
     """K-05/K-06/K-20 + X-01 (approval expiry, principal mismatch)."""
 
     def test_r3_machine_approver_rejected(self):
-        k, _ak, _bk, _ck, alice, _b, _c, _auth = make_kernel()
+        k, alice_key, _bk, _ck, alice, _b, _c, _auth = make_kernel()
         machine_key = ActorKey()
-        machine = k.register_principal(Principal(
+        machine = enroll_principal(k, alice_key, Principal(
             "approver-bot", "machine", "human-bot", machine_key.public_key_hex))
         e = effect("pay", resource="r1", cost=5, risk="R3")
         with self.assertRaises(ApprovalError):
             approve_signed(k, e, alice, machine, machine_key)
 
     def test_missing_identities_rejected(self):
-        k, _ak, bob_key, _ck, alice, bob, _c, _auth = make_kernel()
+        k, alice_key, bob_key, _ck, alice, bob, _c, _auth = make_kernel()
         # Machine requester with no responsible operator (K-06).
-        bot = k.register_principal(Principal("bot", "machine"))
+        bot = enroll_principal(k, alice_key, Principal("bot", "machine"))
         e = effect("pay", principal="bot", resource="r1", cost=5, risk="R3")
         with self.assertRaises(ApprovalError):
             approve_signed(k, e, bot, bob, bob_key)
         # Approver with no human identity at all.
         anon_key = ActorKey()
-        anon = k.register_principal(Principal(
+        anon = enroll_principal(k, alice_key, Principal(
             "anon", "machine", None, anon_key.public_key_hex))
         e2 = effect("pay", resource="r1", cost=5, risk="R3")
         with self.assertRaises(ApprovalError):
             approve_signed(k, e2, alice, anon, anon_key)
 
     def test_operator_cannot_approve_own_machine(self):
-        k, _ak, bob_key, _ck, _alice, bob, _c, _auth = make_kernel()
-        bot = k.register_principal(Principal("bob-bot", "agent", "human-bob"))
+        k, alice_key, bob_key, _ck, _alice, bob, _c, _auth = make_kernel()
+        bot = enroll_principal(k, alice_key,
+                               Principal("bob-bot", "agent", "human-bob"))
         e = effect("pay", principal="bob-bot", resource="r1", cost=5, risk="R3")
         with self.assertRaises(ApprovalError):
             approve_signed(k, e, bot, bob, bob_key)
 
     def test_approver_without_key_cannot_approve_r2_plus(self):
-        k, _ak, _bk, _ck, alice, _b, _c, _auth = make_kernel()
-        keyless = k.register_principal(Principal("erin", "human", "human-erin"))
+        k, alice_key, _bk, _ck, alice, _b, _c, _auth = make_kernel()
+        keyless = enroll_principal(k, alice_key,
+                                   Principal("erin", "human", "human-erin"))
         e = effect("execute", risk="R0")  # floor R2
         with self.assertRaises(ApprovalError):
             k.approvals.approve(e, alice, keyless)
@@ -425,7 +440,8 @@ class TestContextInboxAudit(unittest.TestCase):
         approval = approve_signed(k, e, alice, bob, bob_key)
         before = len(k.audit.entries)
         r = k.gateway.submit(alice, auth, e, "company",
-                             signature_hex=sign(alice_key, e),
+                             signature_hex=sign(alice_key, e, "company",
+                                                approval.approval_id),
                              approval_id=approval.approval_id)
         self.assertEqual(r.status, "denied")
         self.assertIn("context", r.reason)
@@ -433,14 +449,17 @@ class TestContextInboxAudit(unittest.TestCase):
         self.assertFalse(approval.used)  # denial did not burn the approval
         k.shell.context = COMPANY
         r = k.gateway.submit(alice, auth, e, "company",
-                             signature_hex=sign(alice_key, e),
+                             signature_hex=sign(alice_key, e, "company",
+                                                approval.approval_id),
                              approval_id=approval.approval_id)
         self.assertEqual(r.status, "executed")
 
     def test_inbox_gate(self):
         k, alice_key, _bk, _ck, alice, bob, _c, auth = make_kernel()
         k.inbox.discover(Capability("cap-echo", "echo", "R1"), alice)
-        e = effect()
+        # Naming the immature capability is denied (the internal echo
+        # capability would cover an unnamed effect, N-05).
+        e = effect(capability_id="cap-echo")
         r = k.gateway.submit(alice, auth, e, "mock",
                              signature_hex=sign(alice_key, e))
         self.assertEqual(r.status, "denied")
@@ -450,7 +469,7 @@ class TestContextInboxAudit(unittest.TestCase):
         k.inbox.advance("cap-echo", "tested", alice, {"passed": True})
         k.inbox.advance("cap-echo", "approved", bob)
         k.inbox.advance("cap-echo", "activated", bob)
-        e2 = effect()
+        e2 = effect(capability_id="cap-echo")
         r = k.gateway.submit(alice, auth, e2, "mock",
                              signature_hex=sign(alice_key, e2))
         self.assertEqual(r.status, "executed")
@@ -465,14 +484,16 @@ class TestContextInboxAudit(unittest.TestCase):
         scenarios = []
         e = effect("pay", resource="r1", cost=5, risk="R3")  # no approval
         scenarios.append(lambda: k.gateway.submit(
-            alice, auth, e, "company", signature_hex=sign(alice_key, e)))
+            alice, auth, e, "company",
+            signature_hex=sign(alice_key, e, "company")))
         e2 = effect()  # adapter outside context
         scenarios.append(lambda: k.gateway.submit(
             alice, auth, e2, "mock", signature_hex=sign(alice_key, e2)))
         del k.gateway.adapters["company"]  # in context, but unknown adapter
         e3 = effect()
         scenarios.append(lambda: k.gateway.submit(
-            alice, auth, e3, "company", signature_hex=sign(alice_key, e3)))
+            alice, auth, e3, "company",
+            signature_hex=sign(alice_key, e3, "company")))
         for run in scenarios:
             before = len(k.audit.entries)
             self.assertEqual(run().status, "denied")
@@ -486,8 +507,10 @@ class TestContextInboxAudit(unittest.TestCase):
             self.assertTrue(k.status()["anchor_ok"])
             key = ActorKey()
             alice = k.register_principal(Principal(
-                "alice", "agent", "human-alice", key.public_key_hex))
-            auth = k.grant("alice", ["echo"], risk_ceiling="R3")
+                "alice", "agent", "human-alice", key.public_key_hex),
+                genesis=True)
+            auth = grant_authority(k, key, "alice", ["echo"],
+                                   risk_ceiling="R3")
             e = effect()
             k.gateway.submit(alice, auth, e, "mock",
                              signature_hex=sign(key, e))
@@ -717,7 +740,8 @@ class TestLearningHardening(unittest.TestCase):
         self.assertIn("approval", denied.reason)
         approval = k.approvals.approve(e2, alice, bob)
         r2 = k.gateway.submit(alice, auth, e2, "mock",
-                              signature_hex=sign(alice_key, e2),
+                              signature_hex=sign(alice_key, e2, "mock",
+                                                 approval.approval_id),
                               approval_id=approval.approval_id)
         self.assertEqual(r2.status, "executed")
 

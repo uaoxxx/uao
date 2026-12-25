@@ -1,8 +1,14 @@
 """ApprovalStore: fingerprint-bound, single-use, signed, no self-approval.
 
 Separation of duties is keyed on human_identity_id, not principal_id, so one
-human operating two agent identities cannot approve their own request
-(Sybil resistance, per v3 capability-manifest fixture).
+human operating two agent identities cannot approve their own request.
+N-02: a human_identity_id is only as good as its attestation.  When the
+kernel wires ``attested_human_ids`` (admin-signed enrollment), both the
+requester/operator and the approver identities must be attested there;
+a self-claimed "human" registered without admin enrollment cannot
+approve anything, R3 least of all.  Who attests humans in a real
+deployment (owner/admin key, IdP) is an owner decision -- see
+docs/AUDIT_REMEDIATION.md section 9.
 
 Hardening (K-05/K-06/K-20):
 * Approving requires *both* human identities to be present: the
@@ -63,6 +69,17 @@ class ApprovalStore:
         # Optional live reference to kernel.principals, wired by Kernel.
         # When present, requester/approver must be the registered objects.
         self.principals: dict[str, Principal] | None = None
+        # principal_id -> attested human_identity_id, wired by Kernel.
+        self.attested_human_ids: dict[str, str] | None = None
+
+    def _check_attested(self, p: Principal, role: str) -> None:
+        if self.attested_human_ids is None:
+            return
+        if self.attested_human_ids.get(p.principal_id) != p.human_identity_id \
+                or not p.human_identity_id:
+            raise ApprovalError(
+                f"{role} human identity is not attested (N-02: "
+                "self-claimed human_identity_id does not count)")
 
     def _check_registered(self, p: Principal, role: str) -> None:
         if self.principals is None:
@@ -81,6 +98,8 @@ class ApprovalStore:
             raise ApprovalError(str(e)) from e
         self._check_registered(requester, "requester")
         self._check_registered(approver, "approver")
+        self._check_attested(requester, "requester")
+        self._check_attested(approver, "approver")
         if effect.principal_id != requester.principal_id:
             raise ApprovalError("effect principal does not match requester")
         # Effective risk: kernel floor, optionally raised (never lowered)
@@ -178,6 +197,13 @@ class ApprovalStore:
         if not a.requester_human_id or not a.approver_human_id \
                 or a.requester_human_id == a.approver_human_id:
             raise ApprovalError("approval SoD identities missing or identical")
+        if self.attested_human_ids is not None and (
+                self.attested_human_ids.get(a.approver_principal_id)
+                != a.approver_human_id
+                or self.attested_human_ids.get(a.requester_principal_id)
+                != a.requester_human_id):
+            raise ApprovalError(
+                "approval human identity is not attested (N-02)")
         if RISK_LEVELS[eff] >= RISK_LEVELS["R3"] and a.approver_kind != "human":
             raise ApprovalError("R3 approval requires a distinct human approver")
         if RISK_LEVELS[eff] >= RISK_LEVELS["R2"]:

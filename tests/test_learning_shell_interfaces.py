@@ -1,7 +1,8 @@
 import json, os, sys, tempfile, threading, time, unittest, urllib.request, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Effect, Principal, canonical_json
-from uaoxxx.client import ActorKey
+from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
+                           sign_request)
 from uaoxxx.errors import *
 from uaoxxx.kernel import Kernel
 from uaoxxx.kernel_lock import kernel_fingerprint, write_lock, verify_lock
@@ -33,8 +34,8 @@ class TestLearningEvolutionMutationCycle(unittest.TestCase):
                                "relax_derived_guard")
         k.learning.replay_engine.replay(r, HISTORY)
         bk, ck = ActorKey(), ActorKey()
-        bob = k.register_principal(Principal("bob", "human", "human-bob", bk.public_key_hex))
-        carol = k.register_principal(Principal("carol", "human", "human-carol", ck.public_key_hex))
+        bob = k.register_principal(Principal("bob", "human", "human-bob", bk.public_key_hex), genesis=True)
+        carol = enroll_principal(k, bk, Principal("carol", "human", "human-carol", ck.public_key_hex))
         k.learning.human_approve(r.record_id, bob, bk.sign(learning_signing_message(r, "bob")))
         with self.assertRaises(LearningError): k.learning.activate(r.record_id)
         with self.assertRaises(LearningError):
@@ -85,8 +86,8 @@ class TestInterfaces(unittest.TestCase):
         from uaoxxx.ipc import KernelServer, KernelClient
         k = Kernel()
         key = ActorKey()
-        k.register_principal(Principal("alice", "agent", "human-alice", key.public_key_hex))
-        k.grant("alice", ["echo"], resources=[], risk_ceiling="R1")
+        k.register_principal(Principal("alice", "agent", "human-alice", key.public_key_hex), genesis=True)
+        grant_authority(k, key, "alice", ["echo"], resources=[], risk_ceiling="R1")
         with tempfile.TemporaryDirectory() as d:
             sock = os.path.join(d, "kernel.sock")
             server = KernelServer(sock, k)
@@ -127,10 +128,10 @@ class TestInterfaces(unittest.TestCase):
         from uaoxxx.worker import Worker
         k = Kernel()
         key = ActorKey()
-        alice = k.register_principal(Principal("alice", "agent", "h-a", key.public_key_hex))
-        auth = k.grant("alice", ["echo"], risk_ceiling="R3")
+        alice = k.register_principal(Principal("alice", "agent", "h-a", key.public_key_hex), genesis=True)
+        auth = grant_authority(k, key, "alice", ["echo"], risk_ceiling="R3")
         e = Effect(uuid.uuid4().hex, "echo", "alice", None, {}, 0, "R1")
-        sig = key.sign(canonical_json({"fingerprint": e.request_fingerprint()}))
+        sig = sign_request(key, e, "mock")
         w = Worker(k.gateway); w.start()
         w.submit(alice, auth, e, "mock", signature_hex=sig)
         w.stop()
@@ -148,10 +149,10 @@ class TestInterfaces(unittest.TestCase):
                           ("institution", None), ("state", None)):
             k = Kernel()
             key = ActorKey()
-            p = k.register_principal(Principal(f"actor-{kind}", kind, hid, key.public_key_hex))
-            auth = k.grant(p.principal_id, ["echo"], risk_ceiling="R3")
+            p = k.register_principal(Principal(f"actor-{kind}", kind, hid, key.public_key_hex), genesis=True)
+            auth = grant_authority(k, key, p.principal_id, ["echo"], risk_ceiling="R3")
             e = Effect(uuid.uuid4().hex, "echo", p.principal_id, None, {}, 0, "R1")
-            sig = key.sign(canonical_json({"fingerprint": e.request_fingerprint()}))
+            sig = sign_request(key, e, "mock")
             r = k.gateway.submit(p, auth, e, "mock", signature_hex=sig)
             self.assertEqual(r.status, "executed", kind)
 

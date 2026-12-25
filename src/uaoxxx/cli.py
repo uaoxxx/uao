@@ -14,7 +14,7 @@ UAOXXX_OPENAI_MODEL, OPENAI_API_KEY.
 from __future__ import annotations
 import argparse, json, os, sys, time, uuid
 from .categories import Authority, Effect, Principal, canonical_json
-from .client import ActorKey, register_principal_with_authority
+from .client import ActorKey, register_principal_with_authority, sign_request
 from .kernel import Kernel
 from .kernel_lock import kernel_fingerprint, write_lock, verify_lock
 
@@ -27,9 +27,10 @@ def _demo() -> dict:
     # the gateway only ever use registered authorities.
     auth = Authority(uuid.uuid4().hex, alice.principal_id, frozenset(["echo"]),
                      frozenset(), time.time() + 3600, 1000.0, 3, 1000, "R1")
-    alice = register_principal_with_authority(k, alice, auth)
+    # Demo trust root: alice is the explicit genesis admin (N-02).
+    alice = register_principal_with_authority(k, alice, auth, genesis=True)
     effect = Effect(uuid.uuid4().hex, "echo", alice.principal_id, None, {"msg": "hi"}, 0.0, "R1")
-    sig = key.sign(canonical_json({"fingerprint": effect.request_fingerprint()}))
+    sig = sign_request(key, effect, "mock")
     r = k.gateway.submit(alice, auth, effect, "mock", signature_hex=sig)
     return {"result": r.status, "reason": r.reason, "output": r.output,
             "latency_ms": round(r.latency_ms, 3), "status": k.status()}

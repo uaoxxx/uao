@@ -152,6 +152,7 @@ class KernelLearning:
         self.outcomes: list[dict] = []  # decisions paired with LATER outcomes
         # Optional live reference to kernel.principals, wired by Kernel.
         self.principals: dict[str, Principal] | None = None
+        self.attested_human_ids: dict[str, str] | None = None  # N-02
     def observe(self, source: str, observation: str, proposed_change: str,
                 level: str = "L1", action: str = "tighten", *,
                 operation: str | None = None, min_risk: str | None = None,
@@ -218,6 +219,11 @@ class KernelLearning:
             registered = self.principals.get(approver.principal_id)
             if registered is None or registered != approver:
                 raise LearningError("approver is not the registered principal")
+        if self.attested_human_ids is not None and \
+                self.attested_human_ids.get(approver.principal_id) != \
+                approver.human_identity_id:
+            raise LearningError(
+                "learning approval requires an attested human identity (N-02)")
         if approver.human_identity_id in r.human_signatures:
             raise LearningError("same human cannot sign twice")
         needs_signature = r.action == "relax_derived_guard"

@@ -1,9 +1,8 @@
 """Adversarial tests for audit sections I/H/W/O/X (+ shell A-03/04/05).
 
-Each test names the audit ID it kills. Assumed kernel interface:
-register_principal(principal, authority) + a kernel-side authorities
-registry (see client.registered_authorities); transports must never
-mint authority themselves.
+Each test names the audit ID it kills. Kernel interface: genesis/admin-signed enrollment (N-02) + a
+kernel-side authorities registry (see client.registered_authorities);
+transports must never mint authority themselves.
 """
 import contextlib, io, json, os, socket, sys, tempfile, threading, time
 import unittest, urllib.error, urllib.request, uuid
@@ -12,7 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Authority, Effect, Principal, canonical_json
-from uaoxxx.client import ActorKey, register_principal_with_authority
+from uaoxxx.client import (ActorKey, register_principal_with_authority,
+                           sign_request)
 from uaoxxx.errors import MutationError, UnknownOutcomeError
 from uaoxxx.ipc import (KernelClient, KernelServer, SignedSubmitter,
                         build_signed_request)
@@ -35,7 +35,7 @@ def make_kernel(ops=("echo",), ceiling="R1", with_authority=True):
         # (grant() likewise registers, but requires prior registration).
         auth = Authority(uuid.uuid4().hex, "alice", frozenset(ops),
                          frozenset(), time.time() + 3600, 1000.0, 3, 1000, ceiling)
-    register_principal_with_authority(k, p, auth)
+    register_principal_with_authority(k, p, auth, genesis=True)
     return k, key, p, auth
 
 def effect(op="echo", risk="R1", cost=0.0, params=None):
@@ -385,8 +385,7 @@ class TestHttpAdapters(unittest.TestCase):
                 k.shell.mutate(DEFAULT_CONTEXTS[1])  # company: http allowed
                 register_shell_adapters(k, http_base_url=stub.base)
                 e = effect()
-                sig = key.sign(canonical_json(
-                    {"fingerprint": e.request_fingerprint()}))
+                sig = sign_request(key, e, "http")
                 r = k.gateway.submit(p, auth, e, "http", signature_hex=sig)
                 self.assertEqual(r.status, expected, mode)
                 self.assertEqual(len(stub.hits), 1)

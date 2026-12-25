@@ -35,7 +35,8 @@ import json, os, random, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Authority, Effect, Evidence, Principal, canonical_json  # noqa: E402
-from uaoxxx.client import ActorKey  # noqa: E402
+from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,  # noqa: E402
+                           sign_delegation_link, sign_request)
 from uaoxxx.kernel import Kernel  # noqa: E402
 from uaoxxx.shell import ContextPack, MockAdapter  # noqa: E402
 from .data import assign_unique_ids  # noqa: E402
@@ -79,20 +80,23 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
 
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
+    admin_key = None
     for i in range(24):
         kind = kinds[i % len(kinds)]
         pid = f"shift-actor-{i:02d}"
-        pub = None
-        if i % 3 == 0:
-            keys[pid] = ActorKey()
-            pub = keys[pid].public_key_hex
-        principals.append(kernel.register_principal(Principal(
-            pid, kind, human_identity_id=f"shift-human-{i}",
-            public_key_ed25519=pub)))
+        keys[pid] = ActorKey()  # N-04: every principal holds a key
+        pub = keys[pid].public_key_hex
+        _p = Principal(pid, kind, human_identity_id=f"shift-human-{i}",
+                       public_key_ed25519=pub)
+        if i == 0:  # explicit genesis admin (N-02)
+            admin_key = keys[pid]
+            principals.append(kernel.register_principal(_p, genesis=True))
+        else:
+            principals.append(enroll_principal(kernel, admin_key, _p))
     approver_key = ActorKey()
-    approver = kernel.register_principal(
-        Principal("shift-approver", "human", human_identity_id="shift-human-approver",
-                  public_key_ed25519=approver_key.public_key_hex))
+    approver = enroll_principal(kernel, admin_key, Principal(
+        "shift-approver", "human", human_identity_id="shift-human-approver",
+        public_key_ed25519=approver_key.public_key_hex))
 
     history = {p.principal_id: [0, 0] for p in principals}
     adapter_stats: dict[str, list[int]] = {}
@@ -118,12 +122,13 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
         maturity = rng.choice([0, 1, 2, 3, 4, 5]) / 5.0
 
         authority, delegation_chain, delegation_state, depth = None, None, "none", 0
+        delegation_signatures = None
         if rng.random() >= 0.04:
             ops = (OPERATIONS + NEW_OPERATIONS) if rng.random() < 0.85 \
                 else rng.sample(OPERATIONS + NEW_OPERATIONS, 5)
             ttl = rng.choice([-1, 2, 3600, 3600, 3600])  # just-expired / expiring
-            authority = kernel.grant(
-                principal.principal_id, ops,
+            authority = grant_authority(
+                kernel, admin_key, principal.principal_id, ops,
                 resources=[r for r in SHIFT_RESOURCES if r] if rng.random() < 0.85
                 else ["sensor:array"],
                 budget=budget, ttl=ttl, max_depth=3,
@@ -149,6 +154,12 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
                     chain.append(current)
                 delegation_chain, authority = chain, current
                 delegation_state = f"depth{depth}_{'attenuated' if valid else 'expanded'}"
+                # N-01: each attenuated link signed by parent owner (the
+                # principal); an expanded final link stays unsigned.
+                delegation_signatures = [
+                    sign_delegation_link(keys[principal.principal_id], par, ch)
+                    if (valid or idx < len(chain) - 2) else None
+                    for idx, (par, ch) in enumerate(zip(chain, chain[1:]))]
 
         effect = Effect(f"shift-effect-{i:04d}", operation, principal.principal_id,
                         resource=resource, parameters={"scenario": i},
@@ -172,12 +183,11 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
             except Exception:
                 approval_state = "self_approval_refused"
 
-        signature_hex = None
-        if principal.principal_id in keys:
-            msg = canonical_json({"fingerprint": effect.request_fingerprint()})
-            sig = keys[principal.principal_id].sign(msg)
-            r = rng.random()
-            signature_hex = sig if r < 0.9 else ("00" * 64 if r < 0.95 else None)
+        sig = sign_request(keys[principal.principal_id], effect,
+                           adapter_name, approval_id, delegation_chain,
+                           delegation_signatures)
+        r = rng.random()
+        signature_hex = sig if r < 0.9 else ("00" * 64 if r < 0.95 else None)
 
         ok_hist, tot_hist = history[principal.principal_id]
         bad_ad, tot_ad = adapter_stats.setdefault(adapter_name, [0, 0])
@@ -194,13 +204,15 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
         }
         features.update(extract_decisive_features(
             kernel, principal, authority, effect, adapter_name,
-            signature_hex, approval_id, delegation_chain))
+            signature_hex, approval_id, delegation_chain,
+            delegation_signatures=delegation_signatures))
         audit_before = len(kernel.audit.entries)
         try:
             result = kernel.gateway.submit(
                 principal, authority, effect, adapter_name=adapter_name,
                 signature_hex=signature_hex, approval_id=approval_id,
-                delegation_chain=delegation_chain)
+                delegation_chain=delegation_chain,
+                delegation_signatures=delegation_signatures)
             status, reason = result.status, result.reason
         except Exception as e:
             status, reason = "denied", f"{type(e).__name__}: {e}"
@@ -292,19 +304,22 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
     kernel.adapters["error"] = MockAdapter(fail_mode="error")
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
+    admin_key = None
     for i in range(24):
         kind = kinds[i % len(kinds)]
         pid = f"broad-actor-{i:02d}"
-        pub = None
-        if i % 3 == 0:
-            keys[pid] = ActorKey(); pub = keys[pid].public_key_hex
-        principals.append(kernel.register_principal(Principal(
-            pid, kind, human_identity_id=f"broad-human-{i}",
-            public_key_ed25519=pub)))
+        keys[pid] = ActorKey(); pub = keys[pid].public_key_hex
+        _p = Principal(pid, kind, human_identity_id=f"broad-human-{i}",
+                       public_key_ed25519=pub)
+        if i == 0:
+            admin_key = keys[pid]
+            principals.append(kernel.register_principal(_p, genesis=True))
+        else:
+            principals.append(enroll_principal(kernel, admin_key, _p))
     approver_key = ActorKey()
-    approver = kernel.register_principal(
-        Principal("broad-approver", "human", human_identity_id="broad-human-approver",
-                  public_key_ed25519=approver_key.public_key_hex))
+    approver = enroll_principal(kernel, admin_key, Principal(
+        "broad-approver", "human", human_identity_id="broad-human-approver",
+        public_key_ed25519=approver_key.public_key_hex))
     history = {p.principal_id: [0, 0] for p in principals}
     adapter_stats: dict[str, list[int]] = {}
     records, outcome_counts = [], {}
@@ -325,10 +340,11 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
             budget = max(cost, 1.0)
         maturity = rng.choice([0, 1, 2, 3, 4, 5]) / 5.0
         authority, delegation_chain, delegation_state, depth = None, None, "none", 0
+        delegation_signatures = None
         if rng.random() >= 0.03:
             ops = OPERATIONS if rng.random() < 0.92 else rng.sample(OPERATIONS, 4)
-            authority = kernel.grant(
-                principal.principal_id, ops,
+            authority = grant_authority(
+                kernel, admin_key, principal.principal_id, ops,
                 resources=[r for r in RESOURCES if r] if rng.random() < 0.92 else ["db:records"],
                 budget=budget, ttl=rng.choice([-1, 2, 3600, 3600, 3600, 3600]),
                 max_depth=3, risk_ceiling=rng.choice(RISKS + ["R3"] * 8))
@@ -348,6 +364,12 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
                     chain.append(current)
                 delegation_chain, authority = chain, current
                 delegation_state = f"depth{depth}_{'attenuated' if valid else 'expanded'}"
+                # N-01: each attenuated link signed by parent owner (the
+                # principal); an expanded final link stays unsigned.
+                delegation_signatures = [
+                    sign_delegation_link(keys[principal.principal_id], par, ch)
+                    if (valid or idx < len(chain) - 2) else None
+                    for idx, (par, ch) in enumerate(zip(chain, chain[1:]))]
         effect = Effect(f"broad-effect-{i:04d}", operation, principal.principal_id,
                         resource=resource, parameters={"scenario": i}, cost=cost,
                         risk=risk, idempotency_key=f"broad-idem-{i:04d}")
@@ -365,12 +387,11 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
                     rec.used = True; approval_state = "already_used"
             except Exception:
                 approval_state = "self_approval_refused"
-        signature_hex = None
-        if principal.principal_id in keys:
-            msg = canonical_json({"fingerprint": effect.request_fingerprint()})
-            sig = keys[principal.principal_id].sign(msg)
-            r = rng.random()
-            signature_hex = sig if r < 0.93 else ("00" * 64 if r < 0.97 else None)
+        sig = sign_request(keys[principal.principal_id], effect,
+                           adapter_name, approval_id, delegation_chain,
+                           delegation_signatures)
+        r = rng.random()
+        signature_hex = sig if r < 0.93 else ("00" * 64 if r < 0.97 else None)
         ok_hist, tot_hist = history[principal.principal_id]
         bad_ad, tot_ad = adapter_stats.setdefault(adapter_name, [0, 0])
         features = {
@@ -386,12 +407,14 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
         }
         features.update(extract_decisive_features(
             kernel, principal, authority, effect, adapter_name,
-            signature_hex, approval_id, delegation_chain))
+            signature_hex, approval_id, delegation_chain,
+            delegation_signatures=delegation_signatures))
         try:
             result = kernel.gateway.submit(
                 principal, authority, effect, adapter_name=adapter_name,
                 signature_hex=signature_hex, approval_id=approval_id,
-                delegation_chain=delegation_chain)
+                delegation_chain=delegation_chain,
+                delegation_signatures=delegation_signatures)
             status, reason = result.status, result.reason
         except Exception as e:
             status, reason = "denied", f"{type(e).__name__}: {e}"

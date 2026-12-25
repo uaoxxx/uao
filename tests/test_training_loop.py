@@ -7,6 +7,21 @@ from training.pipeline import run_cycle, promote_to_latest, PromotionRefused
 from training import upload_hf
 from uaoxxx.crypto import verify_ed25519
 
+# N-06: tests must pass with a completely clean HOME and must never read
+# or write ~/workspace/uaoxxx-signing. Generate a throwaway signing key
+# and hashing salt in tmp (explicit generation, T-13/T-14) and point the
+# injectable env paths at them for this test process.
+_FIXTURE_TMP = tempfile.TemporaryDirectory(prefix="uaoxxx-test-signing-")
+from training.signing import generate_key as _generate_key
+_FIXTURE_KEY = os.path.join(_FIXTURE_TMP.name, "training_key.pem")
+_generate_key(_FIXTURE_KEY)
+os.environ["UAOXXX_TRAINING_KEY_PATH"] = _FIXTURE_KEY
+_FIXTURE_SALT = os.path.join(_FIXTURE_TMP.name, "operational_salt")
+_fd = os.open(_FIXTURE_SALT, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(_fd, "wb") as _f:
+    _f.write(b"uaoxxx-test-salt-not-a-secret")
+os.environ["UAOXXX_OPERATIONAL_SALT_PATH"] = _FIXTURE_SALT
+
 class TestTrainingLoop(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -1,7 +1,8 @@
 import os, sys, time, unittest, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Authority, Capability, Effect, Evidence, Principal, canonical_json
-from uaoxxx.client import ActorKey
+from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
+                           sign_request)
 from uaoxxx.crypto import verify_ed25519, verify_sshsig
 from uaoxxx.delegation import DelegationAuthority, attenuation_violations
 from uaoxxx.errors import *
@@ -12,20 +13,20 @@ from uaoxxx.shell import ContextPack, MockAdapter
 def make_kernel():
     k = Kernel()
     key = ActorKey()
-    alice = k.register_principal(Principal("alice", "agent", "human-alice", key.public_key_hex))
+    alice = k.register_principal(Principal("alice", "agent", "human-alice", key.public_key_hex), genesis=True)
     bob_key = ActorKey()
-    bob = k.register_principal(Principal("bob", "human", "human-bob", bob_key.public_key_hex))
+    bob = enroll_principal(k, key, Principal("bob", "human", "human-bob", bob_key.public_key_hex))
     k._bob_key = bob_key
     k.shell.context = ContextPack("company", "company", ["mock", "company"], ["echo", "read", "pay"])
-    auth = k.grant("alice", ["echo", "pay", "read"], resources=["r1"], risk_ceiling="R3")
+    auth = grant_authority(k, key, "alice", ["echo", "pay", "read"], resources=["r1"], risk_ceiling="R3")
     return k, key, alice, bob, auth
 
 def approve_signed(k, e, alice, bob):
     sig = k._bob_key.sign(approval_signing_message(e, alice.principal_id, bob.principal_id))
     return k.approvals.approve(e, alice, bob, signature_hex=sig)
 
-def signed(key, effect):
-    return key.sign(canonical_json({"fingerprint": effect.request_fingerprint()}))
+def signed(key, effect, adapter="mock", approval_id=None):
+    return sign_request(key, effect, adapter, approval_id)
 
 class TestCategories(unittest.TestCase):
     def test_human_requires_identity(self):
@@ -128,7 +129,9 @@ class TestGateway(unittest.TestCase):
         r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
         self.assertEqual(r.status, "denied")  # no approval presented
         approval = approve_signed(k, e, alice, bob)
-        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e),
+        r = k.gateway.submit(alice, auth, e, "mock",
+                             signature_hex=signed(key, e, "mock",
+                                                  approval.approval_id),
                              approval_id=approval.approval_id)
         self.assertEqual(r.status, "executed")
         # single-use: replaying same approval on a fresh identical effect fails fingerprint/use

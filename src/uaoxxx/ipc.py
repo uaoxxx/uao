@@ -39,7 +39,8 @@ authority rules. Note each transport instance keeps its own nonce set.
 """
 from __future__ import annotations
 import hashlib, json, math, os, socket, threading, time, uuid
-from .categories import Effect, RISK_LEVELS, canonical_json
+from .categories import (Effect, RISK_LEVELS, canonical_json,
+                         request_signing_message)
 from .client import ActorKey, select_registered_authority
 from .crypto import verify_ed25519
 from .errors import CapacityError, CryptoError, UnknownOutcomeError
@@ -95,9 +96,10 @@ def build_signed_request(key: ActorKey, principal_id: str, effect: Effect,
             "cost": effect.cost,
             "risk": effect.risk,
             "idempotency_key": effect.idempotency_key,
+            "capability_id": effect.capability_id,
         },
-        "effect_signature": key.sign(
-            canonical_json({"fingerprint": effect.request_fingerprint()})),
+        "effect_signature": key.sign(request_signing_message(
+            effect, adapter, approval_id)),
     }
     if approval_id is not None:
         req["approval_id"] = approval_id
@@ -232,8 +234,13 @@ class SignedSubmitter:
                 principal_id,
                 "no authority registered in kernel for principal (fail closed)",
                 effect_id)
+        capability_id = e.get("capability_id")
+        if capability_id is not None and not isinstance(capability_id, str):
+            return self._deny(principal_id, "capability_id must be a string",
+                              effect_id)
         effect = Effect(effect_id, operation, principal_id, resource, parameters,
-                        float(cost), risk, idempotency_key)
+                        float(cost), risk, idempotency_key,
+                        capability_id=capability_id)
         try:
             result = self.kernel.gateway.submit(
                 principal, authority, effect, adapter,

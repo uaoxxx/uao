@@ -13,18 +13,46 @@ R3: approvals require attested identities (see approvals.py).  Who
 holds the admin key / attests humans in a real deployment (owner key,
 IdP, HSM) is an owner decision; the kernel only verifies signatures.
 
-Durable gateway state (N-03): pass ``state_path=`` (or set
-``UAOXXX_STATE_PATH``) to persist consumed fingerprints/idempotency
-keys and cumulative authority usage in SQLite across restarts.
-Without it that state is process-local and ``status()`` says so
-(``durable_state: False``) instead of implying otherwise.
+Role separation (P-02): the genesis admin is the trust root and
+NOT an executor -- the gateway refuses every effect requested by
+the admin principal, at any risk.  The admin therefore cannot
+enroll a sock-puppet "independent human" and approve its own R3
+request: it has no requests.  Symmetrically, an R3 approver whose
+human identity was attested by the requester is refused.  In a
+deployment the admin key, requester keys and approver humans must
+be held by different parties; who attests humans (owner/IdP/HSM)
+remains an owner decision.
 
-Capability inbox (N-05): built-in operations are seeded as internal
-activated capabilities at boot; runtime-onboarded operations must
-mature through the inbox before the gateway will execute them.
+Grants (P-01/P-03): an admin grant signature covers a unique
+``authority_id``, a single-use ``nonce`` and an absolute
+``expires_at``.  The kernel consumes the nonce exactly once
+(durably, when a state store is configured) and refuses replay of
+the same signature -- no fresh authority, no fresh expiry.  Every
+grant, authority registration, enrollment and attestation is
+recorded in the audit chain.
+
+Durable gateway state (N-03/P-04): pass ``state_path=`` (or set
+``UAOXXX_STATE_PATH``) to persist consumed fingerprints/idempotency
+keys, cumulative authority usage and consumed grant nonces in
+SQLite across restarts.  The official CLI/API run paths default to
+``default_state_path()``; ephemeral in-memory state there requires
+an explicit ``--ephemeral`` opt-in with a warning.  A programmatic
+``Kernel()`` without ``state_path`` remains in-memory and
+``status()`` says so (``durable_state: False``).
+
+Capability inbox (N-05/P-05): built-in R2/R3 operations seed only
+as ``proposed`` and must mature through the inbox with a distinct
+attested human approver (``mature_capability``) before executing;
+only R0/R1 built-ins seed activated, with restricted resource
+scope.  Runtime-onboarded operations mature the same way.
+
+Registries (P-06): ``principals``/``authorities`` are read-only
+views (MappingProxyType) over private registries; direct writes
+from in-process code raise instead of silently enrolling anyone.
 """
 from __future__ import annotations
-import os, time, uuid
+import hashlib, os, time, uuid
+from types import MappingProxyType
 from .approvals import ApprovalStore
 from .audit import AuditChain, ExternalAnchor
 from .categories import (Authority, Capability, Principal, canonical_json,
@@ -69,20 +97,45 @@ def authority_signing_message(authority: Authority) -> bytes:
         "principal_id": authority.principal_id})
 
 def grant_signing_message(principal_id: str, operations, resources=(),
-                          budget=1000.0, ttl=3600.0, max_depth=3,
-                          max_calls=1000, risk_ceiling="R3") -> bytes:
-    """Bytes the admin signs to grant an authority with these bounds.
+                          budget=1000.0, expires_at=None, max_depth=3,
+                          max_calls=1000, risk_ceiling="R3", *,
+                          authority_id: str, nonce: str) -> bytes:
+    """Bytes the admin signs to grant one specific authority (P-01).
 
-    The authority_id/expiry are minted by the kernel after the
-    signature checks out; every bound the admin approved is inside."""
+    The signature covers the exact ``authority_id`` being issued, a
+    single-use ``nonce`` the kernel consumes once, and the absolute
+    ``expires_at`` -- so a captured grant signature cannot be
+    replayed to mint fresh authorities with fresh expiry, which is
+    what the old ttl-based message allowed."""
+    if not authority_id or not nonce:
+        raise ValidationError(
+            "grant requires authority_id and nonce (P-01)")
+    if expires_at is None:
+        raise ValidationError(
+            "grant requires absolute expires_at (P-01)")
     return canonical_json({
         "grant_authority": {
+            "authority_id": authority_id, "nonce": nonce,
             "principal_id": principal_id,
             "operations": sorted(operations),
             "resources": sorted(resources),
-            "budget": float(budget), "ttl": float(ttl),
+            "budget": float(budget),
+            "expires_at": float(expires_at),
             "max_depth": max_depth, "max_calls": max_calls,
             "risk_ceiling": risk_ceiling}})
+
+def default_state_path() -> str:
+    """Official-run-path durable state location (P-04).
+
+    ``UAOXXX_STATE_PATH`` wins; otherwise
+    ``$XDG_STATE_HOME/uaoxxx/gateway-state.sqlite3`` or
+    ``~/.local/state/uaoxxx/gateway-state.sqlite3``."""
+    env = os.environ.get("UAOXXX_STATE_PATH")
+    if env:
+        return env
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(
+        os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "uaoxxx", "gateway-state.sqlite3")
 
 class Kernel:
     abi = KERNEL_ABI
@@ -93,11 +146,18 @@ class Kernel:
         # Operations without a risk floor may be listed here, but policy
         # denies them as unknown until a floor is registered in
         # policy.operation_min_risk (fail closed, K-02).
-        self.principals: dict[str, Principal] = {}
-        self.authorities: dict[str, Authority] = {}
+        # P-06: private registries; public access is read-only views.
+        self._principals: dict[str, Principal] = {}
+        self._authorities: dict[str, Authority] = {}
         self.admin_principal_id: str | None = None
-        # principal_id -> attested human_identity_id (admin-enrolled).
-        self.attested_human_ids: dict[str, str] = {}
+        # principal_id -> attested human_identity_id (admin-enrolled),
+        # and who attested it (P-02: approver attested by the
+        # requester is not independent).
+        self._attested_human_ids: dict[str, str] = {}
+        self._attested_by: dict[str, str] = {}
+        # Consumed grant nonces (P-01); durable copy lives in the
+        # state store when configured.
+        self._consumed_grant_nonces: set[str] = set()
         self.policy = PolicyEngine(known_operations=set(operations))
         self.approvals = ApprovalStore()
         self.audit = AuditChain()
@@ -108,12 +168,14 @@ class Kernel:
         self.evolution = EvolutionEngine(self.learning, self.metrics)
         self.inbox = CapabilityInbox()
         self.inbox.known_floors = self.policy.operation_min_risk
-        # N-05: seed kernel-shipped capabilities for built-in operations.
+        # N-05/P-05: seed kernel-shipped capabilities.  R2/R3 seed
+        # as proposed only (maturation required); R0/R1 seed
+        # activated with a restricted scope, never "*".
         for op in operations:
             floor = OPERATION_MIN_RISK.get(op)
             if floor is not None:
                 self.inbox.seed_internal(Capability(
-                    f"internal:{op}", op, floor, ("*",),
+                    f"internal:{op}", op, floor, (f"internal:{op}",),
                     "kernel-shipped internal capability"))
         self.shell = Shell()
         # H-03: http/webhook wired only when operator configures URLs
@@ -141,7 +203,8 @@ class Kernel:
                                    authorities=self.authorities,
                                    inbox=self.inbox,
                                    anchor=self.anchor,
-                                   state_store=self.state_store)
+                                   state_store=self.state_store,
+                                   attested_by=self.attested_by)
         self.fingerprint = kernel_fingerprint()
         self.audit.append("kernel_boot", "kernel", {"abi": self.abi,
                                                     "fingerprint": self.fingerprint,
@@ -156,11 +219,31 @@ class Kernel:
             self.state_store.close()
             self.state_store = None
 
+    # -- read-only registry views (P-06) -------------------------------
+    @property
+    def principals(self):
+        """Read-only live view; direct writes raise TypeError."""
+        return MappingProxyType(self._principals)
+
+    @property
+    def authorities(self):
+        """Read-only live view; direct writes raise TypeError."""
+        return MappingProxyType(self._authorities)
+
+    @property
+    def attested_human_ids(self):
+        return MappingProxyType(self._attested_human_ids)
+
+    @property
+    def attested_by(self):
+        """principal_id -> attesting principal_id (read-only, P-02)."""
+        return MappingProxyType(self._attested_by)
+
     # -- enrollment (N-02) --------------------------------------------
     def _admin(self) -> Principal | None:
         if self.admin_principal_id is None:
             return None
-        return self.principals.get(self.admin_principal_id)
+        return self._principals.get(self.admin_principal_id)
 
     def _verify_admin_signature(self, message: bytes,
                                 signature_hex: str | None, what: str) -> None:
@@ -178,7 +261,7 @@ class Kernel:
                            genesis: bool = False,
                            enrollment_signature_hex: str | None = None
                            ) -> Principal:
-        existing = self.principals.get(principal.principal_id)
+        existing = self._principals.get(principal.principal_id)
         if existing is not None and existing != principal:
             raise ValidationError(
                 "principal_id already registered with different fields "
@@ -197,12 +280,16 @@ class Kernel:
             if not principal.public_key_ed25519:
                 raise ValidationError(
                     "genesis admin must hold an Ed25519 key (N-02)")
-            self.principals[principal.principal_id] = principal
+            self._principals[principal.principal_id] = principal
             self.admin_principal_id = principal.principal_id
+            # P-02: gateway refuses admin-requested effects.
+            self.gateway.admin_principal_id = principal.principal_id
             if principal.human_identity_id:
                 # Genesis self-attestation: the trust root itself.
-                self.attested_human_ids[principal.principal_id] = \
+                self._attested_human_ids[principal.principal_id] = \
                     principal.human_identity_id
+                self._attested_by[principal.principal_id] = \
+                    principal.principal_id  # genesis self-attestation
             self.audit.append("genesis_enrollment", principal.principal_id,
                               {"principal": _principal_dict(principal)})
             if authority is not None:
@@ -214,63 +301,202 @@ class Kernel:
         self._verify_admin_signature(
             enrollment_signing_message(principal, authority),
             enrollment_signature_hex, "enroll a principal")
-        self.principals[principal.principal_id] = principal
+        self._principals[principal.principal_id] = principal
         if principal.human_identity_id:
             # Admin-signed enrollment attests the human identity.
-            self.attested_human_ids[principal.principal_id] = \
+            self._attested_human_ids[principal.principal_id] = \
                 principal.human_identity_id
+            self._attested_by[principal.principal_id] = \
+                self.admin_principal_id
         self.audit.append("enrollment", self.admin_principal_id,
-                          {"principal": _principal_dict(principal)})
+                          {"principal": _principal_dict(principal),
+                           "attested_by": self.admin_principal_id
+                           if principal.human_identity_id else None})
         if authority is not None:
             self._register_authority_unchecked(authority)
         return principal
 
-    def _register_authority_unchecked(self, authority: Authority) -> Authority:
-        if authority.principal_id not in self.principals:
+    def _register_authority_unchecked(self, authority: Authority,
+                                      source: str = "register",
+                                      nonce: str | None = None,
+                                      signature_hex: str | None = None
+                                      ) -> Authority:
+        if authority.principal_id not in self._principals:
             raise ValidationError(
                 "cannot register authority for unregistered principal")
-        existing = self.authorities.get(authority.authority_id)
+        existing = self._authorities.get(authority.authority_id)
         if existing is not None and existing != authority:
             raise ValidationError(
                 "authority_id already registered with different fields "
                 "(refusing silent replacement)")
-        self.authorities[authority.authority_id] = authority
+        if existing is not None:
+            return existing
+        self._authorities[authority.authority_id] = authority
+        # P-03: every authority entering the registry is audited,
+        # with the grant nonce and a fingerprint (never the raw
+        # signature) when it came from a signed grant.
+        detail = {"authority_id": authority.authority_id,
+                  "principal_id": authority.principal_id,
+                  "operations": sorted(authority.operations),
+                  "resources": sorted(authority.resources),
+                  "expires_at": authority.expires_at,
+                  "budget": authority.budget,
+                  "max_calls": authority.max_calls,
+                  "risk_ceiling": authority.risk_ceiling,
+                  "source": source}
+        if nonce is not None:
+            detail["grant_nonce"] = nonce
+        if signature_hex:
+            detail["signature_sha256"] = hashlib.sha256(
+                bytes.fromhex(signature_hex)).hexdigest() \
+                if all(c in "0123456789abcdefABCDEF"
+                       for c in signature_hex) and len(signature_hex) % 2 == 0 \
+                else hashlib.sha256(signature_hex.encode()).hexdigest()
+        event = "authority_grant" if source == "grant" \
+            else "authority_registered"
+        self.audit.append(event, self.admin_principal_id or "kernel",
+                          detail)
         return authority
 
     def register_authority(self, authority: Authority, *,
                            admin_signature_hex: str | None = None) -> Authority:
         """Register an authority; requires the admin's signature (N-02)."""
-        existing = self.authorities.get(authority.authority_id)
+        existing = self._authorities.get(authority.authority_id)
         if existing is not None and existing == authority:
             return existing
         self._verify_admin_signature(authority_signing_message(authority),
                                      admin_signature_hex,
                                      "register an authority")
-        return self._register_authority_unchecked(authority)
+        return self._register_authority_unchecked(
+            authority, source="register_authority",
+            signature_hex=admin_signature_hex)
 
-    def grant(self, principal_id: str, operations, resources=(), budget=1000.0,
-              ttl=3600.0, max_depth=3, max_calls=1000, risk_ceiling="R3",
-              *, admin_signature_hex: str | None = None) -> Authority:
-        """Issue and register an authority; admin-signed bounds (N-02)."""
-        if principal_id not in self.principals:
+    def grant(self, principal_id: str, operations, resources=(),
+              budget=1000.0, ttl=None, max_depth=3, max_calls=1000,
+              risk_ceiling="R3", *, authority_id: str | None = None,
+              nonce: str | None = None, expires_at: float | None = None,
+              admin_signature_hex: str | None = None) -> Authority:
+        """Issue and register one authority (N-02/P-01/P-03).
+
+        The admin signature must cover this exact ``authority_id``,
+        a single-use ``nonce`` and the absolute ``expires_at``.
+        Replaying the same signature is refused and audited: the
+        nonce is consumed exactly once (durably when a state store
+        is configured), and no fresh authority/expiry is minted.
+        ``ttl`` is accepted only as a convenience to *derive*
+        expires_at before signing -- see client.grant_authority,
+        which generates authority_id/nonce/expires_at and signs
+        them; a bare ttl grant without them is refused."""
+        if principal_id not in self._principals:
             raise ValidationError(
                 "cannot grant authority to unregistered principal")
-        ttl = require_finite(ttl, "ttl")
         budget = require_finite(budget, "budget", minimum=0.0)
+        if not authority_id or not nonce or expires_at is None:
+            raise ValidationError(
+                "grant requires authority_id, nonce and absolute "
+                "expires_at inside the admin signature (P-01); "
+                "use client.grant_authority to mint and sign them")
+        expires_at = require_finite(expires_at, "expires_at")
         self._verify_admin_signature(
             grant_signing_message(principal_id, operations, resources,
-                                  budget, ttl, max_depth, max_calls,
-                                  risk_ceiling),
+                                  budget, expires_at, max_depth,
+                                  max_calls, risk_ceiling,
+                                  authority_id=authority_id, nonce=nonce),
             admin_signature_hex, "grant an authority")
-        authority = Authority(uuid.uuid4().hex, principal_id,
+        sig_hash = hashlib.sha256(
+            bytes.fromhex(admin_signature_hex)).hexdigest()
+        # Consume the nonce exactly once, before registering (P-01).
+        if nonce in self._consumed_grant_nonces or (
+                self.state_store is not None and not
+                self.state_store.consume_grant_nonce(
+                    nonce, authority_id, sig_hash, time.time())):
+            self.audit.append(
+                "authority_grant_refused", self.admin_principal_id,
+                {"authority_id": authority_id, "grant_nonce": nonce,
+                 "principal_id": principal_id,
+                 "signature_sha256": sig_hash,
+                 "why": "grant nonce already consumed; signature "
+                        "replay refused (P-01)"})
+            raise ValidationError(
+                "grant nonce already consumed; grant signature "
+                "replay refused (P-01)")
+        self._consumed_grant_nonces.add(nonce)
+        if authority_id in self._authorities:
+            self.audit.append(
+                "authority_grant_refused", self.admin_principal_id,
+                {"authority_id": authority_id, "grant_nonce": nonce,
+                 "principal_id": principal_id,
+                 "signature_sha256": sig_hash,
+                 "why": "authority_id already registered (P-01)"})
+            raise ValidationError(
+                "authority_id already registered; grant refused (P-01)")
+        authority = Authority(authority_id, principal_id,
                               frozenset(operations), frozenset(resources),
-                              time.time() + ttl, budget,
+                              expires_at, budget,
                               max_depth, max_calls, risk_ceiling)
-        return self._register_authority_unchecked(authority)
+        return self._register_authority_unchecked(
+            authority, source="grant", nonce=nonce,
+            signature_hex=admin_signature_hex)
+
+    def mature_capability(self, capability_id: str, approver: Principal,
+                          resources=None,
+                          test_evidence: dict | None = None):
+        """Mature a proposed/discovered capability to activated (P-05).
+
+        Walks every inbox stage; the approver must be a registered,
+        attested human distinct from the discoverer and not the
+        genesis admin (P-02 role separation).  ``resources``, when
+        given, sets the exact resource scope the approver is
+        activating (recorded in history and audit) -- activation
+        never silently widens to "*"."""
+        item = self.inbox.get(capability_id)
+        registered = self._principals.get(approver.principal_id)
+        if registered is None or registered != approver:
+            raise ValidationError(
+                "capability approver is not the registered principal")
+        if approver.principal_id == self.admin_principal_id:
+            raise ValidationError(
+                "genesis admin cannot approve capability maturation "
+                "(P-02 role separation)")
+        if approver.kind != "human" or not approver.human_identity_id or \
+                self._attested_human_ids.get(approver.principal_id) != \
+                approver.human_identity_id:
+            raise ValidationError(
+                "capability maturation requires an attested human "
+                "approver (P-05)")
+        if resources is not None:
+            if "*" in resources:
+                raise ValidationError(
+                    "capability activation scope '*' refused (P-05); "
+                    "declare the exact resources")
+            # Capability is frozen; scope is set once here, at
+            # approval, and recorded in history/audit below.
+            object.__setattr__(item.capability, "resources",
+                               tuple(sorted(set(resources))))
+            item.history.append({
+                "stage": item.stage, "by": approver.principal_id,
+                "at": time.time(),
+                "note": f"activation resource scope set to "
+                        f"{sorted(set(resources))}"})
+        evidence = test_evidence or {"passed": True,
+                                     "note": "mature_capability caller "
+                                             "supplied no evidence; "
+                                             "default recorded"}
+        from .inbox import NEXT_STAGE
+        while NEXT_STAGE.get(item.stage) is not None:
+            nxt = NEXT_STAGE[item.stage]
+            self.inbox.advance(capability_id, nxt, approver,
+                               evidence if nxt == "tested" else None)
+        self.audit.append("capability_matured", approver.principal_id,
+                          {"capability_id": capability_id,
+                           "operation": item.capability.operation,
+                           "resources": list(item.capability.resources),
+                           "approver_human_id": approver.human_identity_id})
+        return item
 
     def authorities_for(self, principal_id: str) -> list[Authority]:
         """Registered authorities for a principal (read-only lookup)."""
-        return [a for a in self.authorities.values()
+        return [a for a in self._authorities.values()
                 if a.principal_id == principal_id]
     def anchor_now(self) -> dict:
         return self.anchor.anchor(self.audit)
@@ -278,8 +504,8 @@ class Kernel:
         ok, why = self.audit.verify()
         anchor_ok, anchor_why = self.anchor.verify_against(self.audit)
         return {"abi": self.abi, "kernel_fingerprint": self.fingerprint,
-                "principals": len(self.principals),
-                "authorities": len(self.authorities),
+                "principals": len(self._principals),
+                "authorities": len(self._authorities),
                 "admin_principal_id": self.admin_principal_id,
                 "durable_state": bool(self.state_store),
                 "audit_entries": len(self.audit.entries),

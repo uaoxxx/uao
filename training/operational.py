@@ -67,7 +67,8 @@ from .data import (CONTAMINATION_WARNING, FEATURES_V3, canonical,  # noqa: E402
 from .kernel_scenarios import (OPERATIONS, RESOURCES, REVERSIBILITY,  # noqa: E402
                                RISKS, aligned_context_pack,
                                extract_decisive_features,
-                               signed_approve, signed_evidence)
+                               setup_trust_root, signed_approve,
+                               signed_evidence)
 from .signing import KEY_DIR, sign  # noqa: E402
 
 SALT_PATH = os.path.join(KEY_DIR, "operational_salt")
@@ -510,25 +511,19 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227,
     recorder = OperationalRecorder(
         kernel, salt_path=salt_path, source="operational_local_test",
         allow_salt_generation=allow_salt_generation)
+    # P-02/P-05: separate trust root + attested approver matures
+    # built-ins; pool principals are all admin-enrolled executors.
+    admin_key, approver, approver_key = setup_trust_root(kernel)
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
-    admin_key = None
     for i in range(24):
         kind = kinds[i % len(kinds)]
         pid = f"actor-{i:02d}"
         keys[pid] = ActorKey()  # N-04: every principal holds a key
         _p = Principal(pid, kind, human_identity_id=f"human-{i}",
                        public_key_ed25519=keys[pid].public_key_hex)
-        if i == 0:  # explicit genesis admin (N-02)
-            admin_key = keys[pid]
-            principals.append(kernel.register_principal(_p, genesis=True))
-        else:
-            principals.append(enroll_principal(kernel, admin_key, _p))
+        principals.append(enroll_principal(kernel, admin_key, _p))
         recorder.register_actor_key(pid, keys[pid])
-    approver_key = ActorKey()
-    approver = enroll_principal(kernel, admin_key, Principal(
-        "approver-1", "human", human_identity_id="human-approver",
-        public_key_ed25519=approver_key.public_key_hex))
     counts = {}
     for i in range(n):
         principal = principals[rng.randrange(len(principals))]

@@ -12,13 +12,24 @@ from uaoxxx.shell import ContextPack, MockAdapter
 
 def make_kernel():
     k = Kernel()
+    # P-02: root-admin trust root separate from alice the requester.
+    admin_key = ActorKey()
+    k.register_principal(Principal("root-admin", "service", None,
+                                   admin_key.public_key_hex), genesis=True)
+    k._admin_key = admin_key
     key = ActorKey()
-    alice = k.register_principal(Principal("alice", "agent", "human-alice", key.public_key_hex), genesis=True)
+    alice = enroll_principal(k, admin_key, Principal(
+        "alice", "agent", "human-alice", key.public_key_hex))
     bob_key = ActorKey()
-    bob = enroll_principal(k, key, Principal("bob", "human", "human-bob", bob_key.public_key_hex))
+    bob = enroll_principal(k, admin_key, Principal(
+        "bob", "human", "human-bob", bob_key.public_key_hex))
     k._bob_key = bob_key
     k.shell.context = ContextPack("company", "company", ["mock", "company"], ["echo", "read", "pay"])
-    auth = grant_authority(k, key, "alice", ["echo", "pay", "read"], resources=["r1"], risk_ceiling="R3")
+    auth = grant_authority(k, admin_key, "alice", ["echo", "pay", "read"], resources=["r1"], risk_ceiling="R3")
+    k.mature_capability("internal:pay", bob, resources=["r1"])  # P-05
+    # P-05: echo seeds activated only for internal:echo; bob re-scopes
+    # it to r1 explicitly (recorded), as a deployment would.
+    k.mature_capability("internal:echo", bob, resources=["r1"])
     return k, key, alice, bob, auth
 
 def approve_signed(k, e, alice, bob):

@@ -5,14 +5,18 @@ unverified targets (see METRICS.md)."""
 import json, os, statistics, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Effect, Principal, canonical_json
-from uaoxxx.client import ActorKey, grant_authority, sign_request
+from uaoxxx.client import ActorKey, enroll_principal, grant_authority, sign_request
 from uaoxxx.kernel import Kernel
 from uaoxxx.shell import DEFAULT_CONTEXTS
 
 def main(n=2000):
-    k = Kernel(); key = ActorKey()
-    alice = k.register_principal(Principal("alice", "agent", "h-alice", key.public_key_hex), genesis=True)
-    auth = grant_authority(k, key, "alice", ["echo"], risk_ceiling="R3",
+    k = Kernel(); admin_key, key = ActorKey(), ActorKey()
+    # P-02: genesis admin is trust root, never the executor.
+    k.register_principal(Principal("root-admin", "service", None,
+                                   admin_key.public_key_hex), genesis=True)
+    alice = enroll_principal(k, admin_key, Principal(
+        "alice", "agent", "h-alice", key.public_key_hex))
+    auth = grant_authority(k, admin_key, "alice", ["echo"], risk_ceiling="R3",
                            max_calls=10 ** 9)
     lat = []
     start = time.time()

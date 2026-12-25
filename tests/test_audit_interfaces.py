@@ -11,8 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Authority, Effect, Principal, canonical_json
-from uaoxxx.client import (ActorKey, register_principal_with_authority,
-                           sign_request)
+from uaoxxx.client import (ActorKey, enroll_principal,
+                           register_principal_with_authority, sign_request)
 from uaoxxx.errors import MutationError, UnknownOutcomeError
 from uaoxxx.ipc import (KernelClient, KernelServer, SignedSubmitter,
                         build_signed_request)
@@ -27,15 +27,30 @@ from uaoxxx.worker import Worker
 
 def make_kernel(ops=("echo",), ceiling="R1", with_authority=True):
     k = Kernel()
+    # P-02: genesis admin is a separate trust root, never the
+    # requester alice.
+    admin_key = ActorKey()
+    k.register_principal(Principal(
+        "root-admin", "service", None, admin_key.public_key_hex),
+        genesis=True)
+    k._admin_key = admin_key
     key = ActorKey()
     p = Principal("alice", "agent", "human-alice", key.public_key_hex)
     auth = None
     if with_authority:
-        # Expected kernel interface: authority registered with the principal
-        # (grant() likewise registers, but requires prior registration).
         auth = Authority(uuid.uuid4().hex, "alice", frozenset(ops),
                          frozenset(), time.time() + 3600, 1000.0, 3, 1000, ceiling)
-    register_principal_with_authority(k, p, auth, genesis=True)
+    p = enroll_principal(k, admin_key, p, auth)
+    # P-05: mature any R2/R3 ops under test with attested human bob.
+    bob_key = ActorKey()
+    bob = enroll_principal(k, admin_key, Principal(
+        "bob", "human", "human-bob", bob_key.public_key_hex))
+    from uaoxxx.policy import OPERATION_MIN_RISK
+    for op in ops:
+        item = k.inbox._items.get(f"internal:{op}")
+        if item is not None and item.stage == "proposed":
+            k.mature_capability(f"internal:{op}", bob,
+                                resources=["r1"])
     return k, key, p, auth
 
 def effect(op="echo", risk="R1", cost=0.0, params=None):

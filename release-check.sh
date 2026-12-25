@@ -11,7 +11,7 @@ echo "== unit tests =="
 echo "== kernel lock =="
 "$PY" -m uaoxxx.cli verify-lock kernel.lock
 echo "== CLI demo =="
-"$PY" -m uaoxxx.cli demo >/dev/null && echo "demo ok"
+"$PY" -m uaoxxx.cli demo --ephemeral >/dev/null && echo "demo ok"
 echo "== benchmark smoke (n=200) =="
 "$PY" scripts/benchmark.py 200 >/dev/null && echo "benchmark ok"
 echo "RELEASE CHECK PASSED (pre-release; v1.0.0 requires external audit + owner license decision)"

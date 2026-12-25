@@ -74,7 +74,7 @@ class ToolGateway:
                  authorities: dict[str, Authority] | None = None,
                  inbox: CapabilityInbox | None = None,
                  anchor: ExternalAnchor | None = None,
-                 state_store=None):
+                 state_store=None, attested_by=None):
         self.policy, self.approvals, self.audit = policy, approvals, audit
         self.reconciler, self.learning, self.shell = reconciler, learning, shell
         self.adapters = adapters
@@ -95,6 +95,11 @@ class ToolGateway:
         # in-memory sets below are only the no-state_path fallback and
         # status() reports durable_state honestly.
         self.state_store = state_store
+        # P-02: genesis admin id (wired by Kernel at genesis) -- the
+        # admin is trust root, never an executor.  attested_by maps
+        # principal_id -> attesting principal_id.
+        self.admin_principal_id: str | None = None
+        self.attested_by = attested_by
         self.last_anchor_error: str | None = None
         self._lock = threading.Lock()
         self._consumed_fingerprints: set[str] = set()
@@ -166,6 +171,14 @@ class ToolGateway:
             if registered != principal:
                 return deny(1, "presented principal differs from registered principal")
             principal = registered
+            # P-02: the genesis admin attests/enrolls/grants; it does
+            # not execute.  An admin-requester could otherwise enroll
+            # its own "independent human" and approve its own R3.
+            if self.admin_principal_id is not None and \
+                    principal.principal_id == self.admin_principal_id:
+                return deny(1, "genesis admin is the trust root, not "
+                               "an executor; admin-requested effects "
+                               "refused (P-02)")
             if effect.principal_id != principal.principal_id:
                 return deny(1, "effect principal mismatch")
             # N-04: no key, no execution.  Field equality with the
@@ -303,6 +316,16 @@ class ToolGateway:
                         or not approval.approver_human_id
                         or approval.approver_human_id == principal.human_identity_id):
                     return deny(8, "R3 requires an independent human approver",
+                                eff_risk)
+                # P-02: an approver attested by the requester (in any
+                # capacity) is not independent of the requester.
+                if decision.requires_distinct_human and \
+                        self.attested_by is not None and \
+                        self.attested_by.get(
+                            approval.approver_principal_id) == \
+                        principal.principal_id:
+                    return deny(8, "R3 approver was attested by the "
+                                   "requester; not independent (P-02)",
                                 eff_risk)
 
             # Step 9 — reserve exactly once: fingerprint, idempotency,

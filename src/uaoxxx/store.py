@@ -16,7 +16,7 @@ meta consistently — that needs the external anchor (K-22) stored
 elsewhere.
 """
 from __future__ import annotations
-import json, sqlite3
+import json, os, sqlite3
 from dataclasses import asdict
 from .audit import AuditChain, AuditEntry, GENESIS, _entry_from_dict
 from .errors import AuditError
@@ -129,6 +129,8 @@ class GatewayStateStore:
 
     def __init__(self, path: str):
         self.path = path
+        parent = os.path.dirname(os.path.abspath(path))
+        os.makedirs(parent, exist_ok=True)
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute(
@@ -139,10 +141,36 @@ class GatewayStateStore:
             "CREATE TABLE IF NOT EXISTS consumed_idempotency ("
             "idempotency_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL)")
         self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS consumed_grant_nonces ("
+            "nonce TEXT PRIMARY KEY, authority_id TEXT NOT NULL,"
+            " signature_sha256 TEXT NOT NULL, consumed_at REAL NOT NULL)")
+        self.conn.execute(
             "CREATE TABLE IF NOT EXISTS authority_usage ("
             "authority_id TEXT PRIMARY KEY, calls INTEGER NOT NULL,"
             " spent REAL NOT NULL)")
         self.conn.commit()
+
+    def consume_grant_nonce(self, nonce: str, authority_id: str,
+                            signature_sha256: str, now: float) -> bool:
+        """Atomically consume a grant nonce exactly once (P-01).
+
+        Returns False (consuming nothing) if the nonce was already
+        consumed -- e.g. a replayed admin grant signature, including
+        after a kernel restart on the same state file."""
+        try:
+            with self.conn:
+                self.conn.execute(
+                    "INSERT INTO consumed_grant_nonces VALUES (?, ?, ?, ?)",
+                    (nonce, authority_id, signature_sha256, now))
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    def grant_nonce_consumed(self, nonce: str) -> bool:
+        row = self.conn.execute(
+            "SELECT 1 FROM consumed_grant_nonces WHERE nonce = ?",
+            (nonce,)).fetchone()
+        return row is not None
 
     def fingerprint_consumed(self, fingerprint: str) -> bool:
         row = self.conn.execute(

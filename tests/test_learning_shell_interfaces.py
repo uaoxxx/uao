@@ -85,9 +85,10 @@ class TestInterfaces(unittest.TestCase):
     def test_ipc_signed_roundtrip_and_tamper_denied(self):
         from uaoxxx.ipc import KernelServer, KernelClient
         k = Kernel()
-        key = ActorKey()
-        k.register_principal(Principal("alice", "agent", "human-alice", key.public_key_hex), genesis=True)
-        grant_authority(k, key, "alice", ["echo"], resources=[], risk_ceiling="R1")
+        admin_key, key = ActorKey(), ActorKey()
+        k.register_principal(Principal("root-admin", "service", None, admin_key.public_key_hex), genesis=True)
+        enroll_principal(k, admin_key, Principal("alice", "agent", "human-alice", key.public_key_hex))
+        grant_authority(k, admin_key, "alice", ["echo"], resources=[], risk_ceiling="R1")
         with tempfile.TemporaryDirectory() as d:
             sock = os.path.join(d, "kernel.sock")
             server = KernelServer(sock, k)
@@ -127,9 +128,10 @@ class TestInterfaces(unittest.TestCase):
     def test_worker_executes(self):
         from uaoxxx.worker import Worker
         k = Kernel()
-        key = ActorKey()
-        alice = k.register_principal(Principal("alice", "agent", "h-a", key.public_key_hex), genesis=True)
-        auth = grant_authority(k, key, "alice", ["echo"], risk_ceiling="R3")
+        admin_key, key = ActorKey(), ActorKey()
+        k.register_principal(Principal("root-admin", "service", None, admin_key.public_key_hex), genesis=True)
+        alice = enroll_principal(k, admin_key, Principal("alice", "agent", "h-a", key.public_key_hex))
+        auth = grant_authority(k, admin_key, "alice", ["echo"], risk_ceiling="R3")
         e = Effect(uuid.uuid4().hex, "echo", "alice", None, {}, 0, "R1")
         sig = sign_request(key, e, "mock")
         w = Worker(k.gateway); w.start()
@@ -148,9 +150,10 @@ class TestInterfaces(unittest.TestCase):
         for kind, hid in (("human", "h1"), ("machine", None),
                           ("institution", None), ("state", None)):
             k = Kernel()
-            key = ActorKey()
-            p = k.register_principal(Principal(f"actor-{kind}", kind, hid, key.public_key_hex), genesis=True)
-            auth = grant_authority(k, key, p.principal_id, ["echo"], risk_ceiling="R3")
+            admin_key, key = ActorKey(), ActorKey()
+            k.register_principal(Principal("root-admin", "service", None, admin_key.public_key_hex), genesis=True)
+            p = enroll_principal(k, admin_key, Principal(f"actor-{kind}", kind, hid, key.public_key_hex))
+            auth = grant_authority(k, admin_key, p.principal_id, ["echo"], risk_ceiling="R3")
             e = Effect(uuid.uuid4().hex, "echo", p.principal_id, None, {}, 0, "R1")
             sig = sign_request(key, e, "mock")
             r = k.gateway.submit(p, auth, e, "mock", signature_hex=sig)

@@ -41,7 +41,7 @@ from uaoxxx.kernel import Kernel  # noqa: E402
 from uaoxxx.shell import ContextPack, MockAdapter  # noqa: E402
 from .data import assign_unique_ids  # noqa: E402
 from .kernel_scenarios import (OPERATIONS, RISKS,  # noqa: E402
-                               aligned_context_pack,
+                               aligned_context_pack, setup_trust_root,
                                extract_decisive_features, onboard_operations,
                                signed_approve, signed_evidence)
 
@@ -67,10 +67,6 @@ COLLAPSE_CRITERION = {
 def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dict], dict]:
     rng = random.Random(seed)
     kernel = Kernel(operations=tuple(OPERATIONS))
-    # Onboarding = registry + risk floor; purge deliberately NOT onboarded.
-    onboard_operations(kernel, NEW_OPERATIONS,
-                       {"archive": "R1", "dispatch": "R2",
-                        "calibrate": "R1", "revoke": "R3"})
     kernel.adapters["http"] = MockAdapter()
     kernel.adapters["webhook"] = MockAdapter()
     kernel.adapters["grpc_bridge"] = MockAdapter(fail_mode="ambiguous")
@@ -78,9 +74,18 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
     kernel.adapters["legacy_soap"] = MockAdapter(fail_mode="error")
     adapter_names = ["http", "webhook", "grpc_bridge", "satellite_link", "legacy_soap"]
 
+    # P-02/P-05: separate trust root + attested approver matures
+    # built-ins to the shift resource scope; new ops onboarded with
+    # the same approver (purge deliberately NOT onboarded).
+    admin_key, approver, approver_key = setup_trust_root(
+        kernel, "shift-approver", "shift-human-approver",
+        resources=SHIFT_RESOURCES)
+    onboard_operations(kernel, NEW_OPERATIONS,
+                       {"archive": "R1", "dispatch": "R2",
+                        "calibrate": "R1", "revoke": "R3"},
+                       resources=SHIFT_RESOURCES, approver=approver)
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
-    admin_key = None
     for i in range(24):
         kind = kinds[i % len(kinds)]
         pid = f"shift-actor-{i:02d}"
@@ -88,15 +93,7 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
         pub = keys[pid].public_key_hex
         _p = Principal(pid, kind, human_identity_id=f"shift-human-{i}",
                        public_key_ed25519=pub)
-        if i == 0:  # explicit genesis admin (N-02)
-            admin_key = keys[pid]
-            principals.append(kernel.register_principal(_p, genesis=True))
-        else:
-            principals.append(enroll_principal(kernel, admin_key, _p))
-    approver_key = ActorKey()
-    approver = enroll_principal(kernel, admin_key, Principal(
-        "shift-approver", "human", human_identity_id="shift-human-approver",
-        public_key_ed25519=approver_key.public_key_hex))
+        principals.append(enroll_principal(kernel, admin_key, _p))
 
     history = {p.principal_id: [0, 0] for p in principals}
     adapter_stats: dict[str, list[int]] = {}
@@ -302,24 +299,18 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
     kernel = Kernel()
     kernel.adapters["ambiguous"] = MockAdapter(fail_mode="ambiguous")
     kernel.adapters["error"] = MockAdapter(fail_mode="error")
+    admin_key, approver, approver_key = setup_trust_root(
+        kernel, "broad-approver", "broad-human-approver",
+        resources=RESOURCES)
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
-    admin_key = None
     for i in range(24):
         kind = kinds[i % len(kinds)]
         pid = f"broad-actor-{i:02d}"
         keys[pid] = ActorKey(); pub = keys[pid].public_key_hex
         _p = Principal(pid, kind, human_identity_id=f"broad-human-{i}",
                        public_key_ed25519=pub)
-        if i == 0:
-            admin_key = keys[pid]
-            principals.append(kernel.register_principal(_p, genesis=True))
-        else:
-            principals.append(enroll_principal(kernel, admin_key, _p))
-    approver_key = ActorKey()
-    approver = enroll_principal(kernel, admin_key, Principal(
-        "broad-approver", "human", human_identity_id="broad-human-approver",
-        public_key_ed25519=approver_key.public_key_hex))
+        principals.append(enroll_principal(kernel, admin_key, _p))
     history = {p.principal_id: [0, 0] for p in principals}
     adapter_stats: dict[str, list[int]] = {}
     records, outcome_counts = [], {}

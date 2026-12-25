@@ -35,7 +35,8 @@ from .data import assign_unique_ids  # noqa: E402
 from .kernel_scenarios import (OPERATIONS, RISKS,  # noqa: E402
                                aligned_context_pack,
                                extract_decisive_features, onboard_operations,
-                               signed_approve, signed_evidence)
+                               setup_trust_root, signed_approve,
+                               signed_evidence)
 
 # --- Axes. Training axes: kernel_scenarios OPERATIONS/ADAPTERS/RESOURCES,
 # data.CONTEXTS, shell.DEFAULT_CONTEXTS. Cycle-4 shift axes: shift.py.
@@ -120,9 +121,6 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
     rng = random.Random(seed)
     new_ops = axes["operations"]
     kernel = Kernel(operations=tuple(OPERATIONS))
-    # Onboarding = registry + risk floor; the axes' unknown_operation is
-    # deliberately NOT onboarded.
-    onboard_operations(kernel, new_ops)
     for name, fail in axes["adapters"].items():
         kernel.adapters[name] = MockAdapter(fail_mode=fail) if fail else MockAdapter()
     adapter_names = list(axes["adapters"])
@@ -130,9 +128,16 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
     record_contexts = axes["record_contexts"]
     resources = axes["resources"]
 
+    # P-02/P-05: separate trust root; approver matures built-ins to
+    # the axes resource scope; new ops onboarded with that approver
+    # (unknown_operation deliberately NOT onboarded).
+    admin_key, approver, approver_key = setup_trust_root(
+        kernel, f"{prefix}-approver", f"{prefix}-human-approver",
+        resources=resources)
+    onboard_operations(kernel, new_ops, resources=resources,
+                       approver=approver)
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
-    admin_key = None
     for i in range(24):
         kind = kinds[i % len(kinds)]
         pid = f"{prefix}-actor-{i:02d}"
@@ -140,17 +145,7 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
         pub = keys[pid].public_key_hex
         _p = Principal(pid, kind, human_identity_id=f"{prefix}-human-{i}",
                        public_key_ed25519=pub)
-        if i == 0:  # explicit genesis admin (N-02)
-            admin_key = keys[pid]
-            principals.append(kernel.register_principal(_p, genesis=True))
-        else:
-            principals.append(enroll_principal(kernel, admin_key, _p))
-    approver_key = ActorKey()
-    approver = enroll_principal(kernel, admin_key, Principal(
-        f"{prefix}-approver", "human",
-        human_identity_id=f"{prefix}-human-approver",
-        public_key_ed25519=approver_key.public_key_hex))
-
+        principals.append(enroll_principal(kernel, admin_key, _p))
     history = {p.principal_id: [0, 0] for p in principals}
     adapter_stats: dict[str, list[int]] = {}
     records, outcome_counts = [], {}

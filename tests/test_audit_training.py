@@ -39,7 +39,7 @@ from training.pipeline import (ManifestConflict, PromotionRefused,
 from training.shift import collect_shift_outcomes
 from training.signing import SigningKeyMissing, sign, verify_signature
 from uaoxxx.categories import Effect, Principal
-from uaoxxx.client import ActorKey, grant_authority
+from uaoxxx.client import ActorKey, enroll_principal, grant_authority
 from uaoxxx.kernel import Kernel
 
 
@@ -394,12 +394,14 @@ class TestOperationalIdsAndDigest(TmpKeyMixin, unittest.TestCase):
         recorder = OperationalRecorder(kernel, salt_path=salt,
                                        allow_salt_generation=True,
                                        source="operational_local_test")
-        _key = ActorKey()
-        actor = kernel.register_principal(
-            Principal("a1", "machine", None, _key.public_key_hex),
+        _admin, _key = ActorKey(), ActorKey()
+        kernel.register_principal(Principal(
+            "root-admin", "service", None, _admin.public_key_hex),
             genesis=True)
+        actor = enroll_principal(kernel, _admin, Principal(
+            "a1", "machine", None, _key.public_key_hex))
         recorder.register_actor_key("a1", _key)
-        authority = grant_authority(kernel, _key, "a1", ["echo"],
+        authority = grant_authority(kernel, _admin, "a1", ["echo"],
                                     budget=1000.0)
         recorder.record_submit(actor, authority, Effect("e1", "echo", "a1"))
         records, _ = extract_records(kernel.audit, salt_path=salt)

@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from uaoxxx.audit import AuditChain
 from uaoxxx.categories import Effect, Evidence, Principal
-from uaoxxx.client import ActorKey, grant_authority
+from uaoxxx.client import ActorKey, enroll_principal, grant_authority
 from uaoxxx.kernel import Kernel
 from uaoxxx.shell import MockAdapter
 from uaoxxx.store import AuditStore
@@ -47,13 +47,20 @@ def small_kernel():
     if "ambiguous" not in kernel.shell.context.adapters:
         kernel.shell.context.adapters.append("ambiguous")
     recorder = OperationalRecorder(kernel, source="operational_local_test")
-    actor_key = ActorKey()
-    actor = kernel.register_principal(
-        Principal("actor-secret-id", "machine", None,
-                  actor_key.public_key_hex), genesis=True)
+    admin_key, actor_key = ActorKey(), ActorKey()
+    kernel.register_principal(Principal(
+        "root-admin", "service", None, admin_key.public_key_hex),
+        genesis=True)
+    actor = enroll_principal(kernel, admin_key, Principal(
+        "actor-secret-id", "machine", None, actor_key.public_key_hex))
     recorder.register_actor_key(actor.principal_id, actor_key)
-    authority = grant_authority(kernel, actor_key, actor.principal_id,
+    authority = grant_authority(kernel, admin_key, actor.principal_id,
                                 ["echo", "read", "pay"], budget=1000.0)
+    # P-05: pay seeds proposed; attested human matures it.
+    bob_key = ActorKey()
+    bob = enroll_principal(kernel, admin_key, Principal(
+        "bob", "human", "human-bob", bob_key.public_key_hex))
+    kernel.mature_capability("internal:pay", bob, resources=["r1"])
     return kernel, recorder, actor, authority
 
 

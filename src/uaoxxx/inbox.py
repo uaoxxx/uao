@@ -1,16 +1,20 @@
 """Capability inbox: discovered -> quarantined -> inspected -> tested ->
 approved (distinct human) -> activated. No stage may be skipped.
 
-K-19/N-05: the gateway consults this inbox unconditionally.  Every
-effect needs an *activated* capability covering its operation (and
-resource); an operation with no matured capability is denied, even
-with an empty inbox.  Built-in operations are seeded at kernel boot
-as *internal* capabilities (``seed_internal``): they shipped with the
-kernel release (kernel.lock), which is their maturation record, and
-are marked ``internal=True`` in history -- they are not runtime
-discoveries and no fake human approval is claimed for them.  Any
-operation onboarded at runtime must mature through the stages below,
-with a distinct attested human approver, before it can execute.
+K-19/N-05/P-05: the gateway consults this inbox unconditionally.
+Every effect needs an *activated* capability covering its operation
+(and resource); an operation with no matured capability is denied,
+even with an empty inbox.  Built-in operations are seeded at kernel
+boot as *internal* capabilities (``seed_internal``), but seeding is
+NOT activation for dangerous operations (P-05): an operation whose
+kernel risk floor is R2/R3 (pay/transfer/delete/purge/execute/...)
+is seeded only as ``proposed`` and must mature through every stage
+below -- including approval by a distinct attested human -- before
+the gateway will execute it.  Only R0/R1 built-ins seed as
+activated, and only with an explicitly restricted resource scope;
+a ``"*"`` scope is refused at seed time (fail closed).  No fake
+human approval is claimed for any seed: history records exactly
+what happened.
 """
 from __future__ import annotations
 import time
@@ -19,7 +23,15 @@ from .categories import Capability, Principal, RISK_LEVELS
 from .errors import InboxError
 from .policy import OPERATION_MIN_RISK
 
-STAGES = ["discovered", "quarantined", "inspected", "tested", "approved", "activated"]
+STAGES = ["proposed", "discovered", "quarantined", "inspected",
+          "tested", "approved", "activated"]
+# Explicit next-stage map: a seeded high-risk capability starts at
+# "proposed" and enters the same maturation pipeline as a runtime
+# discovery (P-05); no stage may be skipped from either entry point.
+NEXT_STAGE = {"proposed": "quarantined", "discovered": "quarantined",
+              "quarantined": "inspected", "inspected": "tested",
+              "tested": "approved", "approved": "activated",
+              "activated": None}
 
 @dataclass
 class InboxItem:
@@ -48,11 +60,14 @@ class CapabilityInbox:
             return self.known_floors[operation]
         return OPERATION_MIN_RISK.get(operation)
     def seed_internal(self, capability: Capability) -> InboxItem:
-        """Register a kernel-shipped capability as activated (N-05).
+        """Seed a kernel-shipped capability (N-05/P-05).
 
-        Only for operations that ship with the kernel release; the
-        history records the internal seed explicitly instead of
-        fabricating inbox stages or a human approval."""
+        R2/R3-floor operations seed as ``proposed`` only: they must
+        mature through the inbox (distinct attested human approval)
+        before executing.  R0/R1 operations seed as activated, but
+        only with a restricted resource scope -- ``"*"`` is refused.
+        History records the seed explicitly; no human approval is
+        fabricated for either case."""
         if capability.capability_id in self._items:
             return self._items[capability.capability_id]
         floor = self._floor(capability.operation)
@@ -62,13 +77,23 @@ class CapabilityInbox:
                 "has no kernel risk floor (fail closed)")
         if RISK_LEVELS[capability.risk] < RISK_LEVELS[floor]:
             raise InboxError("internal capability risk below operation floor")
+        if "*" in capability.resources:
+            raise InboxError(
+                "internal capability seed with '*' resource scope "
+                "refused (P-05); declare a restricted scope")
+        high = RISK_LEVELS[floor] >= RISK_LEVELS["R2"]
+        stage = "proposed" if high else "activated"
         system = Principal("kernel-internal", "service")
-        item = InboxItem(capability, system, stage="activated",
-                         internal=True)
-        item.history.append({"stage": "activated", "by": "kernel-internal",
-                             "at": time.time(),
-                             "note": "internal seed: shipped with kernel "
-                                     "release, not a runtime discovery"})
+        item = InboxItem(capability, system, stage=stage, internal=True)
+        item.history.append({
+            "stage": stage, "by": "kernel-internal", "at": time.time(),
+            "note": ("internal seed (P-05): R2/R3 operation proposed "
+                     "only; inbox maturation with distinct attested "
+                     "human approval required before activation"
+                     if high else
+                     "internal seed: R0/R1 operation activated with "
+                     "restricted resource scope, not a runtime "
+                     "discovery")})
         self._items[capability.capability_id] = item
         return item
     def discover(self, capability: Capability, discoverer: Principal) -> InboxItem:
@@ -95,7 +120,7 @@ class CapabilityInbox:
         item = self.get(capability_id)
         if to_stage not in STAGES:
             raise InboxError(f"unknown stage {to_stage!r}")
-        expected = STAGES[STAGES.index(item.stage) + 1] if item.stage != STAGES[-1] else None
+        expected = NEXT_STAGE.get(item.stage)
         if to_stage != expected:
             raise InboxError(f"stage skip forbidden: {item.stage} -> {to_stage} (expected {expected})")
         if to_stage == "tested":

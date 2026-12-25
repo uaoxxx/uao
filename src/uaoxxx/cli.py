@@ -10,25 +10,42 @@ Bind host/port default to UAOXXX_BIND_HOST / UAOXXX_PORT, else
 127.0.0.1:8765. Optional adapter wiring (H-03) from the environment:
 UAOXXX_HTTP_BASE_URL, UAOXXX_WEBHOOK_URL, UAOXXX_OPENAI_BASE_URL,
 UAOXXX_OPENAI_MODEL, OPENAI_API_KEY.
+
+Durable state (P-04): serve/demo/status default to a durable SQLite
+state file (``--state-path``, else ``UAOXXX_STATE_PATH``, else
+``~/.local/state/uaoxxx/gateway-state.sqlite3``) so replay/budget
+protection survives restart.  In-memory ephemeral state requires
+the explicit ``--ephemeral`` opt-in and prints a warning.
 """
 from __future__ import annotations
 import argparse, json, os, sys, time, uuid
 from .categories import Authority, Effect, Principal, canonical_json
-from .client import ActorKey, register_principal_with_authority, sign_request
-from .kernel import Kernel
+from .client import ActorKey, enroll_principal, grant_authority, sign_request
+from .kernel import Kernel, default_state_path
 from .kernel_lock import kernel_fingerprint, write_lock, verify_lock
 
-def _demo() -> dict:
-    k = Kernel()
+def _state_path(args) -> str | None:
+    """Durable by default (P-04); ephemeral only on explicit opt-in."""
+    if getattr(args, "ephemeral", False):
+        print("warning: --ephemeral: gateway replay/budget state is "
+              "in-memory only and will NOT survive restart (P-04)",
+              file=sys.stderr)
+        return None
+    return getattr(args, "state_path", None) or default_state_path()
+
+def _demo(state_path: str | None = None) -> dict:
+    k = Kernel(state_path=state_path)
+    # P-02 role separation: a genesis admin (trust root, never
+    # executes) enrolls and grants the demo agent alice.
+    admin_key = ActorKey()
+    k.register_principal(Principal(
+        "root-admin", "service", None, admin_key.public_key_hex),
+        genesis=True)
     key = ActorKey()
-    alice = Principal("alice-agent", "agent", "human-alice", key.public_key_hex)
-    # Authority is registered in the kernel with the principal (expected
-    # register_principal(principal, authority) interface); transports and
-    # the gateway only ever use registered authorities.
-    auth = Authority(uuid.uuid4().hex, alice.principal_id, frozenset(["echo"]),
-                     frozenset(), time.time() + 3600, 1000.0, 3, 1000, "R1")
-    # Demo trust root: alice is the explicit genesis admin (N-02).
-    alice = register_principal_with_authority(k, alice, auth, genesis=True)
+    alice = enroll_principal(k, admin_key, Principal(
+        "alice-agent", "agent", "human-alice", key.public_key_hex))
+    auth = grant_authority(k, admin_key, alice.principal_id, ["echo"],
+                           risk_ceiling="R1")
     effect = Effect(uuid.uuid4().hex, "echo", alice.principal_id, None, {"msg": "hi"}, 0.0, "R1")
     sig = sign_request(key, effect, "mock")
     r = k.gateway.submit(alice, auth, effect, "mock", signature_hex=sig)
@@ -44,7 +61,7 @@ def _serve(args) -> int:
         return 2
     from .api import make_server, token_hash
     from .shell import register_shell_adapters
-    kernel = Kernel()
+    kernel = Kernel(state_path=_state_path(args))
     # H-03: wire http/webhook/openai adapters only when configured.
     register_shell_adapters(
         kernel,
@@ -73,8 +90,20 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(
         dest="cmd", required=True,
         parser_class=lambda **kw: argparse.ArgumentParser(allow_abbrev=False, **kw))
-    sub.add_parser("status", help="print kernel status JSON")
-    sub.add_parser("demo", help="run a signed echo effect through the gateway")
+    def _state_args(parser):
+        parser.add_argument(
+            "--state-path", default=None,
+            help="durable gateway state SQLite path (default: "
+                 "UAOXXX_STATE_PATH or ~/.local/state/uaoxxx/"
+                 "gateway-state.sqlite3)")
+        parser.add_argument(
+            "--ephemeral", action="store_true",
+            help="explicit opt-in to in-memory state that does not "
+                 "survive restart (warned, P-04)")
+        return parser
+    _state_args(sub.add_parser("status", help="print kernel status JSON"))
+    _state_args(sub.add_parser(
+        "demo", help="run a signed echo effect through the gateway"))
     sub.add_parser("kernel-fingerprint", help="print the kernel fingerprint")
     lk = sub.add_parser("kernel-lock", help="write a kernel.lock file")
     lk.add_argument("path")
@@ -87,14 +116,17 @@ def main(argv=None) -> int:
                     help="bind host (default: UAOXXX_BIND_HOST or 127.0.0.1)")
     sv.add_argument("--port", type=int, default=None,
                     help="bind port (default: UAOXXX_PORT or 8765)")
+    _state_args(sv)
     sv.add_argument("--token-env", default="UAOXXX_API_TOKEN",
                     help="name of env var holding the API token "
                          "(default: UAOXXX_API_TOKEN)")
     args = p.parse_args(argv)
     if args.cmd == "status":
-        print(json.dumps(Kernel().status(), indent=2))
+        print(json.dumps(Kernel(state_path=_state_path(args)).status(),
+                         indent=2))
     elif args.cmd == "demo":
-        print(json.dumps(_demo(), indent=2, ensure_ascii=False))
+        print(json.dumps(_demo(_state_path(args)), indent=2,
+                         ensure_ascii=False))
     elif args.cmd == "kernel-fingerprint":
         print(kernel_fingerprint())
     elif args.cmd == "kernel-lock":

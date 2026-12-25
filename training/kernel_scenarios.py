@@ -99,23 +99,50 @@ def kernel_known_operations(kernel) -> set:
     known -= set(getattr(policy, "denied_operations", set()) or set())
     return known
 
-def onboard_operations(kernel, operations, floors: dict | None = None):
-    """Register scenario operations with the kernel the way a deployment
-    would: known_operations plus a risk floor each (default R1, or the
-    given floor) plus a matured inbox capability (N-05: the inbox gate
-    is mandatory, so onboarding without a capability would deny every
-    onboarded operation). Without the floor the kernel denies them as
-    unknown, which is exactly the T-05 trap in reverse. The capability
-    is seeded as an internal deployment capability, explicitly -- not
-    as a fake human approval."""
+def onboard_operations(kernel, operations, floors: dict | None = None,
+                       resources=None, approver=None):
+    """Register scenario operations the way a deployment would:
+    known_operations plus a risk floor each (default R1, or the given
+    floor) plus an inbox capability with an explicitly restricted
+    resource scope (P-05: never "*").  R2/R3-floor operations seed
+    proposed and are matured here only when an attested human
+    approver is supplied; without one they stay proposed and the
+    gateway denies them, exactly as in production."""
+    scope = [r for r in (resources or []) if r]
     for op in operations:
         kernel.policy.known_operations.add(op)
         floor = (floors or {}).get(op, "R1")
         if hasattr(kernel.policy, "operation_min_risk"):
             kernel.policy.operation_min_risk.setdefault(op, floor)
         kernel.inbox.seed_internal(Capability(
-            f"internal:{op}", op, floor, resources=frozenset({"*"})))
+            f"internal:{op}", op, floor,
+            resources=frozenset(scope or [f"internal:{op}"])))
+        item = kernel.inbox._items[f"internal:{op}"]
+        if approver is not None and item.stage != "activated":
+            kernel.mature_capability(f"internal:{op}", approver,
+                                     resources=scope or [f"internal:{op}"])
     return kernel
+
+def setup_trust_root(kernel, approver_id="approver-1",
+                     approver_human="human-approver", resources=None):
+    """P-02/P-05 scenario setup: genesis admin is a separate trust
+    root (never in the executor pool, never executes); an attested
+    human approver is enrolled and matures/re-scopes every seeded
+    built-in capability to the scenario resource scope explicitly.
+    Returns (admin_key, approver, approver_key)."""
+    admin_key = ActorKey()
+    kernel.register_principal(Principal(
+        "root-admin", "service", None, admin_key.public_key_hex),
+        genesis=True)
+    approver_key = ActorKey()
+    approver = enroll_principal(kernel, admin_key, Principal(
+        approver_id, "human", human_identity_id=approver_human,
+        public_key_ed25519=approver_key.public_key_hex))
+    scope = [r for r in (resources if resources is not None
+                         else RESOURCES) if r]
+    for cap_id in list(kernel.inbox._items):
+        kernel.mature_capability(cap_id, approver, resources=scope)
+    return admin_key, approver, approver_key
 
 def extract_decisive_features(kernel, principal, authority, effect,
                               adapter_name, signature_hex, approval_id,
@@ -198,13 +225,12 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
     kernel.adapters["ambiguous"] = MockAdapter(fail_mode="ambiguous")
     kernel.adapters["error"] = MockAdapter(fail_mode="error")
 
-    # Principal pool: every principal holds an Ed25519 key (N-04: keyless
-    # principals cannot execute). actor-00 is the explicit genesis admin
-    # (N-02); everyone else is enrolled with the admin signature, which
-    # attests their human_identity_id.
+    # P-02: genesis admin is a separate trust root, not in the
+    # executor pool; every pool principal is admin-enrolled (N-02)
+    # and holds a key (N-04).  P-05: approver matures built-ins.
+    admin_key, approver, approver_key = setup_trust_root(kernel)
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
-    admin_key = None
     for i in range(24):
         kind = kinds[i % len(kinds)]
         pid = f"actor-{i:02d}"
@@ -212,15 +238,7 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
         p = Principal(pid, kind,
                       human_identity_id=f"human-{i}",  # operator human for non-humans (SoD)
                       public_key_ed25519=keys[pid].public_key_hex)
-        if i == 0:
-            admin_key = keys[pid]
-            principals.append(kernel.register_principal(p, genesis=True))
-        else:
-            principals.append(enroll_principal(kernel, admin_key, p))
-    approver_key = ActorKey()
-    approver = enroll_principal(kernel, admin_key, Principal(
-        "approver-1", "human", human_identity_id="human-approver",
-        public_key_ed25519=approver_key.public_key_hex))
+        principals.append(enroll_principal(kernel, admin_key, p))
 
     history = {p.principal_id: [0, 0] for p in principals}      # ok, total
     adapter_stats = {a: [0, 0] for a in ADAPTERS}               # bad, total

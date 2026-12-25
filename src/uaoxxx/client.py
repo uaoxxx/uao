@@ -12,6 +12,7 @@ in the kernel registry for the authenticated principal; they never
 mint one (I-01), and these helpers never mutate a registry directly.
 """
 from __future__ import annotations
+import time, uuid
 from .categories import Authority, Effect, Principal, request_signing_message
 from .delegation import delegation_signing_message
 from .errors import CryptoError
@@ -101,11 +102,15 @@ def sign_authority(admin_key: ActorKey, authority: Authority) -> str:
     return admin_key.sign(authority_signing_message(authority))
 
 def sign_grant(admin_key: ActorKey, principal_id: str, operations,
-               resources=(), budget=1000.0, ttl=3600.0, max_depth=3,
-               max_calls=1000, risk_ceiling="R3") -> str:
+               resources=(), budget=1000.0, expires_at=None, max_depth=3,
+               max_calls=1000, risk_ceiling="R3", *,
+               authority_id: str, nonce: str) -> str:
+    """Admin signature over one exact grant (P-01): authority_id,
+    single-use nonce and absolute expires_at are all inside."""
     return admin_key.sign(grant_signing_message(
-        principal_id, operations, resources, budget, ttl, max_depth,
-        max_calls, risk_ceiling))
+        principal_id, operations, resources, budget, expires_at,
+        max_depth, max_calls, risk_ceiling,
+        authority_id=authority_id, nonce=nonce))
 
 def enroll_principal(kernel, admin_key: ActorKey, principal: Principal,
                      authority: Authority | None = None) -> Principal:
@@ -119,14 +124,24 @@ def grant_authority(kernel, admin_key: ActorKey, principal_id: str,
                     operations, resources=(), budget=1000.0, ttl=3600.0,
                     max_depth=3, max_calls=1000,
                     risk_ceiling="R3") -> Authority:
-    """Admin-signed grant (N-02)."""
+    """Admin-signed grant (N-02/P-01).
+
+    Mints a fresh authority_id and single-use nonce and an absolute
+    expires_at (now + ttl), signs exactly those, and presents them;
+    the kernel consumes the nonce once, so this signature can never
+    be replayed to mint another authority."""
+    authority_id = uuid.uuid4().hex
+    nonce = uuid.uuid4().hex
+    expires_at = time.time() + ttl
     return kernel.grant(
         principal_id, operations, resources=resources, budget=budget,
-        ttl=ttl, max_depth=max_depth, max_calls=max_calls,
-        risk_ceiling=risk_ceiling,
-        admin_signature_hex=sign_grant(admin_key, principal_id, operations,
-                                       resources, budget, ttl, max_depth,
-                                       max_calls, risk_ceiling))
+        max_depth=max_depth, max_calls=max_calls,
+        risk_ceiling=risk_ceiling, authority_id=authority_id,
+        nonce=nonce, expires_at=expires_at,
+        admin_signature_hex=sign_grant(
+            admin_key, principal_id, operations, resources, budget,
+            expires_at, max_depth, max_calls, risk_ceiling,
+            authority_id=authority_id, nonce=nonce))
 
 def sign_delegation_link(parent_owner_key: ActorKey, parent: Authority,
                          child: Authority) -> str:

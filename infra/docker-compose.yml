@@ -9,7 +9,11 @@ services:
     environment:
       UAOXXX_API_TOKEN: "${UAOXXX_API_TOKEN:?set token}"
       UAOXXX_BIND_HOST: "0.0.0.0"  # inside container only; host port stays loopback below
+      # P-04: durable gateway state on a named volume, so replay/
+      # budget protection survives container restart.
+      UAOXXX_STATE_PATH: "/var/lib/uaoxxx/gateway-state.sqlite3"
     ports: ["127.0.0.1:8765:8765"]
+    volumes: ["kernelstate:/var/lib/uaoxxx"]
     read_only: true
     cap_drop: ["ALL"]
   postgres:
@@ -30,3 +34,4 @@ services:
     # IdP (OIDC) — NOT tested; local API uses bearer-token auth meanwhile.
 volumes:
   pgdata:
+  kernelstate:

@@ -28,20 +28,30 @@ def make_kernel(context=None, budget=1000.0, max_calls=1000):
     k = Kernel()
     if context is not None:
         k.shell.context = context
-    alice_key, bob_key, carol_key = ActorKey(), ActorKey(), ActorKey()
-    # alice is the explicit genesis admin (N-02); bob/carol are enrolled
-    # with her admin signature, which attests their human identities.
-    alice = k.register_principal(Principal(
-        "alice", "agent", "human-alice", alice_key.public_key_hex),
+    # P-02 role separation: root-admin is the genesis trust root and
+    # never executes; alice is an enrolled requester, bob/carol are
+    # attested human approvers.  Admin key kept on k for enroll/grant
+    # call sites in tests.
+    admin_key = ActorKey()
+    k.register_principal(Principal(
+        "root-admin", "service", None, admin_key.public_key_hex),
         genesis=True)
-    bob = enroll_principal(k, alice_key, Principal(
+    k._admin_key = admin_key
+    alice_key, bob_key, carol_key = ActorKey(), ActorKey(), ActorKey()
+    alice = enroll_principal(k, admin_key, Principal(
+        "alice", "agent", "human-alice", alice_key.public_key_hex))
+    bob = enroll_principal(k, admin_key, Principal(
         "bob", "human", "human-bob", bob_key.public_key_hex))
-    carol = enroll_principal(k, alice_key, Principal(
+    carol = enroll_principal(k, admin_key, Principal(
         "carol", "human", "human-carol", carol_key.public_key_hex))
-    auth = grant_authority(k, alice_key, "alice",
+    auth = grant_authority(k, admin_key, "alice",
                            ["echo", "read", "write", "pay", "execute"],
                            resources=["r1"], budget=budget,
                            max_calls=max_calls, risk_ceiling="R3")
+    # P-05: R2/R3 built-ins seed proposed; bob (attested human,
+    # distinct from discoverer/admin) matures pay/execute for r1.
+    for op in ("pay", "execute"):
+        k.mature_capability(f"internal:{op}", bob, resources=["r1"])
     return k, alice_key, bob_key, carol_key, alice, bob, carol, auth
 
 def effect(op="echo", principal="alice", resource=None, cost=0.0, risk="R1",
@@ -120,7 +130,13 @@ class TestAuthenticationRegistry(unittest.TestCase):
         p = Principal("dave", "agent", "human-dave", key.public_key_hex)
         auth = Authority("auth-dave", "dave", frozenset({"echo"}),
                          frozenset(), time.time() + 3600, 10, 1, 10, "R1")
-        k.register_principal(p, auth, genesis=True)
+        # P-02: dave is enrolled by a separate genesis admin; the
+        # admin itself could not execute this effect.
+        admin_key = ActorKey()
+        k.register_principal(Principal(
+            "root-admin", "service", None, admin_key.public_key_hex),
+            genesis=True)
+        enroll_principal(k, admin_key, p, auth)
         self.assertIn("auth-dave", k.authorities)
         e = effect(principal="dave")
         r = k.gateway.submit(p, auth, e, "mock", signature_hex=sign(key, e))
@@ -128,12 +144,12 @@ class TestAuthenticationRegistry(unittest.TestCase):
         with self.assertRaises(ValidationError):
             k.register_principal(Principal("dave", "human", "human-other"))
         with self.assertRaises(ValidationError):
-            grant_authority(k, key, "ghost", ["echo"])
+            grant_authority(k, admin_key, "ghost", ["echo"])
 
     def test_delegation_chain_rooted_in_registry(self):
         k, alice_key, _bk, _ck, alice, _b, _c, auth = make_kernel()
         child_key = ActorKey()
-        child_p = enroll_principal(k, alice_key, Principal(
+        child_p = enroll_principal(k, k._admin_key, Principal(
             "alice-child", "agent", "human-alice", child_key.public_key_hex))
         child = k.gateway.delegation.delegate(auth, "alice-child",
                                               operations=["echo"], budget=10)
@@ -200,7 +216,7 @@ class TestRiskFloor(unittest.TestCase):
 
     def test_risk_ceiling_uses_effective_risk(self):
         k, alice_key, _bk, _ck, alice, _b, _c, _auth = make_kernel(COMPANY)
-        low = grant_authority(k, alice_key, "alice", ["pay"],
+        low = grant_authority(k, k._admin_key, "alice", ["pay"],
                               resources=["r1"], risk_ceiling="R1")
         e = effect("pay", resource="r1", cost=5, risk="R0")
         r = k.gateway.submit(alice, low, e, "company",
@@ -214,7 +230,7 @@ class TestApprovalsSoD(unittest.TestCase):
     def test_r3_machine_approver_rejected(self):
         k, alice_key, _bk, _ck, alice, _b, _c, _auth = make_kernel()
         machine_key = ActorKey()
-        machine = enroll_principal(k, alice_key, Principal(
+        machine = enroll_principal(k, k._admin_key, Principal(
             "approver-bot", "machine", "human-bot", machine_key.public_key_hex))
         e = effect("pay", resource="r1", cost=5, risk="R3")
         with self.assertRaises(ApprovalError):
@@ -223,13 +239,13 @@ class TestApprovalsSoD(unittest.TestCase):
     def test_missing_identities_rejected(self):
         k, alice_key, bob_key, _ck, alice, bob, _c, _auth = make_kernel()
         # Machine requester with no responsible operator (K-06).
-        bot = enroll_principal(k, alice_key, Principal("bot", "machine"))
+        bot = enroll_principal(k, k._admin_key, Principal("bot", "machine"))
         e = effect("pay", principal="bot", resource="r1", cost=5, risk="R3")
         with self.assertRaises(ApprovalError):
             approve_signed(k, e, bot, bob, bob_key)
         # Approver with no human identity at all.
         anon_key = ActorKey()
-        anon = enroll_principal(k, alice_key, Principal(
+        anon = enroll_principal(k, k._admin_key, Principal(
             "anon", "machine", None, anon_key.public_key_hex))
         e2 = effect("pay", resource="r1", cost=5, risk="R3")
         with self.assertRaises(ApprovalError):
@@ -237,7 +253,7 @@ class TestApprovalsSoD(unittest.TestCase):
 
     def test_operator_cannot_approve_own_machine(self):
         k, alice_key, bob_key, _ck, _alice, bob, _c, _auth = make_kernel()
-        bot = enroll_principal(k, alice_key,
+        bot = enroll_principal(k, k._admin_key,
                                Principal("bob-bot", "agent", "human-bob"))
         e = effect("pay", principal="bob-bot", resource="r1", cost=5, risk="R3")
         with self.assertRaises(ApprovalError):
@@ -245,7 +261,7 @@ class TestApprovalsSoD(unittest.TestCase):
 
     def test_approver_without_key_cannot_approve_r2_plus(self):
         k, alice_key, _bk, _ck, alice, _b, _c, _auth = make_kernel()
-        keyless = enroll_principal(k, alice_key,
+        keyless = enroll_principal(k, k._admin_key,
                                    Principal("erin", "human", "human-erin"))
         e = effect("execute", risk="R0")  # floor R2
         with self.assertRaises(ApprovalError):

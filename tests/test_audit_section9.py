@@ -33,21 +33,28 @@ COMPANY = ContextPack("company", "company", ["company", "mock"],
 
 
 def make_kernel(state_path=None, context=COMPANY):
-    """alice = genesis admin; bob = attested human approver; mallory =
-    enrolled agent with no pay authority of her own."""
+    """P-02: root-admin = genesis trust root (never executes);
+    alice = enrolled requester; bob = attested human approver;
+    mallory = enrolled agent with no pay authority of her own."""
     k = Kernel(state_path=state_path)
     k.shell.context = context
-    alice_key, bob_key, mallory_key = ActorKey(), ActorKey(), ActorKey()
-    alice = k.register_principal(
-        Principal("alice", "agent", "human-alice", alice_key.public_key_hex),
+    admin_key = ActorKey()
+    k.register_principal(Principal(
+        "root-admin", "service", None, admin_key.public_key_hex),
         genesis=True)
-    bob = enroll_principal(k, alice_key, Principal(
+    k._admin_key = admin_key
+    alice_key, bob_key, mallory_key = ActorKey(), ActorKey(), ActorKey()
+    alice = enroll_principal(k, admin_key, Principal(
+        "alice", "agent", "human-alice", alice_key.public_key_hex))
+    bob = enroll_principal(k, admin_key, Principal(
         "bob", "human", "human-bob", bob_key.public_key_hex))
-    mallory = enroll_principal(k, alice_key, Principal(
+    mallory = enroll_principal(k, admin_key, Principal(
         "mallory", "agent", "human-mallory", mallory_key.public_key_hex))
     auth = grant_authority(
-        k, alice_key, "alice", ["echo", "read", "write", "pay", "execute"],
+        k, admin_key, "alice", ["echo", "read", "write", "pay", "execute"],
         resources=["r1"], budget=1000.0, max_calls=1000, risk_ceiling="R3")
+    for op in ("pay", "execute"):  # P-05 maturation by attested bob
+        k.mature_capability(f"internal:{op}", bob, resources=["r1"])
     return k, alice_key, bob_key, mallory_key, alice, bob, mallory, auth
 
 
@@ -210,7 +217,7 @@ class TestN03DurableState(unittest.TestCase):
             k, alice_key, _bk, _mk, alice, bob, mallory, auth = \
                 make_kernel(state_path=state)
             self.assertTrue(k.status()["durable_state"])
-            auth = grant_authority(k, alice_key, "alice", ["echo"],
+            auth = grant_authority(k, k._admin_key, "alice", ["echo"],
                                    budget=100.0, max_calls=1000,
                                    risk_ceiling="R3")
             e = effect(cost=60.0)
@@ -224,15 +231,18 @@ class TestN03DurableState(unittest.TestCase):
             # keys/ids); consumption must come from the durable store.
             k2 = Kernel(state_path=state)
             k2.shell.context = COMPANY
-            alice2 = k2.register_principal(
-                Principal("alice", "agent", "human-alice",
-                          alice_key.public_key_hex), genesis=True)
+            k2.register_principal(Principal(
+                "root-admin", "service", None,
+                k._admin_key.public_key_hex), genesis=True)
+            alice2 = enroll_principal(k2, k._admin_key, Principal(
+                "alice", "agent", "human-alice",
+                alice_key.public_key_hex))
             auth2 = Authority(auth.authority_id, "alice", auth.operations,
                               auth.resources, auth.expires_at, auth.budget,
                               auth.max_depth, auth.max_calls, "R3")
             from uaoxxx.client import sign_authority
             k2.register_authority(
-                auth2, admin_signature_hex=sign_authority(alice_key, auth2))
+                auth2, admin_signature_hex=sign_authority(k._admin_key, auth2))
             # Replay of the exact same signed request: denied.
             r = k2.gateway.submit(alice2, auth2, e, "mock",
                                   signature_hex=sig)
@@ -257,12 +267,14 @@ class TestN03DurableState(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             state = os.path.join(d, "state.db")
             k = Kernel(state_path=state)
-            key = ActorKey()
-            alice = k.register_principal(
-                Principal("alice", "agent", "human-alice",
-                          key.public_key_hex), genesis=True)
-            auth = grant_authority(k, key, "alice", ["echo"], max_calls=1,
-                                   risk_ceiling="R3")
+            key, admin_key = ActorKey(), ActorKey()
+            k.register_principal(Principal(
+                "root-admin", "service", None, admin_key.public_key_hex),
+                genesis=True)
+            alice = enroll_principal(k, admin_key, Principal(
+                "alice", "agent", "human-alice", key.public_key_hex))
+            auth = grant_authority(k, admin_key, "alice", ["echo"],
+                                   max_calls=1, risk_ceiling="R3")
             e = effect()
             self.assertEqual(k.gateway.submit(
                 alice, auth, e, "mock",
@@ -270,15 +282,17 @@ class TestN03DurableState(unittest.TestCase):
                 "executed")
             k.close()
             k2 = Kernel(state_path=state)
-            alice2 = k2.register_principal(
-                Principal("alice", "agent", "human-alice",
-                          key.public_key_hex), genesis=True)
+            k2.register_principal(Principal(
+                "root-admin", "service", None, admin_key.public_key_hex),
+                genesis=True)
+            alice2 = enroll_principal(k2, admin_key, Principal(
+                "alice", "agent", "human-alice", key.public_key_hex))
             from uaoxxx.client import sign_authority
             auth2 = Authority(auth.authority_id, "alice", auth.operations,
                               auth.resources, auth.expires_at, auth.budget,
                               auth.max_depth, auth.max_calls, "R3")
             k2.register_authority(
-                auth2, admin_signature_hex=sign_authority(key, auth2))
+                auth2, admin_signature_hex=sign_authority(admin_key, auth2))
             e2 = effect()
             r = k2.gateway.submit(
                 alice2, auth2, e2, "mock",
@@ -292,8 +306,8 @@ class TestN04Keyless(unittest.TestCase):
     def test_keyless_principal_cannot_execute_anything(self):
         k, alice_key, _bk, _mk, alice, bob, mallory, auth = make_kernel()
         keyless = enroll_principal(
-            k, alice_key, Principal("keyless", "machine", "human-keyless"))
-        kauth = grant_authority(k, alice_key, "keyless", ["echo", "read"],
+            k, k._admin_key, Principal("keyless", "machine", "human-keyless"))
+        kauth = grant_authority(k, k._admin_key, "keyless", ["echo", "read"],
                                 risk_ceiling="R3")
         for op, risk in (("read", "R0"), ("echo", "R1")):
             e = effect(op, principal="keyless", risk=risk)
@@ -313,7 +327,7 @@ class TestN05InboxMandatory(unittest.TestCase):
         k.policy.operation_min_risk["archive"] = "R1"
         k.shell.context = ContextPack(
             "company", "company", ["mock"], ["echo", "archive"])
-        aauth = grant_authority(k, alice_key, "alice", ["archive"],
+        aauth = grant_authority(k, k._admin_key, "alice", ["archive"],
                                 risk_ceiling="R3")
         e = effect("archive")
         r = k.gateway.submit(alice, aauth, e, "mock",

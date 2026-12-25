@@ -119,3 +119,41 @@ class TestTrainingCycle2(unittest.TestCase):
             promote_to_latest({"reviewer": "kai", "decision": "approved",
                                "candidate": "candidate-0002"},
                               candidate="candidate-0002")
+
+class TestTrainingCycle4Shift(unittest.TestCase):
+    """Cycle 4: structural distribution-shift test of candidate-0003."""
+    @classmethod
+    def setUpClass(cls):
+        from training.shift import collect_shift_outcomes, NEW_OPERATIONS
+        cls.records, cls.summary = collect_shift_outcomes(n=200, seed=777)
+        cls.new_ops = NEW_OPERATIONS
+
+    def test_shift_axes_structurally_novel(self):
+        ops = {r["operation"] for r in self.records}
+        self.assertTrue(ops <= set(self.new_ops + ["purge"]))
+        self.assertTrue({r["adapter"] for r in self.records} <=
+                        {"http", "webhook", "grpc_bridge", "satellite_link",
+                         "legacy_soap"})
+        self.assertTrue({r["context"] for r in self.records} <=
+                        {"maritime", "energy", "education", "logistics"})
+        self.assertTrue(self.summary["audit_verified"])
+        self.assertEqual(self.records[0]["source"],
+                         "kernel_generated_shift_outcome")
+
+    def test_balanced_accuracy_prevalence_robust(self):
+        from training.evaluate import balanced_accuracy
+        m = make_orchestrator(v3=True)
+        out = balanced_accuracy(m, self.records)
+        self.assertEqual(out["n_accept"] + out["n_reject"], len(self.records))
+        self.assertIsNotNone(out["balanced_accuracy"])
+
+    def test_shift_report_artifact_and_no_promotion(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "artifacts", "hf",
+                            "model", "manifests", "shift_report.json")
+        if not os.path.exists(path):
+            self.skipTest("cycle-4 artifacts not generated in this checkout")
+        with open(path) as f:
+            report = json.load(f)
+        self.assertIn(report["verdict"], ("holds", "degraded", "collapse"))
+        self.assertIn("candidate_0003_latest_as_is", report)
+        self.assertFalse(report["candidate_0004"]["recommend_promotion"])

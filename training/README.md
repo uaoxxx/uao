@@ -22,3 +22,10 @@
   وcandidate-0002 وablation بميزات قديمة على نفس held-out، بعتبة ترقية
   معلنة قبل النتائج في `pipeline.py:PROMOTION_THRESHOLD`: تحققت
   (Δ ‏+20.24/+7.00 نقطة مقابل latest) — توصية ترقية، تنفيذها عند الأب.
+- الدورة 4 (`python -m training.shift`): اختبار إزاحة توزيع بنيوي
+  لـcandidate-0003 كما هو (محاور جديدة كليًا + حدود)، بمعيار انهيار معلن
+  قبل التشغيل ومقاييس balanced accuracy ضد خط أساس الأغلبية. عند الفشل
+  يُدرَّب candidate-0004 على بيانات أوسع تركيبيًا مع إبقاء مجموعة الإزاحة
+  ومحاورها خارج التدريب، ويُقارن بعتبة معلنة مسبقًا. التقرير الكامل في
+  `artifacts/hf/model/manifests/shift_report.json`، ومجموعة الإزاحة في
+  `artifacts/hf/dataset/shift_evaluation.jsonl` (تقييم فقط، لا تدريب).

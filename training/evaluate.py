@@ -10,6 +10,20 @@ def accuracy(model, records) -> dict:
     return {"accuracy": round(correct / len(records), 4), "n": len(records),
             "correct": correct}
 
+def balanced_accuracy(model, records) -> dict:
+    """Mean of accept-recall and reject-recall; prevalence-robust.
+    Headline accuracy alone misleads under prevalence shift (cycle 4:
+    majority baseline 85.17% while orchestrator accept-recall was 36%)."""
+    pos = [r for r in records if r["label"] == 1]
+    neg = [r for r in records if r["label"] == 0]
+    tpr = (sum(1 for r in pos if model.predict(r) == 1) / len(pos)) if pos else None
+    tnr = (sum(1 for r in neg if model.predict(r) == 0) / len(neg)) if neg else None
+    bal = round((tpr + tnr) / 2, 4) if tpr is not None and tnr is not None else None
+    return {"balanced_accuracy": bal,
+            "accept_recall": round(tpr, 4) if tpr is not None else None,
+            "reject_recall": round(tnr, 4) if tnr is not None else None,
+            "n_accept": len(pos), "n_reject": len(neg)}
+
 def monotonic_violations(model, records) -> dict:
     """Perturb risk/unknown_rate upward: approval score must never rise.
     Also verify safe weight signs directly."""

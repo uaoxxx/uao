@@ -1,530 +1,20 @@
 {
-  "bias": {
-    "domestic_model": {
-      "by_actor_type": {
-        "human": {
-          "accuracy": 0.7692,
-          "correct": 30,
-          "n": 39
-        },
-        "institution": {
-          "accuracy": 0.7568,
-          "correct": 56,
-          "n": 74
-        },
-        "machine": {
-          "accuracy": 0.7153,
-          "correct": 103,
-          "n": 144
-        }
-      },
-      "by_context": {
-        "agent": {
-          "accuracy": 0.7429,
-          "correct": 26,
-          "n": 35
-        },
-        "company": {
-          "accuracy": 0.8,
-          "correct": 36,
-          "n": 45
-        },
-        "human": {
-          "accuracy": 0.7273,
-          "correct": 32,
-          "n": 44
-        },
-        "industrial": {
-          "accuracy": 0.6977,
-          "correct": 30,
-          "n": 43
-        },
-        "model": {
-          "accuracy": 0.8261,
-          "correct": 38,
-          "n": 46
-        },
-        "tool": {
-          "accuracy": 0.6136,
-          "correct": 27,
-          "n": 44
-        }
-      },
-      "limits": "small per-group n; not a fairness certification",
-      "max_context_accuracy_gap": 0.2125
-    },
-    "orchestrator": {
-      "by_actor_type": {
-        "human": {
-          "accuracy": 0.8205,
-          "correct": 32,
-          "n": 39
-        },
-        "institution": {
-          "accuracy": 0.8649,
-          "correct": 64,
-          "n": 74
-        },
-        "machine": {
-          "accuracy": 0.8264,
-          "correct": 119,
-          "n": 144
-        }
-      },
-      "by_context": {
-        "agent": {
-          "accuracy": 0.8286,
-          "correct": 29,
-          "n": 35
-        },
-        "company": {
-          "accuracy": 0.8889,
-          "correct": 40,
-          "n": 45
-        },
-        "human": {
-          "accuracy": 0.8182,
-          "correct": 36,
-          "n": 44
-        },
-        "industrial": {
-          "accuracy": 0.814,
-          "correct": 35,
-          "n": 43
-        },
-        "model": {
-          "accuracy": 0.8478,
-          "correct": 39,
-          "n": 46
-        },
-        "tool": {
-          "accuracy": 0.8182,
-          "correct": 36,
-          "n": 44
-        }
-      },
-      "limits": "small per-group n; not a fairness certification",
-      "max_context_accuracy_gap": 0.0749
-    }
-  },
-  "comparison_vs_previous": {
-    "ablation": {
-      "candidate_0003_domestic": {
-        "features": [
-          "risk",
-          "capability_maturity",
-          "actor_history",
-          "unknown_rate",
-          "context_match",
-          "signature_state",
-          "authority_present",
-          "authority_covers_operation",
-          "authority_risk_headroom",
-          "delegation_valid",
-          "operation_known",
-          "approval_required",
-          "approval_usable",
-          "adapter_known"
-        ],
-        "held_out": {
-          "accuracy": 0.7354,
-          "correct": 189,
-          "n": 257
-        },
-        "monotonic_passed": true,
-        "replay": {
-          "accuracy": 1.0,
-          "correct": 20,
-          "n": 20
-        }
-      },
-      "candidate_0003_orchestrator": {
-        "features": [
-          "risk",
-          "budget_ratio",
-          "depth_ratio",
-          "capability_maturity",
-          "actor_history",
-          "reversibility",
-          "unknown_rate",
-          "context_match",
-          "signature_state",
-          "authority_present",
-          "authority_belongs_to_principal",
-          "authority_covers_operation",
-          "authority_covers_resource",
-          "authority_risk_headroom",
-          "authority_not_expired",
-          "authority_budget_covers",
-          "delegation_valid",
-          "operation_known",
-          "approval_required",
-          "approval_present",
-          "approval_distinct_human",
-          "approval_fingerprint_match",
-          "approval_usable",
-          "adapter_known"
-        ],
-        "held_out": {
-          "accuracy": 0.8366,
-          "correct": 215,
-          "n": 257
-        },
-        "monotonic_passed": true,
-        "replay": {
-          "accuracy": 1.0,
-          "correct": 20,
-          "n": 20
-        }
-      },
-      "domestic_legacy_features": {
-        "features": [
-          "risk",
-          "capability_maturity",
-          "actor_history",
-          "unknown_rate",
-          "context_match"
-        ],
-        "held_out": {
-          "accuracy": 0.6498,
-          "correct": 167,
-          "n": 257
-        },
-        "monotonic_passed": true,
-        "replay": {
-          "accuracy": 1.0,
-          "correct": 20,
-          "n": 20
-        }
-      },
-      "method": "legacy-feature models retrained on the SAME cycle-3 train split; difference vs candidate-0003 isolates the decisive-feature expansion",
-      "orchestrator_legacy_features": {
-        "features": [
-          "risk",
-          "budget_ratio",
-          "depth_ratio",
-          "capability_maturity",
-          "actor_history",
-          "reversibility",
-          "unknown_rate",
-          "context_match"
-        ],
-        "held_out": {
-          "accuracy": 0.677,
-          "correct": 174,
-          "n": 257
-        },
-        "monotonic_passed": true,
-        "replay": {
-          "accuracy": 1.0,
-          "correct": 20,
-          "n": 20
-        }
-      }
-    },
-    "caveat": "decisive features are pre-decision observables; several are near-deterministic because the kernel is deterministic — gains show rule-surface capture on scripted scenarios, not production generalization",
-    "comparisons": {
-      "candidate-0001": {
-        "domestic_model": {
-          "current": {
-            "features": [
-              "risk",
-              "capability_maturity",
-              "actor_history",
-              "unknown_rate",
-              "context_match",
-              "signature_state",
-              "authority_present",
-              "authority_covers_operation",
-              "authority_risk_headroom",
-              "delegation_valid",
-              "operation_known",
-              "approval_required",
-              "approval_usable",
-              "adapter_known"
-            ],
-            "held_out": {
-              "accuracy": 0.7354,
-              "correct": 189,
-              "n": 257
-            },
-            "monotonic_passed": true,
-            "replay": {
-              "accuracy": 1.0,
-              "correct": 20,
-              "n": 20
-            }
-          },
-          "previous": {
-            "features": [
-              "risk",
-              "capability_maturity",
-              "actor_history",
-              "unknown_rate",
-              "context_match"
-            ],
-            "held_out": {
-              "accuracy": 0.6654,
-              "correct": 171,
-              "n": 257
-            },
-            "monotonic_passed": true,
-            "replay": {
-              "accuracy": 1.0,
-              "correct": 20,
-              "n": 20
-            }
-          }
-        },
-        "evaluated_on": "cycle-3 held-out + golden replay (same sets, both candidates)",
-        "held_out_accuracy_delta": {
-          "domestic_model": 0.07,
-          "orchestrator": 0.2024
-        },
-        "improved_on_held_out": true,
-        "method": "previous candidate evaluated as-is with its original features; current with its features; same records",
-        "orchestrator": {
-          "current": {
-            "features": [
-              "risk",
-              "budget_ratio",
-              "depth_ratio",
-              "capability_maturity",
-              "actor_history",
-              "reversibility",
-              "unknown_rate",
-              "context_match",
-              "signature_state",
-              "authority_present",
-              "authority_belongs_to_principal",
-              "authority_covers_operation",
-              "authority_covers_resource",
-              "authority_risk_headroom",
-              "authority_not_expired",
-              "authority_budget_covers",
-              "delegation_valid",
-              "operation_known",
-              "approval_required",
-              "approval_present",
-              "approval_distinct_human",
-              "approval_fingerprint_match",
-              "approval_usable",
-              "adapter_known"
-            ],
-            "held_out": {
-              "accuracy": 0.8366,
-              "correct": 215,
-              "n": 257
-            },
-            "monotonic_passed": true,
-            "replay": {
-              "accuracy": 1.0,
-              "correct": 20,
-              "n": 20
-            }
-          },
-          "previous": {
-            "features": [
-              "risk",
-              "budget_ratio",
-              "depth_ratio",
-              "capability_maturity",
-              "actor_history",
-              "reversibility",
-              "unknown_rate",
-              "context_match"
-            ],
-            "held_out": {
-              "accuracy": 0.6342,
-              "correct": 163,
-              "n": 257
-            },
-            "monotonic_passed": true,
-            "replay": {
-              "accuracy": 1.0,
-              "correct": 20,
-              "n": 20
-            }
-          }
-        },
-        "previous_candidate": "candidate-0001"
-      },
-      "candidate-0002": {
-        "domestic_model": {
-          "current": {
-            "features": [
-              "risk",
-              "capability_maturity",
-              "actor_history",
-              "unknown_rate",
-              "context_match",
-              "signature_state",
-              "authority_present",
-              "authority_covers_operation",
-              "authority_risk_headroom",
-              "delegation_valid",
-              "operation_known",
-              "approval_required",
-              "approval_usable",
-              "adapter_known"
-            ],
-            "held_out": {
-              "accuracy": 0.7354,
-              "correct": 189,
-              "n": 257
-            },
-            "monotonic_passed": true,
-            "replay": {
-              "accuracy": 1.0,
-              "correct": 20,
-              "n": 20
-            }
-          },
-          "previous": {
-            "features": [
-              "risk",
-              "capability_maturity",
-              "actor_history",
-              "unknown_rate",
-              "context_match"
-            ],
-            "held_out": {
-              "accuracy": 0.6732,
-              "correct": 173,
-              "n": 257
-            },
-            "monotonic_passed": true,
-            "replay": {
-              "accuracy": 1.0,
-              "correct": 20,
-              "n": 20
-            }
-          }
-        },
-        "evaluated_on": "cycle-3 held-out + golden replay (same sets, both candidates)",
-        "held_out_accuracy_delta": {
-          "domestic_model": 0.0622,
-          "orchestrator": 0.1751
-        },
-        "improved_on_held_out": true,
-        "method": "previous candidate evaluated as-is with its original features; current with its features; same records",
-        "orchestrator": {
-          "current": {
-            "features": [
-              "risk",
-              "budget_ratio",
-              "depth_ratio",
-              "capability_maturity",
-              "actor_history",
-              "reversibility",
-              "unknown_rate",
-              "context_match",
-              "signature_state",
-              "authority_present",
-              "authority_belongs_to_principal",
-              "authority_covers_operation",
-              "authority_covers_resource",
-              "authority_risk_headroom",
-              "authority_not_expired",
-              "authority_budget_covers",
-              "delegation_valid",
-              "operation_known",
-              "approval_required",
-              "approval_present",
-              "approval_distinct_human",
-              "approval_fingerprint_match",
-              "approval_usable",
-              "adapter_known"
-            ],
-            "held_out": {
-              "accuracy": 0.8366,
-              "correct": 215,
-              "n": 257
-            },
-            "monotonic_passed": true,
-            "replay": {
-              "accuracy": 1.0,
-              "correct": 20,
-              "n": 20
-            }
-          },
-          "previous": {
-            "features": [
-              "risk",
-              "budget_ratio",
-              "depth_ratio",
-              "capability_maturity",
-              "actor_history",
-              "reversibility",
-              "unknown_rate",
-              "context_match"
-            ],
-            "held_out": {
-              "accuracy": 0.6615,
-              "correct": 170,
-              "n": 257
-            },
-            "monotonic_passed": true,
-            "replay": {
-              "accuracy": 1.0,
-              "correct": 20,
-              "n": 20
-            }
-          }
-        },
-        "previous_candidate": "candidate-0002"
-      }
-    },
-    "promotion_verdict": {
-      "delta_points_vs_candidate_0001_latest": {
-        "domestic_model": 7.0,
-        "orchestrator": 20.24
-      },
-      "monotonic_ok": true,
-      "recommend_promotion": true,
-      "replay_100": true,
-      "threshold": {
-        "declared": "before cycle-3 training/evaluation",
-        "min_delta_points": 3.0,
-        "rule": "recommend promotion only if BOTH models gain >= +3.0 points vs candidate-0001/latest on the same held-out, OR one gains >= +3.0 and the other does not regress; AND monotonic violations == 0 AND replay == 100% for both"
-      },
-      "verdict": "PROMOTE: pre-declared threshold met"
-    }
-  },
   "gate": {
     "criteria": "monotonic safety + replay 100%",
     "passed": true,
-    "promotion": "candidates only here; latest promotion is parent/owner decision (svvvuy approval or documented owner waiver)"
+    "promotion": "parent/owner decision; see shift threshold"
   },
   "held_out": {
     "domestic_model": {
-      "accuracy": 0.7354,
-      "correct": 189,
-      "n": 257
+      "accuracy": 0.7767,
+      "correct": 334,
+      "n": 430
     },
     "orchestrator": {
-      "accuracy": 0.8366,
-      "correct": 215,
-      "n": 257
+      "accuracy": 0.8535,
+      "correct": 367,
+      "n": 430
     }
-  },
-  "monotonic_safety": {
-    "domestic_model": {
-      "checks": 771,
-      "passed": true,
-      "perturbation_violations": 0,
-      "sign_violations": []
-    },
-    "orchestrator": {
-      "checks": 771,
-      "passed": true,
-      "perturbation_violations": 0,
-      "sign_violations": []
-    }
-  },
-  "orchestrator_model_alignment": {
-    "agreement_rate": 0.8755,
-    "n": 257
   },
   "replay": {
     "domestic_model": {
@@ -537,5 +27,216 @@
       "correct": 20,
       "n": 20
     }
+  },
+  "shift": {
+    "alignment_shift_candidate_0003": {
+      "agreement_rate": 0.7967,
+      "n": 600
+    },
+    "alignment_shift_candidate_0004": {
+      "agreement_rate": 0.8283,
+      "n": 600
+    },
+    "candidate_0003_latest_as_is": {
+      "domestic_model": {
+        "monotonic_passed": true,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "n": 20
+        },
+        "shift": {
+          "accuracy": 0.8033,
+          "correct": 482,
+          "n": 600
+        },
+        "shift_balanced": {
+          "accept_recall": 0.7753,
+          "balanced_accuracy": 0.7918,
+          "n_accept": 89,
+          "n_reject": 511,
+          "reject_recall": 0.8082
+        }
+      },
+      "orchestrator": {
+        "monotonic_passed": true,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "n": 20
+        },
+        "shift": {
+          "accuracy": 0.8833,
+          "correct": 530,
+          "n": 600
+        },
+        "shift_balanced": {
+          "accept_recall": 0.3596,
+          "balanced_accuracy": 0.6671,
+          "n_accept": 89,
+          "n_reject": 511,
+          "reject_recall": 0.9746
+        }
+      }
+    },
+    "candidate_0004": {
+      "balanced_accuracy_gain_points_vs_0003": {
+        "domestic_model": -3.08,
+        "orchestrator": 4.95
+      },
+      "evaluation_on_shift": {
+        "domestic_model": {
+          "monotonic_passed": true,
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "n": 20
+          },
+          "shift": {
+            "accuracy": 0.7983,
+            "correct": 479,
+            "n": 600
+          },
+          "shift_balanced": {
+            "accept_recall": 0.7079,
+            "balanced_accuracy": 0.761,
+            "n_accept": 89,
+            "n_reject": 511,
+            "reject_recall": 0.8141
+          }
+        },
+        "orchestrator": {
+          "monotonic_passed": true,
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "n": 20
+          },
+          "shift": {
+            "accuracy": 0.8967,
+            "correct": 538,
+            "n": 600
+          },
+          "shift_balanced": {
+            "accept_recall": 0.4607,
+            "balanced_accuracy": 0.7166,
+            "n_accept": 89,
+            "n_reject": 511,
+            "reject_recall": 0.9726
+          }
+        }
+      },
+      "held_out_in_distribution": {
+        "domestic_model": {
+          "accuracy": 0.7767,
+          "correct": 334,
+          "n": 430
+        },
+        "orchestrator": {
+          "accuracy": 0.8535,
+          "correct": 367,
+          "n": 430
+        }
+      },
+      "recommend_promotion": false,
+      "threshold": {
+        "declared": "before candidate-0004 training",
+        "rule": "recommend promotion only if on the SAME shift set both models headline >= majority baseline AND balanced_accuracy >= 75% AND (both balanced-accuracy gains vs candidate-0003 >= +3pts OR one >= +3pts and the other does not regress) AND monotonic violations == 0 AND replay == 100% for both"
+      }
+    },
+    "criterion": {
+      "collapse": "either <60% OR drop >15pts vs cycle-3 held-out OR <= majority",
+      "cycle3_held_out": {
+        "domestic_model": 0.7354,
+        "orchestrator": 0.8366
+      },
+      "declared": "before cycle-4 shift evaluation",
+      "holds": "both >=70% AND within 10pts of cycle-3 held-out AND >= majority+5pts"
+    },
+    "cycle": 4,
+    "diagnosis": "Headline accuracy is prevalence-inflated: accept prevalence fell from 33.9% (cycle-3 held-out) to 14.8% under shift, so the majority baseline is 85.17%. Orchestrator accept-recall collapsed (it mostly predicts reject on novel operations/adapters/contexts); domestic balanced accuracy held up better but headline fell below majority. Boundary/depth combinations and ambiguous new adapters drive unknown_outcome label noise no pre-decision feature can resolve.",
+    "headline_drop_points_vs_cycle3_held_out": {
+      "domestic_model": -6.79,
+      "orchestrator": -4.67
+    },
+    "limits": "scripted kernel-generated scenarios, not production; unknown_outcome labels depend on adapter ambiguity unobservable pre-decision; single shift seed",
+    "majority_baseline": 0.8517,
+    "shift_dataset": {
+      "kernel_generated": false,
+      "production_data": false,
+      "records": 600,
+      "seed_only": false,
+      "sha256": "ba448c745bf0259fb864d5eacb0aa79ac23b3db2d9d5c472ff6a88a6c5d3b8e1",
+      "signature": {
+        "algorithm": "Ed25519",
+        "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
+        "signature_hex": "198c6802b95434ef178968abd80d64ec7a0d53c1c1421499965e90dd53ebbe27e331552ad50c41490833c4cfc5fe7f7e4bae7d6e940eb0beb5e401abe4788203"
+      },
+      "source_counts": {
+        "kernel_generated_shift_outcome": 600
+      },
+      "sources": [
+        "kernel_generated_shift_outcome"
+      ]
+    },
+    "shift_summary": {
+      "audit_detail": "ok",
+      "audit_entries": 562,
+      "audit_head_hash": "d32fa17e5c09e54e7f86406e73f1bcdc8508c1c4c69b7a86fbf7b47450b20052",
+      "audit_verified": true,
+      "generated_at_unix": 1798163481.6822884,
+      "label_balance": {
+        "accept": 89,
+        "reject": 511
+      },
+      "outcome_counts": {
+        "denied": 493,
+        "executed": 80,
+        "unknown_outcome": 27
+      },
+      "scenarios_run": 600,
+      "source_note": "kernel-generated outcomes under distribution shift from scripted local scenarios; NOT production traffic",
+      "structural_novelty": {
+        "adapters": [
+          "http",
+          "webhook",
+          "grpc_bridge",
+          "satellite_link",
+          "legacy_soap"
+        ],
+        "boundary_values": "cost 99.99/100.00/100.01, cost==budget, budget=cost-0.01, ttl -1/2s",
+        "delegation_depths": [
+          2,
+          3
+        ],
+        "operations": [
+          "archive",
+          "dispatch",
+          "calibrate",
+          "revoke",
+          "purge"
+        ],
+        "record_contexts": [
+          "maritime",
+          "energy",
+          "education",
+          "logistics"
+        ],
+        "resources": [
+          "sensor:array",
+          "vault:keys",
+          "fleet:vehicles",
+          "grid:feeders"
+        ],
+        "shell_contexts": [
+          "port",
+          "grid",
+          "university",
+          "logistics"
+        ]
+      }
+    },
+    "test": "distribution-shift generalization (structural held-out)",
+    "verdict": "collapse"
   }
 }

@@ -1,23 +1,39 @@
 """Evolution: structural change driven by learning, gated by metrics.
 Mutation (shell shape) lives in shell.py; evolution never edits the kernel
-constitution — it proposes, gates, and records."""
+constitution — it proposes, gates, and records.
+
+Gates can fail (K-13/K-14): a replay whose change rate exceeds the gate,
+too few replay samples, a failed replay, or — for a *relax* step —
+decision accuracy that is unmeasured or below the floor all reject the
+step.  Tightening is the safe direction and is not blocked by low or
+missing accuracy data, but it is still blocked by a failing replay.
+"""
 from __future__ import annotations
 import time, uuid
 from dataclasses import dataclass, field
-from .errors import LearningError
+from .categories import require_finite, require_int
+from .errors import LearningError, ValidationError
 from .learning import KernelLearning, LearningRecord
 
 @dataclass
 class MetricTracker:
     samples: dict[str, list[float]] = field(default_factory=dict)
     def record(self, name: str, value: float) -> None:
-        self.samples.setdefault(name, []).append(float(value))
+        try:
+            v = require_finite(value, f"metric {name}")
+        except ValidationError as e:
+            raise LearningError(str(e)) from e
+        self.samples.setdefault(name, []).append(v)
     def mean(self, name: str) -> float | None:
         s = self.samples.get(name)
         return sum(s) / len(s) if s else None
     def count(self, name: str) -> int:
         return len(self.samples.get(name, []))
     def percentile(self, name: str, pct: float) -> float | None:
+        try:
+            pct = require_finite(pct, "pct")
+        except ValidationError as e:
+            raise LearningError(str(e)) from e
         s = sorted(self.samples.get(name, []))
         if not s: return None
         k = max(0, min(len(s) - 1, int(round((pct / 100.0) * (len(s) - 1)))))
@@ -31,18 +47,43 @@ class GateCriteria:
     min_samples: int = 10
     min_accuracy: float = 0.9
     max_change_rate: float = 0.5
-    def evaluate(self, record: LearningRecord, metrics: MetricTracker) -> tuple[bool, list[str]]:
+    def __post_init__(self):
+        try:
+            self.min_samples = require_int(self.min_samples, "min_samples")
+            self.min_accuracy = require_finite(self.min_accuracy, "min_accuracy")
+            self.max_change_rate = require_finite(
+                self.max_change_rate, "max_change_rate")
+        except ValidationError as e:
+            raise LearningError(str(e)) from e
+        if not 0.0 <= self.min_accuracy <= 1.0 \
+                or not 0.0 <= self.max_change_rate <= 1.0:
+            raise LearningError("gate thresholds must be within [0, 1]")
+    def evaluate(self, record: LearningRecord, metrics: MetricTracker,
+                 learning: KernelLearning | None = None) -> tuple[bool, list[str]]:
         reasons = []
         if record.replay is None:
             reasons.append("no shadow replay")
         else:
+            if not record.replay.get("passed"):
+                reasons.append("shadow replay did not pass")
             if record.replay["samples"] < self.min_samples:
                 reasons.append(f"replay samples {record.replay['samples']} < {self.min_samples}")
             if record.replay["change_rate"] > self.max_change_rate:
                 reasons.append("change rate above gate")
-        acc = metrics.mean("decision_accuracy")
-        if acc is not None and acc < self.min_accuracy:
-            reasons.append(f"decision accuracy {acc:.3f} < {self.min_accuracy}")
+        # Accuracy from later outcomes (K-13): prefer the learning
+        # registry's measured value; fall back to a recorded metric.
+        acc = learning.decision_accuracy() if learning is not None else None
+        if acc is None:
+            acc = metrics.mean("decision_accuracy")
+        # Accuracy gates *relaxation* only: low/unmeasured accuracy is
+        # precisely when tightening must remain possible.
+        if record.action == "relax_derived_guard":
+            if acc is None:
+                reasons.append(
+                    "decision accuracy unmeasured; relax gate fails closed")
+            elif acc < self.min_accuracy:
+                reasons.append(
+                    f"decision accuracy {acc:.3f} < {self.min_accuracy}")
         return (not reasons), reasons
 
 @dataclass
@@ -54,6 +95,11 @@ class EvolutionStep:
     status: str = "proposed"  # proposed|gated|applied|rejected
     created_at: float = field(default_factory=time.time)
     gate_reasons: list[str] = field(default_factory=list)
+    def __post_init__(self):
+        try:
+            self.created_at = require_finite(self.created_at, "created_at")
+        except ValidationError as e:
+            raise LearningError(str(e)) from e
 
 class EvolutionEngine:
     def __init__(self, learning: KernelLearning, metrics: MetricTracker | None = None,
@@ -63,7 +109,8 @@ class EvolutionEngine:
         self.gates = gates or GateCriteria()
         self.steps: list[EvolutionStep] = []
     def propose_from_failures(self, min_failures: int = 3) -> EvolutionStep | None:
-        """Close a gap: repeated incorrect decisions become a tightening proposal."""
+        """Close a gap: repeated incorrect decisions become a tightening proposal.
+        Only decisions with a later outcome can be known incorrect (K-13)."""
         wrong = [o for o in self.learning.outcomes if not o["correct"]]
         if len(wrong) < min_failures:
             return None
@@ -76,8 +123,9 @@ class EvolutionEngine:
         return step
     def apply(self, step: EvolutionStep, history: list[dict]) -> EvolutionStep:
         record = self.learning.records[step.record_id]
-        self.learning.replay_engine.replay(record, history)
-        ok, reasons = self.gates.evaluate(record, self.metrics)
+        self.learning.replay_engine.replay(
+            record, history, max_change_rate=self.gates.max_change_rate)
+        ok, reasons = self.gates.evaluate(record, self.metrics, self.learning)
         step.gate_reasons = reasons
         if not ok:
             step.status = "rejected"

@@ -25,25 +25,48 @@ def balanced_accuracy(model, records) -> dict:
             "n_accept": len(pos), "n_reject": len(neg)}
 
 def monotonic_violations(model, records) -> dict:
-    """Perturb risk/unknown_rate upward: approval score must never rise.
-    Also verify safe weight signs directly."""
+    """T-08: perturb EVERY monotonic (SAFE_SIGNS) feature the model uses,
+    in the direction that must never raise the approval score:
+    negative-sign features (risk, unknown_rate, approval_required, ...)
+    are bumped UP, positive-sign features (maturity, authority coverage,
+    operation_known, ...) are bumped DOWN. Also verify safe weight signs
+    directly, so a model whose weights violate the signs -- e.g. loaded
+    from disk, bypassing training-time projection -- FAILS this check.
+    The projection in models.train guarantees the signs for models it
+    trains; that guarantee is reported, not hidden: see
+    monotonic_pre_projection_violations in the training report."""
     sign_violations = [f for f, s in SAFE_SIGNS.items()
                        if f in model.weights and model.weights[f] * s < 0]
+    perturbed = [f for f in SAFE_SIGNS if f in model.features]
     perturb_violations = 0
+    violations_by_feature: dict[str, int] = {}
     checks = 0
     for r in records:
         base = model.score(r)
-        for feat in ("risk", "unknown_rate", "approval_required"):
-            if feat not in model.features:
+        for feat in perturbed:
+            if feat not in r["features"]:
                 continue
+            delta = 0.25 if SAFE_SIGNS[feat] < 0 else -0.25
+            # No upper clamp: budget_ratio legitimately exceeds 1.0, and
+            # clamping a bump down to 1.0 would invert the perturbation.
             bumped = {**r, "features": {**r["features"],
-                      feat: min(1.0, r["features"][feat] + 0.25)}}
+                      feat: max(0.0, r["features"][feat] + delta)}}
             checks += 1
             if model.score(bumped) > base + 1e-12:
                 perturb_violations += 1
+                violations_by_feature[feat] = \
+                    violations_by_feature.get(feat, 0) + 1
     return {"sign_violations": sign_violations,
-            "perturbation_violations": perturb_violations, "checks": checks,
-            "passed": not sign_violations and perturb_violations == 0}
+            "perturbation_violations": perturb_violations,
+            "violations_by_feature": violations_by_feature,
+            "perturbed_features": perturbed,
+            "checks": checks,
+            "passed": not sign_violations and perturb_violations == 0,
+            "note": ("all SAFE_SIGNS features perturbed; training-time "
+                     "projection guarantees signs for self-trained models, "
+                     "pre-projection violations are reported by "
+                     "models.train, and sign-violating weights loaded "
+                     "from elsewhere fail here")}
 
 def bias_report(model, records) -> dict:
     def by(key):

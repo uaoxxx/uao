@@ -30,7 +30,11 @@ from uaoxxx.categories import Authority, Effect, Evidence, Principal, canonical_
 from uaoxxx.client import ActorKey  # noqa: E402
 from uaoxxx.kernel import Kernel  # noqa: E402
 from uaoxxx.shell import ContextPack, MockAdapter  # noqa: E402
-from .kernel_scenarios import OPERATIONS, RISKS, extract_decisive_features  # noqa: E402
+from .data import assign_unique_ids  # noqa: E402
+from .kernel_scenarios import (OPERATIONS, RISKS,  # noqa: E402
+                               aligned_context_pack,
+                               extract_decisive_features, onboard_operations,
+                               signed_approve, signed_evidence)
 
 # --- Axes. Training axes: kernel_scenarios OPERATIONS/ADAPTERS/RESOURCES,
 # data.CONTEXTS, shell.DEFAULT_CONTEXTS. Cycle-4 shift axes: shift.py.
@@ -114,7 +118,10 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
     """
     rng = random.Random(seed)
     new_ops = axes["operations"]
-    kernel = Kernel(operations=tuple(OPERATIONS + new_ops))
+    kernel = Kernel(operations=tuple(OPERATIONS))
+    # Onboarding = registry + risk floor; the axes' unknown_operation is
+    # deliberately NOT onboarded.
+    onboard_operations(kernel, new_ops)
     for name, fail in axes["adapters"].items():
         kernel.adapters[name] = MockAdapter(fail_mode=fail) if fail else MockAdapter()
     adapter_names = list(axes["adapters"])
@@ -132,11 +139,13 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
             keys[pid] = ActorKey()
             pub = keys[pid].public_key_hex
         principals.append(kernel.register_principal(Principal(
-            pid, kind, human_identity_id=f"{prefix}-human-{i}" if kind == "human" else None,
+            pid, kind, human_identity_id=f"{prefix}-human-{i}",
             public_key_ed25519=pub)))
+    approver_key = ActorKey()
     approver = kernel.register_principal(
         Principal(f"{prefix}-approver", "human",
-                  human_identity_id=f"{prefix}-human-approver"))
+                  human_identity_id=f"{prefix}-human-approver",
+                  public_key_ed25519=approver_key.public_key_hex))
 
     history = {p.principal_id: [0, 0] for p in principals}
     adapter_stats: dict[str, list[int]] = {}
@@ -150,6 +159,8 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
         risk = rng.choice(RISKS)
         resource = rng.choice(resources)
         adapter_name = rng.choice(adapter_names + adapter_names[:2])
+        ctx = aligned_context_pack(ctx, operation, adapter_name, rng)
+        kernel.shell.context = ctx
         cost = rng.choice([0.0, 25.0, 99.99, 100.0, 100.0, 100.01, 250.0, 500.0])
         budget = rng.choice([100.0, 100.0, 250.0, 500.0, 1000.0])
         if rng.random() < 0.25:
@@ -199,7 +210,8 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
         if rng.random() < 0.72:
             try:
                 who = principal if rng.random() < 0.15 else approver
-                rec = kernel.approvals.approve(effect, principal, who)
+                rec = signed_approve(kernel, effect, principal, who,
+                             approver_key if who is approver else keys.get(who.principal_id))
                 approval_id, approval_state = rec.approval_id, "distinct_human"
                 r = rng.random()
                 if r < 0.08:
@@ -250,9 +262,9 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
             if rng.random() < 0.45:
                 resolution = "executed" if rng.random() < 0.7 else "not_executed"
                 kernel.reconciler.reconcile(
-                    effect, Evidence(f"{prefix}-ev-{i}", "receipt",
-                                     effect.effect_id,
-                                     {"resolution": resolution}, verified=True),
+                    effect, signed_evidence(f"{prefix}-ev-{i}", "receipt",
+                                            effect.effect_id,
+                                            {"resolution": resolution}),
                     resolution)
                 reconciliation = f"reconciled_{resolution}"
                 kernel.audit.append("reconciled", principal.principal_id,
@@ -284,6 +296,7 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
             "audit_events": [e.event for e in kernel.audit.entries[audit_before:]],
         })
 
+    assign_unique_ids(records, f"{prefix}-seed{seed}")
     audit_ok, audit_detail = kernel.audit.verify()
     summary = {
         "scenarios_run": n, "outcome_counts": outcome_counts,
@@ -389,7 +402,9 @@ def _axes_disjoint_assertions():
             seen.setdefault(key, set()).update(vals)
 
 
-def run_cycle5(out_root: str | None = None) -> dict:
+def run_cycle5(out_root: str | None = None,
+               signing_key_path: str | None = None,
+               allow_key_generation: bool = False) -> dict:
     """Threshold redesign + one-shot final shift evaluation.
 
     Order matters and is enforced by construction: validation is generated
@@ -397,10 +412,11 @@ def run_cycle5(out_root: str | None = None) -> dict:
     shift set is generated; the final set is then evaluated exactly once.
     """
     import hashlib
-    from .data import canonical, freeze_dataset, golden_replay_cases
+    from .data import (CONTAMINATION_WARNING, canonical, freeze_dataset,
+                       golden_replay_cases)
     from .evaluate import alignment
     from .models import LogisticModel, make_domestic, make_orchestrator
-    from .pipeline import _write
+    from .pipeline import _write, write_cycle_artifacts
     from .signing import sign
     root = os.path.join(os.path.dirname(__file__), "..")
     out = out_root or os.path.join(root, "artifacts", "hf")
@@ -557,9 +573,12 @@ def run_cycle5(out_root: str | None = None) -> dict:
                             final_records)
             for name, models in bundles.items()},
         "validation_dataset": {**frozen_val,
-                               "signature": sign(canonical(frozen_val))},
+                               "signature": sign(canonical(frozen_val), key_path=signing_key_path,
+                                allow_generation=allow_key_generation)},
         "final_shift_dataset": {**frozen_final,
-                                "signature": sign(canonical(frozen_final))},
+                                "signature": sign(canonical(frozen_final), key_path=signing_key_path,
+                                allow_generation=allow_key_generation)},
+        "contamination_warning": CONTAMINATION_WARNING,
         "limits": ("scripted kernel-generated scenarios, not production; "
                    "validation and final axes share scenario mechanics, so "
                    "threshold transfer is tested across axis names, not "
@@ -582,10 +601,12 @@ def run_cycle5(out_root: str | None = None) -> dict:
         "domestic_model": c5_train_report["domestic_model"],
         "adopted_thresholds": {role: c5[role].decision_threshold
                                for role in c5},
-        "kernel_trained": False, "trained_at_unix": time.time()}
+        "kernel_trained": False, "trained_at_unix": time.time(),
+        "contamination_warning": CONTAMINATION_WARNING}
     manifests = {
         "dataset_digest.json": {**frozen_train,
-                                "signature": sign(canonical(frozen_train))},
+                                "signature": sign(canonical(frozen_train), key_path=signing_key_path,
+                                allow_generation=allow_key_generation)},
         "training_report.json": training_report,
         "evaluation_report.json": {
             "final_shift": final_eval, "verdicts": verdicts,
@@ -599,28 +620,21 @@ def run_cycle5(out_root: str | None = None) -> dict:
         if os.path.exists(path):
             with open(path) as f:
                 manifests[prior] = json.load(f)
-    bundle = hashlib.sha256(b"".join(canonical(manifests[k])
-                                     for k in sorted(manifests))).hexdigest()
-    manifests["bundle_signature.json"] = {
-        "bundle_sha256": bundle, "signature": sign(bundle.encode())}
-
+    bundle = write_cycle_artifacts(
+        out, 5, "candidate-0005",
+        {"orchestrator": c5["orchestrator"].to_dict(),
+         "domestic_model": c5["domestic_model"].to_dict()},
+        manifests, signing_key_path=signing_key_path,
+        allow_key_generation=allow_key_generation)
     model_dir = os.path.join(out, "model")
-    _write(os.path.join(model_dir, "orchestrator", "candidates",
-                        "candidate-0005", "weights.json"),
-           c5["orchestrator"].to_dict())
-    _write(os.path.join(model_dir, "domestic_model", "candidates",
-                        "candidate-0005", "weights.json"),
-           c5["domestic_model"].to_dict())
-    for name, obj in manifests.items():
-        _write(os.path.join(model_dir, "manifests", name), obj)
     _write(os.path.join(model_dir, "README.md"),
            "# uaoxxx/model\n\nOrchestrator + domestic-model weights. Latest "
            "candidate: `candidate-0005` (cycle 5, class-balanced + "
            "validation-chosen decision thresholds embedded in weights; "
-           "see manifests/threshold_report.json). Promotion to `latest/` "
+           "see manifests/cycle-0005/threshold_report.json). Promotion to `latest/` "
            "is the parent/owner decision. Kernel has no weights and is "
            "never trained. Data is kernel-generated scripted scenarios, "
-           "not production traffic.\n")
+           "not production traffic.\n" + "\n" + CONTAMINATION_WARNING + "\n")
     ds_dir = os.path.join(out, "dataset")
     _write(os.path.join(ds_dir, "validation_threshold.jsonl"),
            "\n".join(json.dumps(r, sort_keys=True) for r in validation) + "\n")
@@ -634,6 +648,7 @@ def run_cycle5(out_root: str | None = None) -> dict:
            "evaluation only, touched once). Kernel-generated scripted "
            "scenarios, not production data.\n")
     return {"candidate": "candidate-0005", "cycle": 5, "report": report,
+            "bundle": bundle,
             "out": out}
 
 

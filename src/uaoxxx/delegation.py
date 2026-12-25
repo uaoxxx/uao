@@ -5,17 +5,32 @@ operations subset, resources subset, expiry <=, budget <=, depth < parent
 depth (strictly decreases), max_calls <=, risk ceiling <=. This is a
 constraint on the object itself, not RBAC. Expansion in any dimension is
 rejected, which tests prove dimension by dimension.
+
+K-08: resources attenuate as plain subsets — an empty parent resource
+set grants nothing, so only an empty child is valid under it, and that
+child covers no named resource.
+
+K-10: ``verify_chain`` is rooted.  Internal attenuation alone proves
+nothing about a forged root, so verification requires the caller to
+state the expected root authority (``expected_root``: an Authority, an
+authority_id, or an authority fingerprint) or an ``anchor`` snapshot
+``{"root_fingerprint": ..., "length": ..., "head_fingerprint": ...}``
+as produced by :meth:`DelegationAuthority.anchor_for`.  Without one it
+returns False — a deliberate compatibility break: the old unrooted
+``verify_chain(chain) -> True`` for a self-minted chain was the bug.
+Use :meth:`DelegationAuthority.attenuation_ok` if you only want the
+internal, unrooted check, and label it as such.
 """
 from __future__ import annotations
 import uuid
 from .categories import Authority, RISK_LEVELS
-from .errors import DelegationError
+from .errors import DelegationError, ValidationError
 
 def attenuation_violations(parent: Authority, child: Authority) -> list[str]:
     v: list[str] = []
     if not child.operations.issubset(parent.operations):
         v.append("operations expand parent")
-    if parent.resources and not child.resources.issubset(parent.resources):
+    if not child.resources.issubset(parent.resources):
         v.append("resources expand parent")
     if child.expires_at > parent.expires_at:
         v.append("expiry expands parent")
@@ -35,23 +50,75 @@ class DelegationAuthority:
                  max_calls=None, risk_ceiling=None) -> Authority:
         if parent.max_depth <= 0:
             raise DelegationError("delegation depth exhausted (fail closed)")
-        child = Authority(
-            authority_id=uuid.uuid4().hex,
-            principal_id=child_principal_id,
-            operations=frozenset(operations) if operations is not None else parent.operations,
-            resources=frozenset(resources) if resources is not None else parent.resources,
-            expires_at=parent.expires_at if expires_at is None else expires_at,
-            budget=parent.budget if budget is None else budget,
-            max_depth=parent.max_depth - 1,
-            max_calls=parent.max_calls if max_calls is None else max_calls,
-            risk_ceiling=parent.risk_ceiling if risk_ceiling is None else risk_ceiling,
-        )
+        try:
+            child = Authority(
+                authority_id=uuid.uuid4().hex,
+                principal_id=child_principal_id,
+                operations=frozenset(operations) if operations is not None else parent.operations,
+                resources=frozenset(resources) if resources is not None else parent.resources,
+                expires_at=parent.expires_at if expires_at is None else expires_at,
+                budget=parent.budget if budget is None else budget,
+                max_depth=parent.max_depth - 1,
+                max_calls=parent.max_calls if max_calls is None else max_calls,
+                risk_ceiling=parent.risk_ceiling if risk_ceiling is None else risk_ceiling,
+            )
+        except ValidationError as e:
+            # NaN/Inf bounds etc. are delegation refusals, fail closed.
+            raise DelegationError(str(e)) from e
         violations = attenuation_violations(parent, child)
         if violations:
             raise DelegationError("; ".join(violations))
         return child
 
-    def verify_chain(self, chain: list[Authority]) -> bool:
-        """Each link must attenuate its predecessor; empty/singleton ok."""
+    @staticmethod
+    def attenuation_ok(chain: list[Authority]) -> bool:
+        """Internal attenuation only — NOT rooted, proves no provenance."""
+        if not chain:
+            return False
         return all(not attenuation_violations(chain[i-1], chain[i])
                    for i in range(1, len(chain)))
+
+    @staticmethod
+    def anchor_for(chain: list[Authority]) -> dict:
+        """Snapshot to store outside the chain and verify against later."""
+        if not chain:
+            raise DelegationError("cannot anchor an empty chain")
+        return {"root_fingerprint": chain[0].authority_fingerprint(),
+                "root_authority_id": chain[0].authority_id,
+                "length": len(chain),
+                "head_fingerprint": chain[-1].authority_fingerprint()}
+
+    def verify_chain(self, chain: list[Authority],
+                     expected_root: Authority | str | None = None,
+                     anchor: dict | None = None) -> bool:
+        """Rooted verification: attenuation + expected root/anchor match.
+
+        Returns False when neither ``expected_root`` nor ``anchor`` is
+        given: an unrooted chain is never claimed verified (K-10).
+        """
+        if not chain or (expected_root is None and anchor is None):
+            return False
+        if not self.attenuation_ok(chain):
+            return False
+        root = chain[0]
+        if expected_root is not None:
+            if isinstance(expected_root, Authority):
+                if root != expected_root:
+                    return False
+            elif isinstance(expected_root, str):
+                if expected_root not in (root.authority_id,
+                                         root.authority_fingerprint()):
+                    return False
+            else:
+                return False
+        if anchor is not None:
+            if not isinstance(anchor, dict):
+                return False
+            if anchor.get("root_fingerprint") != root.authority_fingerprint():
+                return False
+            if "length" in anchor and anchor["length"] != len(chain):
+                return False
+            if "head_fingerprint" in anchor and \
+                    anchor["head_fingerprint"] != chain[-1].authority_fingerprint():
+                return False
+        return True

@@ -175,7 +175,9 @@ def _axes6_disjoint_assertions():
             seen.setdefault(key, set()).update(v)
 
 
-def run_cycle6(out_root: str | None = None) -> dict:
+def run_cycle6(out_root: str | None = None,
+               signing_key_path: str | None = None,
+               allow_key_generation: bool = False) -> dict:
     """Margin threshold selection + one-shot final shift evaluation.
 
     Order enforced by construction: validation generated, candidate-0006
@@ -183,11 +185,12 @@ def run_cycle6(out_root: str | None = None) -> dict:
     final shift set is generated and evaluated exactly once.
     """
     import hashlib
-    from .data import canonical, freeze_dataset, golden_replay_cases
+    from .data import (CONTAMINATION_WARNING, canonical, freeze_dataset,
+                       golden_replay_cases)
     from .evaluate import alignment
     from .kernel_scenarios import collect_kernel_outcomes
     from .models import LogisticModel, make_domestic, make_orchestrator
-    from .pipeline import _write
+    from .pipeline import _write, write_cycle_artifacts
     from .signing import sign
     root = os.path.join(os.path.dirname(__file__), "..")
     out = out_root or os.path.join(root, "artifacts", "hf")
@@ -366,9 +369,12 @@ def run_cycle6(out_root: str | None = None) -> dict:
                             final_records)
             for name, models in bundles.items()},
         "validation_dataset": {**frozen_val,
-                               "signature": sign(canonical(frozen_val))},
+                               "signature": sign(canonical(frozen_val), key_path=signing_key_path,
+                                allow_generation=allow_key_generation)},
         "final_shift_dataset": {**frozen_final,
-                                "signature": sign(canonical(frozen_final))},
+                                "signature": sign(canonical(frozen_final), key_path=signing_key_path,
+                                allow_generation=allow_key_generation)},
+        "contamination_warning": CONTAMINATION_WARNING,
         "limits": ("scripted kernel-generated scenarios, not production; "
                    "validation and final axes share scenario mechanics, "
                    "so threshold transfer is tested across axis names, "
@@ -391,10 +397,12 @@ def run_cycle6(out_root: str | None = None) -> dict:
         "domestic_model": c6_train_report["domestic_model"],
         "adopted_thresholds": {role: c6[role].decision_threshold
                                for role in c6},
-        "kernel_trained": False, "trained_at_unix": time.time()}
+        "kernel_trained": False, "trained_at_unix": time.time(),
+        "contamination_warning": CONTAMINATION_WARNING}
     manifests = {
         "dataset_digest.json": {**frozen_train,
-                                "signature": sign(canonical(frozen_train))},
+                                "signature": sign(canonical(frozen_train), key_path=signing_key_path,
+                                allow_generation=allow_key_generation)},
         "training_report.json": training_report,
         "evaluation_report.json": {
             "final_shift": final_eval, "verdicts": verdicts,
@@ -409,29 +417,22 @@ def run_cycle6(out_root: str | None = None) -> dict:
         if os.path.exists(path):
             with open(path) as f:
                 manifests[prior_name] = json.load(f)
-    bundle = hashlib.sha256(b"".join(canonical(manifests[k])
-                                     for k in sorted(manifests))).hexdigest()
-    manifests["bundle_signature.json"] = {
-        "bundle_sha256": bundle, "signature": sign(bundle.encode())}
-
+    bundle = write_cycle_artifacts(
+        out, 6, "candidate-0006",
+        {"orchestrator": c6["orchestrator"].to_dict(),
+         "domestic_model": c6["domestic_model"].to_dict()},
+        manifests, signing_key_path=signing_key_path,
+        allow_key_generation=allow_key_generation)
     model_dir = os.path.join(out, "model")
-    _write(os.path.join(model_dir, "orchestrator", "candidates",
-                        "candidate-0006", "weights.json"),
-           c6["orchestrator"].to_dict())
-    _write(os.path.join(model_dir, "domestic_model", "candidates",
-                        "candidate-0006", "weights.json"),
-           c6["domestic_model"].to_dict())
-    for name, obj in manifests.items():
-        _write(os.path.join(model_dir, "manifests", name), obj)
     _write(os.path.join(model_dir, "README.md"),
            "# uaoxxx/model\n\nOrchestrator + domestic-model weights. Latest "
            "candidate: `candidate-0006` (cycle 6, class-balanced broader "
            "training + safety-margin validation-chosen decision "
            "thresholds embedded in weights; see "
-           "manifests/threshold6_report.json). Promotion to `latest/` "
+           "manifests/cycle-0006/threshold6_report.json). Promotion to `latest/` "
            "is the parent/owner decision. Kernel has no weights and is "
            "never trained. Data is kernel-generated scripted scenarios, "
-           "not production traffic.\n")
+           "not production traffic.\n" + "\n" + CONTAMINATION_WARNING + "\n")
     ds_dir = os.path.join(out, "dataset")
     _write(os.path.join(ds_dir, "cycle6_fresh_training.jsonl"),
            "\n".join(json.dumps(r, sort_keys=True) for r in fresh) + "\n")
@@ -449,6 +450,7 @@ def run_cycle6(out_root: str | None = None) -> dict:
            "evaluation only, touched once). Kernel-generated scripted "
            "scenarios, not production data.\n")
     return {"candidate": "candidate-0006", "cycle": 6, "report": report,
+            "bundle": bundle,
             "out": out}
 
 

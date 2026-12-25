@@ -9,11 +9,12 @@ pre{white-space:pre-wrap;direction:ltr;text-align:left}</style></head>
 <h1>uaoxxx</h1>
 <p id="ar">كائن رقمي حيّ: نواة ثابتة، غلاف متحوّل، تعلّم وتطوّر وتحوّر. لا مستخدم محدد — كل فاعل يمرّ عبر العقد نفسه.</p>
 <p id="en" dir="ltr" lang="en">A digital living system: immutable kernel, mutating shell, learning / evolution / mutation. No specific user — every actor passes the same contract.</p>
+<label>API token <input id="tok" type="password" autocomplete="off"></label>
 <button onclick="load()">الحالة / Status</button>
 <pre id="out">…</pre></div>
 <script>
 async function load(){
-  const t = prompt('API token / رمز الوصول') || '';
+  const t = document.getElementById('tok').value || '';
   const r = await fetch('/api/status', {headers:{'Authorization':'Bearer '+t}});
   document.getElementById('out').textContent = JSON.stringify(await r.json(), null, 2);
 }

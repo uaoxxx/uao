@@ -16,7 +16,7 @@ class TestStore(unittest.TestCase):
             # tamper in DB directly
             store.conn.execute("UPDATE audit SET entry = replace(entry, '\"i\": 3', '\"i\": 99') WHERE idx=3")
             store.conn.commit()
-            self.assertFalse(store.load().verify()[0])
+            with self.assertRaises(Exception): store.load()  # K-21: tamper fails closed at load
             store.close()
 
 if __name__ == "__main__":

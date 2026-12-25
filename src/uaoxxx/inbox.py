@@ -1,10 +1,17 @@
 """Capability inbox: discovered -> quarantined -> inspected -> tested ->
-approved (distinct human) -> activated. No stage may be skipped."""
+approved (distinct human) -> activated. No stage may be skipped.
+
+K-19: the gateway consults this inbox.  Once a capability for an
+operation is registered here, effects for that operation need an
+*activated* capability (the one named by ``effect.capability_id`` when
+given); a merely discovered/tested capability authorises nothing.
+"""
 from __future__ import annotations
 import time
 from dataclasses import dataclass, field
-from .categories import Capability, Principal
+from .categories import Capability, Principal, RISK_LEVELS
 from .errors import InboxError
+from .policy import OPERATION_MIN_RISK
 
 STAGES = ["discovered", "quarantined", "inspected", "tested", "approved", "activated"]
 
@@ -23,6 +30,14 @@ class CapabilityInbox:
     def discover(self, capability: Capability, discoverer: Principal) -> InboxItem:
         if capability.capability_id in self._items:
             raise InboxError("capability already in inbox")
+        floor = OPERATION_MIN_RISK.get(capability.operation)
+        if floor is None:
+            raise InboxError(
+                f"capability operation {capability.operation!r} has no "
+                "kernel risk floor (fail closed)")
+        if RISK_LEVELS[capability.risk] < RISK_LEVELS[floor]:
+            raise InboxError(
+                f"capability risk {capability.risk} below operation floor {floor}")
         item = InboxItem(capability, discoverer)
         item.history.append({"stage": "discovered", "by": discoverer.principal_id, "at": time.time()})
         self._items[capability.capability_id] = item
@@ -46,7 +61,8 @@ class CapabilityInbox:
         if to_stage == "approved":
             if actor.kind != "human" or not actor.human_identity_id:
                 raise InboxError("approval requires a human with human_identity_id")
-            if actor.human_identity_id == item.discoverer.human_identity_id:
+            if item.discoverer.human_identity_id is not None and \
+                    actor.human_identity_id == item.discoverer.human_identity_id:
                 raise InboxError("approver must be a different human than discoverer")
             item.approver_human_id = actor.human_identity_id
         if to_stage == "activated" and item.approver_human_id is None:
@@ -57,3 +73,13 @@ class CapabilityInbox:
     def is_active(self, capability_id: str) -> bool:
         item = self._items.get(capability_id)
         return bool(item and item.stage == "activated")
+    def items_for_operation(self, operation: str) -> list[InboxItem]:
+        return [i for i in self._items.values()
+                if i.capability.operation == operation]
+    def has_registered_operation(self, operation: str) -> bool:
+        return bool(self.items_for_operation(operation))
+    def active_for_operation(self, operation: str) -> list[InboxItem]:
+        return [i for i in self.items_for_operation(operation)
+                if i.stage == "activated"]
+    def __len__(self) -> int:
+        return len(self._items)

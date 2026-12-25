@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><title>uaoxxx</title>
+<style>body{font-family:system-ui,sans-serif;margin:2rem;background:#0b0f14;color:#e6edf3}
+.card{background:#121922;border:1px solid #26313f;border-radius:12px;padding:1rem;max-width:760px}
+button{padding:.5rem 1rem;border-radius:8px;border:0;background:#2f81f7;color:#fff;cursor:pointer}
+pre{white-space:pre-wrap;direction:ltr;text-align:left}</style></head>
+<body><div class="card">
+<h1>uaoxxx</h1>
+<p id="ar">كائن رقمي حيّ: نواة ثابتة، غلاف متحوّل، تعلّم وتطوّر وتحوّر. لا مستخدم محدد — كل فاعل يمرّ عبر العقد نفسه.</p>
+<p id="en" dir="ltr" lang="en">A digital living system: immutable kernel, mutating shell, learning / evolution / mutation. No specific user — every actor passes the same contract.</p>
+<label>API token <input id="tok" type="password" autocomplete="off"></label>
+<button onclick="load()">الحالة / Status</button>
+<pre id="out">…</pre></div>
+<script>
+async function load(){
+  const t = document.getElementById('tok').value || '';
+  const r = await fetch('/api/status', {headers:{'Authorization':'Bearer '+t}});
+  document.getElementById('out').textContent = JSON.stringify(await r.json(), null, 2);
+}
+</script></body></html>

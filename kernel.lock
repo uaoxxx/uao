@@ -1,19 +1,28 @@
 {
   "files": [
-    "categories.py",
-    "policy.py",
+    "__init__.py",
+    "api.py",
     "approvals.py",
-    "delegation.py",
     "audit.py",
-    "unknown.py",
-    "inbox.py",
+    "categories.py",
+    "cli.py",
+    "client.py",
     "crypto.py",
-    "gateway.py",
-    "learning.py",
-    "evolution.py",
+    "delegation.py",
     "errors.py",
-    "kernel_lock.py"
+    "evolution.py",
+    "gateway.py",
+    "inbox.py",
+    "ipc.py",
+    "kernel.py",
+    "kernel_lock.py",
+    "learning.py",
+    "policy.py",
+    "shell.py",
+    "store.py",
+    "unknown.py",
+    "worker.py"
   ],
   "kernel_abi": "uaoxxx-kernel-abi/1",
-  "kernel_fingerprint": "3762df1be0bc60f56d60ef2958627483b4173f00274c99785303ef46a38cf782"
+  "kernel_fingerprint": "bf5e6b0a981e75212dcb7daf962853cca2dcbd1e46a13f189d11215e2a87cc18"
 }

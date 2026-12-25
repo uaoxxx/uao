@@ -5,7 +5,10 @@
 services:
   kernel:
     build: ..
-    command: ["uaoxxx", "serve", "--port", "8765", "--token", "${UAOXXX_API_TOKEN:?set token}"]
+    command: ["uaoxxx", "serve", "--port", "8765"]
+    environment:
+      UAOXXX_API_TOKEN: "${UAOXXX_API_TOKEN:?set token}"
+      UAOXXX_BIND_HOST: "0.0.0.0"  # inside container only; host port stays loopback below
     ports: ["127.0.0.1:8765:8765"]
     read_only: true
     cap_drop: ["ALL"]

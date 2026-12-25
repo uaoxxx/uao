@@ -5,7 +5,8 @@ from uaoxxx.client import ActorKey
 from uaoxxx.errors import *
 from uaoxxx.kernel import Kernel
 from uaoxxx.kernel_lock import kernel_fingerprint, write_lock, verify_lock
-from uaoxxx.shell import ContextPack, DEFAULT_CONTEXTS, Shell
+from uaoxxx.learning import learning_signing_message
+from uaoxxx.shell import ContextPack, DEFAULT_CONTEXTS, Shell, mutation_signing_payload
 
 HISTORY = [{"marginal": i % 4 == 0, "decision": "accept"} for i in range(40)]
 
@@ -31,12 +32,14 @@ class TestLearningEvolutionMutationCycle(unittest.TestCase):
         r = k.learning.observe("approval", "obs", "relax derived guard", "L2",
                                "relax_derived_guard")
         k.learning.replay_engine.replay(r, HISTORY)
-        bob = Principal("bob", "human", "human-bob")
-        carol = Principal("carol", "human", "human-carol")
-        k.learning.human_approve(r.record_id, bob)
+        bk, ck = ActorKey(), ActorKey()
+        bob = k.register_principal(Principal("bob", "human", "human-bob", bk.public_key_hex))
+        carol = k.register_principal(Principal("carol", "human", "human-carol", ck.public_key_hex))
+        k.learning.human_approve(r.record_id, bob, bk.sign(learning_signing_message(r, "bob")))
         with self.assertRaises(LearningError): k.learning.activate(r.record_id)
-        with self.assertRaises(LearningError): k.learning.human_approve(r.record_id, bob)
-        k.learning.human_approve(r.record_id, carol)
+        with self.assertRaises(LearningError):
+            k.learning.human_approve(r.record_id, bob, bk.sign(learning_signing_message(r, "bob")))
+        k.learning.human_approve(r.record_id, carol, ck.sign(learning_signing_message(r, "carol")))
         k.learning.activate(r.record_id)
         self.assertEqual(r.status, "active")
     def test_empty_spec_forbidden(self):
@@ -59,8 +62,11 @@ class TestLearningEvolutionMutationCycle(unittest.TestCase):
         self.assertLess(m.switch_seconds, 5.0)
         alien = ContextPack("orbital", "orbital_station", ["mock"], ["echo"])
         with self.assertRaises(MutationError): k.shell.mutate(alien)
-        bob = Principal("bob", "human", "human-bob")
-        m2 = k.shell.mutate(alien, actor=bob)
+        bk = ActorKey()
+        bob = Principal("bob", "human", "human-bob", bk.public_key_hex)
+        payload = mutation_signing_payload(k.shell.context.name, alien, kernel_fingerprint())
+        m2 = k.shell.mutate(alien, actor=bob,
+                            human_signature=bk.sign(canonical_json(payload)))
         self.assertEqual(m2.status, "active")
         self.assertEqual(kernel_fingerprint(), before)
     def test_shell_learning_rates(self):
@@ -80,6 +86,7 @@ class TestInterfaces(unittest.TestCase):
         k = Kernel()
         key = ActorKey()
         k.register_principal(Principal("alice", "agent", "human-alice", key.public_key_hex))
+        k.grant("alice", ["echo"], resources=[], risk_ceiling="R1")
         with tempfile.TemporaryDirectory() as d:
             sock = os.path.join(d, "kernel.sock")
             server = KernelServer(sock, k)

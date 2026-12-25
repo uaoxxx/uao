@@ -4,20 +4,22 @@ snapshot -> evaluate -> candidate artifacts + signed manifests + anchor.
 Cycle 1: labelled seed data. Cycle 2: kernel-generated outcomes (scripted
 scenarios actually run through ToolGateway; not production traffic), plus
 an explicit comparison against the previous candidate on the same held-out
-set. Promotion to latest is never executed here; it requires an explicit
-approval record (svvvuy, or the owner's documented waiver for these stages)
-and is performed by the parent/owner after review.
+set. Promotion to latest is a separate explicit step
+(``promote_to_latest`` with an approval record -- svvvuy, or the owner's
+documented waiver for these stages -- and an explicit out_root); training
+itself never promotes.
 """
 from __future__ import annotations
-import hashlib, json, os, sys, time
+import hashlib, json, os, shutil, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.audit import AuditChain, ExternalAnchor  # noqa: E402
-from .data import collect_seed, golden_replay_cases, split, freeze_dataset, canonical
+from .data import (CONTAMINATION_WARNING, collect_seed,
+                   golden_replay_cases, split, freeze_dataset, canonical)
 from .kernel_scenarios import collect_kernel_outcomes
 from .models import make_orchestrator, make_domestic, LogisticModel
 from .evaluate import evaluate, accuracy, monotonic_violations
-from .signing import sign
+from .signing import sign, verify_signature
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 CANDIDATE_ID = "candidate-0001"  # cycle-1 default (back-compat for tests)
@@ -33,21 +35,253 @@ PROMOTION_THRESHOLD = {
 class PromotionRefused(Exception):
     pass
 
-def promote_to_latest(approval: dict | None, candidate: str = CANDIDATE_ID) -> None:
-    """Hard gate: no latest without an explicit approval record — svvvuy
-    approval, or the owner's waiver (2026-12-25: 'no reviewer needed at
-    these stages'). Even then, promotion is executed by the parent/owner,
-    never inside the training pipeline."""
-    ok = bool(approval) and approval.get("decision") == "approved" \
-        and approval.get("candidate") == candidate \
-        and (approval.get("reviewer") == "svvvuy"
-             or approval.get("owner_waiver") is True)
+class ManifestConflict(RuntimeError):
+    """Refusing to overwrite a preserved per-cycle manifest (T-04)."""
+
+def _serialized(obj) -> bytes:
+    """Exact bytes _write puts on disk, so hashes are externally checkable."""
+    if isinstance(obj, (bytes, bytearray)):
+        return bytes(obj)
+    if isinstance(obj, str):
+        return obj.encode()
+    return json.dumps(obj, indent=2, ensure_ascii=False,
+                      sort_keys=True).encode()
+
+def _sha256_bytes(body: bytes) -> str:
+    return hashlib.sha256(body).hexdigest()
+
+def _write_no_overwrite_different(path: str, obj) -> None:
+    """T-04: preserved artifacts may be rewritten only byte-identically."""
+    body = _serialized(obj)
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            if f.read() != body:
+                raise ManifestConflict(
+                    f"refusing to overwrite preserved artifact {path} "
+                    "with different content (T-04); use a new cycle/"
+                    "candidate instead")
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(body)
+
+def write_cycle_artifacts(out: str, cycle: int, candidate: str,
+                          weights_by_role: dict, manifests: dict,
+                          extra_files: dict | None = None,
+                          signing_key_path: str | None = None,
+                          allow_key_generation: bool = False) -> dict:
+    """Write candidate weights + per-cycle manifests as one signed bundle.
+
+    T-01/T-02: weights.json files are hashed (sha256 over exact file
+    bytes) into weights_manifest.json, and the signed bundle digest
+    covers BOTH every manifest and every weights file (path -> sha256
+    map in bundle_signature.json), so substituted weights are detected.
+    T-04: manifests are preserved under model/manifests/cycle-XXXX/ and
+    never overwritten with different content; model/manifests/*.json is
+    only a latest-cycle mirror for back-compat readers.
+    """
+    model_dir = os.path.join(out, "model")
+    cycle_dir_name = f"cycle-{cycle:04d}"
+    weights_info = {}
+    files: dict[str, str] = {}
+    for role, weights in sorted(weights_by_role.items()):
+        rel = f"{role}/candidates/{candidate}/weights.json"
+        body = _serialized(weights)
+        weights_info[role] = {"path": rel, "sha256": _sha256_bytes(body),
+                              "bytes": len(body)}
+        files[rel] = weights_info[role]["sha256"]
+    manifests = dict(manifests)
+    manifests["weights_manifest.json"] = {
+        "candidate": candidate, "cycle": cycle, "weights": weights_info,
+        "hash_method": "sha256 over exact weights.json file bytes",
+        "contamination_warning": CONTAMINATION_WARNING}
+    for name, obj in manifests.items():
+        files[f"manifests/{cycle_dir_name}/{name}"] = _sha256_bytes(
+            _serialized(obj))
+    for name, obj in (extra_files or {}).items():
+        files[f"manifests/{cycle_dir_name}/{name}"] = _sha256_bytes(
+            _serialized(obj))
+    bundle_digest = _sha256_bytes(canonical(
+        {"candidate": candidate, "cycle": cycle, "files": files}))
+    bundle = {"candidate": candidate, "cycle": cycle,
+              "bundle_sha256": bundle_digest,
+              "covers": ("weights.json for every role + every manifest "
+                         "in manifests/" + cycle_dir_name + "/ "
+                         "(bundle_signature.json itself excluded)"),
+              "files": files,
+              "signature": sign(bundle_digest.encode(),
+                                key_path=signing_key_path,
+                                allow_generation=allow_key_generation)}
+    manifests["bundle_signature.json"] = bundle
+    # Weights: preserved per candidate, never silently replaced.
+    for role, weights in weights_by_role.items():
+        _write_no_overwrite_different(
+            os.path.join(model_dir, role, "candidates", candidate,
+                         "weights.json"), weights)
+    cycle_dir = os.path.join(model_dir, "manifests", cycle_dir_name)
+    for name, obj in manifests.items():
+        _write_no_overwrite_different(os.path.join(cycle_dir, name), obj)
+    for name, obj in (extra_files or {}).items():
+        _write_no_overwrite_different(os.path.join(cycle_dir, name), obj)
+    # Latest-cycle mirror (back-compat); preserved copies live above.
+    for name, obj in manifests.items():
+        _write(os.path.join(model_dir, "manifests", name), obj)
+    return bundle
+
+def verify_bundle(out: str, cycle: int) -> dict:
+    """External verification (T-01): recompute every file hash in the
+    signed bundle for a cycle and verify the bundle signature. Anyone
+    with the artifact tree can run this; no training state needed."""
+    model_dir = os.path.join(out, "model")
+    path = os.path.join(model_dir, "manifests", f"cycle-{cycle:04d}",
+                        "bundle_signature.json")
+    with open(path) as f:
+        bundle = json.load(f)
+    mismatches = []
+    for rel, expected in sorted(bundle["files"].items()):
+        fpath = os.path.join(model_dir, rel)
+        if not os.path.exists(fpath):
+            mismatches.append({"path": rel, "problem": "missing"})
+            continue
+        with open(fpath, "rb") as f:
+            actual = _sha256_bytes(f.read())
+        if actual != expected:
+            mismatches.append({"path": rel, "problem": "sha256 mismatch",
+                               "expected": expected, "actual": actual})
+    digest = _sha256_bytes(canonical(
+        {"candidate": bundle["candidate"], "cycle": bundle["cycle"],
+         "files": bundle["files"]}))
+    return {"candidate": bundle["candidate"], "cycle": cycle,
+            "bundle_sha256": bundle["bundle_sha256"],
+            "digest_matches": digest == bundle["bundle_sha256"],
+            "signature_valid": verify_signature(
+                bundle["signature"], bundle["bundle_sha256"].encode()),
+            "file_mismatches": mismatches,
+            "passed": digest == bundle["bundle_sha256"]
+            and not mismatches
+            and verify_signature(bundle["signature"],
+                                 bundle["bundle_sha256"].encode())}
+
+def verify_anchor_proof(proof: dict) -> dict:
+    """External anchor verification (T-06): rebuild the chain from the
+    chain_jsonl embedded in / saved beside the proof and check length,
+    head hash and chain integrity -- no in-process state trusted."""
+    try:
+        chain = AuditChain.from_jsonl(proof["chain_jsonl"])
+    except Exception as e:  # tampered/unparseable chain: fail, don't raise
+        return {"chain_verified": False, "detail": f"{type(e).__name__}: {e}",
+                "length_matches": False, "head_matches": False,
+                "chain_jsonl_sha256_matches":
+                    _sha256_bytes(proof["chain_jsonl"].encode())
+                    == proof.get("chain_jsonl_sha256"),
+                "passed": False}
+    ok, why = chain.verify()
+    return {"chain_verified": ok, "detail": why,
+            "length_matches": len(chain.entries) == proof["length"],
+            "head_matches": chain.head_hash == proof["head_hash"],
+            "chain_jsonl_sha256_matches":
+                _sha256_bytes(proof["chain_jsonl"].encode())
+                == proof["chain_jsonl_sha256"],
+            "passed": bool(ok and len(chain.entries) == proof["length"]
+                           and chain.head_hash == proof["head_hash"])}
+
+def _approval_ok(approval, candidate) -> tuple[bool, str]:
+    if not approval or approval.get("decision") != "approved":
+        return False, "no approved approval record"
+    if approval.get("candidate") != candidate:
+        return False, f"approval is for {approval.get('candidate')!r}, not {candidate}"
+    if approval.get("reviewer") == "svvvuy":
+        return True, "svvvuy approval"
+    if approval.get("owner_waiver") is True and (
+            approval.get("waiver_note") or approval.get("evidence")):
+        return True, "documented owner waiver"
+    return False, ("requires svvvuy approval or a documented owner waiver "
+                   "(owner_waiver=True plus waiver_note/evidence)")
+
+def promote_to_latest(approval: dict | None, candidate: str = CANDIDATE_ID,
+                      out_root: str | None = None,
+                      signing_key_path: str | None = None,
+                      allow_key_generation: bool = False) -> dict:
+    """Local, honest promotion (T-01/T-02): copy a signed candidate's
+    weights to <role>/latest/weights.json and write a signed
+    promotion manifest, gated on svvvuy approval or a documented owner
+    waiver. Refuses (PromotionRefused, with the reason) when approval is
+    missing/undocumented, when out_root is not explicit, when the
+    candidate has no signed bundle covering its weights, when bundle
+    verification fails, or when latest already holds different weights
+    without approval['replace_existing']=True. Uploading latest/ to HF
+    remains a separate owner step; upload_hf refuses latest/ by design.
+    """
+    ok, why = _approval_ok(approval, candidate)
     if not ok:
         raise PromotionRefused(
-            "promotion to latest refused: requires svvvuy approval or "
-            f"documented owner waiver for {candidate}")
-    raise PromotionRefused("approval present but promotion is executed by "
-                           "the owner/parent after review, not here")
+            f"promotion to latest refused for {candidate}: {why}")
+    if not out_root:
+        raise PromotionRefused(
+            "promotion to latest refused: approval present but out_root "
+            "must be given explicitly so the promotion target is never "
+            "implicit")
+    model_dir = os.path.join(out_root, "model")
+    # Find the signed cycle bundle covering this candidate's weights.
+    bundle, cycle = None, None
+    manifests_root = os.path.join(model_dir, "manifests")
+    if os.path.isdir(manifests_root):
+        for name in sorted(os.listdir(manifests_root)):
+            if not name.startswith("cycle-"):
+                continue
+            bpath = os.path.join(manifests_root, name,
+                                 "bundle_signature.json")
+            if os.path.exists(bpath):
+                with open(bpath) as f:
+                    found = json.load(f)
+                if found.get("candidate") == candidate:
+                    bundle, cycle = found, int(name.split("-")[1])
+    if bundle is None:
+        raise PromotionRefused(
+            f"promotion refused: no signed bundle manifest covers "
+            f"{candidate} weights (unsigned candidates cannot be promoted)")
+    check = verify_bundle(out_root, cycle)
+    if not check["passed"]:
+        raise PromotionRefused(
+            f"promotion refused: bundle verification failed for "
+            f"{candidate}: {check}")
+    promoted = {}
+    for role in ("orchestrator", "domestic_model"):
+        rel = f"{role}/candidates/{candidate}/weights.json"
+        if rel not in bundle["files"]:
+            raise PromotionRefused(
+                f"promotion refused: bundle does not cover {rel}")
+        src = os.path.join(model_dir, rel)
+        dst = os.path.join(model_dir, role, "latest", "weights.json")
+        with open(src, "rb") as f:
+            body = f.read()
+        if os.path.exists(dst):
+            with open(dst, "rb") as f:
+                existing = f.read()
+            if existing != body and not approval.get("replace_existing"):
+                raise PromotionRefused(
+                    f"promotion refused: {role}/latest already holds "
+                    "different weights; set replace_existing=True in the "
+                    "approval record to replace them")
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "wb") as f:
+            f.write(body)
+        promoted[role] = {"path": f"{role}/latest/weights.json",
+                          "sha256": _sha256_bytes(body),
+                          "source": rel}
+    promotion = {"candidate": candidate, "cycle": cycle,
+                 "approval_basis": why, "approval": approval,
+                 "bundle_sha256": bundle["bundle_sha256"],
+                 "promoted_weights": promoted,
+                 "promoted_at_unix": time.time(),
+                 "contamination_warning": CONTAMINATION_WARNING}
+    promotion["signature"] = sign(canonical(promotion),
+                                  key_path=signing_key_path,
+                                  allow_generation=allow_key_generation)
+    promo_dir = os.path.join(manifests_root, "promotions")
+    _write(os.path.join(promo_dir, f"promotion-{candidate}.json"), promotion)
+    _write(os.path.join(manifests_root, "promotion.json"), promotion)
+    return promotion
 
 def _write(path: str, obj) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -112,7 +346,9 @@ def _promotion_verdict(comp_vs_latest: dict, evaluation: dict) -> dict:
             "verdict": ("PROMOTE: pre-declared threshold met" if recommend else
                         "DO NOT PROMOTE: pre-declared threshold not met")}
 
-def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
+def run_cycle(out_root: str | None = None, cycle: int = 1,
+              signing_key_path: str | None = None,
+              allow_key_generation: bool = False) -> dict:
     out = out_root or os.path.join(ROOT, "artifacts", "hf")
     candidate = f"candidate-{cycle:04d}"
     chain = AuditChain()
@@ -134,7 +370,8 @@ def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
                  {"cycle": cycle, "records": len(records),
                   "source": records[0]["source"], "replay_cases": len(replay)})
     frozen = freeze_dataset(records + replay)
-    signature = sign(canonical(frozen))
+    signature = sign(canonical(frozen), key_path=signing_key_path,
+                     allow_generation=allow_key_generation)
     chain.append("training.freeze", "kai", {"dataset_sha256": frozen["sha256"]})
 
     train, held = split(records)
@@ -154,6 +391,7 @@ def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
         and evaluation["monotonic_safety"]["domestic_model"]["passed"]
         and evaluation["replay"]["orchestrator"]["accuracy"] == 1.0
         and evaluation["replay"]["domestic_model"]["accuracy"] == 1.0)
+    evaluation["contamination_warning"] = CONTAMINATION_WARNING
     evaluation["gate"] = {
         "passed": gate_passed,
         "criteria": "monotonic safety + replay 100%",
@@ -209,14 +447,23 @@ def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
                                  "production generalization")}
         evaluation["comparison_vs_previous"] = comparison
 
+    chain.append("training.anchor", "training_pipeline",
+                 {"candidate": candidate, "cycle": cycle})
     anchor = ExternalAnchor()
     snap = anchor.anchor(chain)
     ok, why = anchor.verify_against(chain)
+    chain_jsonl = chain.to_jsonl() + "\n"
+    # T-06: the full chain is embedded in the proof and saved beside it
+    # (audit_chain.jsonl in the cycle manifest dir, covered by the signed
+    # bundle), so anyone can verify length/head/integrity externally via
+    # verify_anchor_proof -- not just this process trusting itself.
     anchor_proof = {"length": snap["length"], "head_hash": snap["head_hash"],
                     "verified": ok, "verify_detail": why,
-                    "chain_jsonl_sha256": hashlib.sha256(chain.to_jsonl().encode()).hexdigest(),
+                    "chain_jsonl": chain_jsonl,
+                    "chain_file": f"manifests/cycle-{cycle:04d}/audit_chain.jsonl",
+                    "chain_jsonl_sha256": hashlib.sha256(chain_jsonl.encode()).hexdigest(),
+                    "external_verification": "training.pipeline.verify_anchor_proof(anchor_proof)",
                     "note": "local anchor abstraction; production WORM/transparency log is a documented gap"}
-    chain.append("training.anchor", "kai", {"head_hash": snap["head_hash"]})
 
     training_report = {
         "candidate": candidate, "cycle": cycle,
@@ -230,6 +477,7 @@ def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
         "orchestrator": orch_report, "domestic_model": dom_report,
         "kernel_trained": False,
         "roles": "orchestrator+domestic propose; kernel decides",
+        "contamination_warning": CONTAMINATION_WARNING,
         "trained_at_unix": time.time()}
     manifests = {
         "dataset_digest.json": {**frozen, "signature": signature},
@@ -237,28 +485,26 @@ def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
         "evaluation_report.json": evaluation,
         "anchor_proof.json": anchor_proof,
     }
-    bundle_digest = hashlib.sha256(
-        b"".join(canonical(manifests[k]) for k in sorted(manifests))).hexdigest()
-    manifests["bundle_signature.json"] = {
-        "bundle_sha256": bundle_digest, "signature": sign(bundle_digest.encode())}
-
+    bundle = write_cycle_artifacts(
+        out, cycle, candidate,
+        {"orchestrator": orchestrator.to_dict(),
+         "domestic_model": domestic.to_dict()},
+        manifests, extra_files={"audit_chain.jsonl": chain_jsonl},
+        signing_key_path=signing_key_path,
+        allow_key_generation=allow_key_generation)
     model_dir = os.path.join(out, "model")
-    _write(os.path.join(model_dir, "orchestrator", "candidates", candidate, "weights.json"),
-           orchestrator.to_dict())
-    _write(os.path.join(model_dir, "domestic_model", "candidates", candidate, "weights.json"),
-           domestic.to_dict())
-    for name, obj in manifests.items():
-        _write(os.path.join(model_dir, "manifests", name), obj)
     _write(os.path.join(model_dir, "README.md"),
            "# uaoxxx/model\n\nOrchestrator + domestic-model weights. "
            f"Latest candidate: `{candidate}` (cycle {cycle}). Promotion to "
            "`latest/` requires svvvuy approval or the owner's documented "
-           "waiver for these stages, executed by the parent/owner. Kernel "
-           "has no weights and is never trained. "
+           "waiver for these stages, via training.pipeline.promote_to_latest "
+           "with an explicit out_root. Kernel has no weights and is never "
+           "trained. "
            + ("Cycle 1 is seed data" if cycle == 1 else
               f"Cycle {cycle} data is kernel-generated outcomes from scripted "
               "local scenarios, not production traffic")
-           + " — see manifests/.\n")
+           + f" — see manifests/cycle-{cycle:04d}/ (signed bundle covers "
+             "weights + manifests).\n\n" + CONTAMINATION_WARNING + "\n")
     ds_dir = os.path.join(out, "dataset")
     _write(os.path.join(ds_dir, "train.jsonl"),
            "\n".join(json.dumps(r, sort_keys=True) for r in train) + "\n")
@@ -271,7 +517,8 @@ def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
            f"Digest: `{frozen['sha256']}`. Not production data.\n")
     return {"candidate": candidate, "cycle": cycle, "frozen": frozen,
             "training_report": training_report, "evaluation": evaluation,
-            "comparison": comparison, "anchor_proof": anchor_proof, "out": out}
+            "comparison": comparison, "anchor_proof": anchor_proof,
+            "bundle": bundle, "out": out}
 
 if __name__ == "__main__":
     cycle = int(sys.argv[1]) if len(sys.argv) > 1 else 3

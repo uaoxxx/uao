@@ -51,8 +51,21 @@ FEATURE_PROVENANCE = {
         "authority_not_expired": "authority.expires_at vs now (pre-submit)",
         "authority_budget_covers": "authority.budget vs effect.cost",
         "delegation_valid": "attenuation check over presented delegation chain",
-        "operation_known": "effect.operation in policy known-operations set",
-        "approval_required": "policy constants applied to effect risk/cost",
+        # T-05 fix: read from the deciding Kernel instance's PolicyEngine
+        # registry (kernel.policy.known_operations, minus denied_operations;
+        # OPERATION_RISK keys if the kernel provides that map), NOT from
+        # training's static OPERATIONS list. Cycles 4-6 were measured with
+        # the old static list and are contaminated -- see
+        # CONTAMINATION_WARNING below.
+        "operation_known": ("effect.operation recognised by the deciding "
+                            "kernel's PolicyEngine: in kernel.policy."
+                            "known_operations AND with a risk floor in "
+                            "kernel.policy.operation_min_risk "
+                            "(uaoxxx.policy.OPERATION_MIN_RISK), and not "
+                            "in kernel.policy.denied_operations"),
+        "approval_required": ("kernel.policy.approval_risk_threshold / "
+                              "max_cost_without_approval applied to effect "
+                              "risk/cost"),
         "approval_present": "approval_id presented or not",
         "approval_distinct_human": "approval record approver vs requester human ids",
         "approval_fingerprint_match": "approval record fingerprint vs effect fingerprint",
@@ -61,6 +74,18 @@ FEATURE_PROVENANCE = {
     }.items()
 }
 assert set(FEATURE_PROVENANCE) == set(FEATURES_V3)
+
+# T-05 contamination warning, embedded in every training output/report
+# produced from now on (docs are the parent's job; artifacts carry it too).
+CONTAMINATION_WARNING = (
+    "CONTAMINATION (audit T-05): cycle 4-6 shift/threshold results were "
+    "measured while operation_known was computed from training's static "
+    "OPERATIONS list instead of the kernel policy registry, so it was 0 "
+    "for 100% of shift/validation records including kernel-executed ones. "
+    "The cycle 4 'collapse' and cycle 5-6 threshold re-tuning conclusions "
+    "are contaminated and must be re-measured with the fixed feature "
+    "before they are relied on; candidate-0004/0005/0006 weights and the "
+    "promoted candidate-0004 threshold inherit this contamination.")
 CONTEXTS = ["human", "company", "industrial", "model", "tool", "agent"]
 ACTOR_TYPES = ["human", "machine", "institution"]
 
@@ -94,7 +119,7 @@ def collect_seed(n: int = 600, seed: int = 20261225) -> list[dict]:
             "actor_type": ACTOR_TYPES[i % len(ACTOR_TYPES)],
             "features": f, "label": _label(f, rng),
         })
-    return records
+    return assign_unique_ids(records, f"seed{seed}")
 
 def golden_replay_cases() -> list[dict]:
     """Hand-fixed replay cases: obvious accepts / obvious rejects that a
@@ -132,23 +157,62 @@ def golden_replay_cases() -> list[dict]:
                   approval_fingerprint_match=0.0, approval_usable=0.0)
               for i in range(4)]
     cases += [rec(30 + i, 1, risk=0.33) for i in range(4)]
-    return cases
+    return assign_unique_ids(cases, "replay")
+
+def canonical(obj) -> bytes:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
+
+class DuplicateRecordId(ValueError):
+    """Same record id carrying different content (audit T-11)."""
+
+def record_content_sha256(record: dict) -> str:
+    """Hash of the full record content, excluding the id itself."""
+    return hashlib.sha256(
+        canonical({k: v for k, v in record.items() if k != "id"})).hexdigest()
+
+def validate_unique_ids(records: list[dict]) -> None:
+    """T-11: an id reused with different content is a hard error, never a
+    silent alias. Exact duplicates (same id, same content) are allowed
+    here and left to explicit dedup where wanted."""
+    seen: dict[str, str] = {}
+    for r in records:
+        digest = record_content_sha256(r)
+        prior = seen.setdefault(r["id"], digest)
+        if prior != digest:
+            raise DuplicateRecordId(
+                f"record id {r['id']!r} reused with different content "
+                f"({prior[:12]}... vs {digest[:12]}...); ids must be "
+                "unique across cycles (namespace + content hash)")
+
+def assign_unique_ids(records: list[dict], namespace: str) -> list[dict]:
+    """T-11: rewrite ids as ``<namespace>-<index>-<content-hash>`` so the
+    same scenario index in different cycles/seeds can never collide, and
+    identical content under one namespace is recognisable. Mutates and
+    returns the list (records are freshly collected at call sites)."""
+    for i, r in enumerate(records):
+        r["id"] = f"{namespace}-{i:04d}-{record_content_sha256(r)[:12]}"
+    validate_unique_ids(records)
+    return records
 
 def split(records: list[dict]) -> tuple[list, list]:
     """Deterministic 80/20 train/held-out split by id hash."""
+    validate_unique_ids(records)
     train, held = [], []
     for r in records:
         h = int(hashlib.sha256(r["id"].encode()).hexdigest()[:8], 16)
         (held if h % 5 == 0 else train).append(r)
     return train, held
 
-def canonical(obj) -> bytes:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
-
 def freeze_dataset(records: list[dict]) -> dict:
-    body = b"\n".join(canonical(r) for r in sorted(records, key=lambda r: r["id"]))
+    """Order-independent dataset fingerprint (T-12): records are sorted
+    by their full canonical content, not by (previously non-unique) id,
+    so any input permutation of the same set yields the same sha256."""
+    validate_unique_ids(records)
+    body = b"\n".join(sorted(canonical(r) for r in records))
     sources = sorted({r["source"] for r in records})
     return {"sha256": hashlib.sha256(body).hexdigest(),
+            "digest_method": ("sha256 over canonical records sorted by "
+                              "full record content (order-independent)"),
             "records": len(records),
             "sources": sources,
             "source_counts": {src: sum(1 for r in records if r["source"] == src)
@@ -156,4 +220,5 @@ def freeze_dataset(records: list[dict]) -> dict:
             "seed_only": sources == ["seed_synthetic"] or
                          set(sources) <= {"seed_synthetic", "golden_replay"},
             "kernel_generated": "kernel_generated_outcome" in sources,
-            "production_data": False}
+            "production_data": False,
+            "contamination_warning": CONTAMINATION_WARNING}

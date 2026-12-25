@@ -25,8 +25,12 @@ instrumentation, not archaeology:
   records through a strict output allowlist. ``unknown_outcome`` that was
   never reconciled with verified evidence is EXCLUDED from training and
   counted separately. It is never labelled by guessing.
-* Privacy: actor/resource/effect identifiers are salted hashes (salt in
-  ~/workspace/uaoxxx-signing/, mode 600, outside the repo). Request
+* Privacy: actor/resource/effect identifiers are salted hashes (salt
+  default ~/workspace/uaoxxx-signing/operational_salt, mode 600, outside
+  the repo; injectable via salt_path=/UAOXXX_OPERATIONAL_SALT_PATH and
+  NEVER generated silently -- explicit allow_salt_generation /
+  UAOXXX_ALLOW_SALT_GENERATION=1 / --allow-salt-generation only, T-14).
+  Request
   parameters, secrets, and any non-allowlisted audit field never reach
   the output -- a planted sensitive field is dropped by construction
   and covered by a test.
@@ -57,11 +61,25 @@ from uaoxxx.kernel import Kernel  # noqa: E402
 from uaoxxx.shell import DEFAULT_CONTEXTS, MockAdapter  # noqa: E402
 from uaoxxx.store import AuditStore  # noqa: E402
 
-from .data import FEATURES_V3, canonical  # noqa: E402
-from .kernel_scenarios import OPERATIONS, RESOURCES, REVERSIBILITY, RISKS, extract_decisive_features  # noqa: E402
+from .data import (CONTAMINATION_WARNING, FEATURES_V3, canonical,  # noqa: E402
+                   record_content_sha256, validate_unique_ids)
+from .kernel_scenarios import (OPERATIONS, RESOURCES, REVERSIBILITY,  # noqa: E402
+                               RISKS, aligned_context_pack,
+                               extract_decisive_features,
+                               signed_approve, signed_evidence)
 from .signing import KEY_DIR, sign  # noqa: E402
 
 SALT_PATH = os.path.join(KEY_DIR, "operational_salt")
+ENV_SALT_PATH = "UAOXXX_OPERATIONAL_SALT_PATH"
+ENV_ALLOW_SALT_GENERATION = "UAOXXX_ALLOW_SALT_GENERATION"
+
+
+class SaltMissing(RuntimeError):
+    """Raised instead of silently generating a hashing salt (T-14)."""
+
+
+def resolve_salt_path(salt_path: str | None = None) -> str:
+    return salt_path or os.environ.get(ENV_SALT_PATH) or SALT_PATH
 # Output allowlist: the ONLY fields a training record may carry.
 ALLOWED_RECORD_FIELDS = {
     "id", "source", "timestamp", "context", "actor_type", "actor_hash",
@@ -82,11 +100,21 @@ class QualityGateError(RuntimeError):
     """Raised loudly when operational data is not fit to train on."""
 
 
-def _load_or_create_salt(path: str = SALT_PATH) -> bytes:
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+def _load_salt(path: str | None = None,
+               allow_generation: bool = False) -> bytes:
+    path = resolve_salt_path(path)
     if os.path.exists(path):
         with open(path, "rb") as f:
             return f.read().strip()
+    if not (allow_generation
+            or os.environ.get(ENV_ALLOW_SALT_GENERATION) == "1"):
+        raise SaltMissing(
+            f"operational hashing salt not found at {path}; refusing to "
+            "generate one silently (T-14). Provision the existing salt, "
+            "pass salt_path=/UAOXXX_OPERATIONAL_SALT_PATH, or opt in "
+            "explicitly with allow_salt_generation=True / "
+            "UAOXXX_ALLOW_SALT_GENERATION=1 / --allow-salt-generation.")
+    os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
     salt = os.urandom(32).hex().encode()
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
@@ -124,10 +152,12 @@ class OperationalRecorder:
     Nothing else about the kernel changes; the kernel still decides.
     """
 
-    def __init__(self, kernel: Kernel, salt_path: str = SALT_PATH,
-                 source: str = "operational"):
+    def __init__(self, kernel: Kernel, salt_path: str | None = None,
+                 source: str = "operational",
+                 allow_salt_generation: bool = False):
         self.kernel = kernel
-        self.salt = _load_or_create_salt(salt_path)
+        self.salt = _load_salt(salt_path,
+                               allow_generation=allow_salt_generation)
         self.source = source
         self._actor_hist: dict[str, list[int]] = {}    # ok, total (prior only)
         self._adapter_hist: dict[str, list[int]] = {}  # bad, total (prior only)
@@ -238,12 +268,13 @@ def _sanitize_features(raw) -> dict | None:
     return out
 
 
-def extract_records(chain: AuditChain, salt_path: str = SALT_PATH):
+def extract_records(chain: AuditChain, salt_path: str | None = None,
+                    allow_salt_generation: bool = False):
     """Audit chain -> (training records, stats). Fail closed on tamper."""
     ok, why = chain.verify()
     if not ok:
         raise QualityGateError(f"audit chain verification failed: {why}")
-    salt = _load_or_create_salt(salt_path)
+    salt = _load_salt(salt_path, allow_generation=allow_salt_generation)
     contexts, outcomes, reconciled, appeals = {}, {}, {}, {}
     for e in chain.entries:
         d = e.detail if isinstance(e.detail, dict) else {}
@@ -306,10 +337,14 @@ def extract_records(chain: AuditChain, salt_path: str = SALT_PATH):
             "label_source": label_source,
             "outcome_status": status,
         }
+        # T-11: same effect id in another chain/cycle with different
+        # content must not alias this record.
+        record["id"] = record["id"] + "-" + record_content_sha256(record)[:12]
         assert set(record) <= ALLOWED_RECORD_FIELDS
         records.append(record)
         stats["label_sources"][label_source] = \
             stats["label_sources"].get(label_source, 0) + 1
+    validate_unique_ids(records)
     records.sort(key=lambda r: (r["timestamp"], r["id"]))
     stats["records"] = len(records)
     stats["audit_entries"] = len(chain.entries)
@@ -389,7 +424,10 @@ def freeze_operational(records: list[dict], out_dir: str,
                        production_data: bool = False,
                        min_records: int = 500, min_per_class: int = 50,
                        min_minority_fraction: float = 0.05,
-                       extraction_stats: dict | None = None) -> dict:
+                       extraction_stats: dict | None = None,
+                       signing_key_path: str | None = None,
+                       allow_key_generation: bool = False) -> dict:
+    validate_unique_ids(records)
     deduped, removed = dedup_records(records)
     failures = check_gates(deduped, min_records, min_per_class,
                            min_minority_fraction)
@@ -407,7 +445,8 @@ def freeze_operational(records: list[dict], out_dir: str,
                         "accept": sum(r["label"] for r in part),
                         "time_range": [part[0]["timestamp"], part[-1]["timestamp"]]
                         if part else None}
-    body = b"\n".join(canonical(r) for r in deduped)
+    # T-12: sorted by full canonical content, order-independent.
+    body = b"\n".join(sorted(canonical(r) for r in deduped))
     digest = hashlib.sha256(body).hexdigest()
     manifest = {
         "kind": "operational_dataset",
@@ -423,9 +462,11 @@ def freeze_operational(records: list[dict], out_dir: str,
         "record_field_allowlist": sorted(ALLOWED_RECORD_FIELDS),
         "frozen_at_unix": time.time(),
         "upload": "dry-run only; no upload performed by this module",
+        "contamination_warning": CONTAMINATION_WARNING,
     }
-    manifest["signature"] = sign(canonical({"sha256": digest,
-                                            "records": len(deduped)}))
+    manifest["signature"] = sign(
+        canonical({"sha256": digest, "records": len(deduped)}),
+        key_path=signing_key_path, allow_generation=allow_key_generation)
     with open(os.path.join(out_dir, "manifest.json"), "w") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
     return manifest
@@ -442,7 +483,9 @@ def load_chain(path: str) -> AuditChain:
         store.close()
 
 
-def run_local_gateway_demo(n: int = 900, seed: int = 20261227):
+def run_local_gateway_demo(n: int = 900, seed: int = 20261227,
+                           salt_path: str | None = None,
+                           allow_salt_generation: bool = False):
     """Local end-to-end proof: real gateway submissions through the
     recorder, producing a real audit chain. This is LOCAL TEST data
     (scripted scenarios), explicitly not production traffic."""
@@ -450,7 +493,9 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227):
     kernel = Kernel()
     kernel.adapters["ambiguous"] = MockAdapter(fail_mode="ambiguous")
     kernel.adapters["error"] = MockAdapter(fail_mode="error")
-    recorder = OperationalRecorder(kernel, source="operational_local_test")
+    recorder = OperationalRecorder(
+        kernel, salt_path=salt_path, source="operational_local_test",
+        allow_salt_generation=allow_salt_generation)
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
     for i in range(24):
@@ -461,10 +506,12 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227):
             keys[pid] = ActorKey()
             pub = keys[pid].public_key_hex
         principals.append(kernel.register_principal(Principal(
-            pid, kind, human_identity_id=f"human-{i}" if kind == "human" else None,
+            pid, kind, human_identity_id=f"human-{i}",
             public_key_ed25519=pub)))
+    approver_key = ActorKey()
     approver = kernel.register_principal(
-        Principal("approver-1", "human", human_identity_id="human-approver"))
+        Principal("approver-1", "human", human_identity_id="human-approver",
+                  public_key_ed25519=approver_key.public_key_hex))
     counts = {}
     for i in range(n):
         principal = principals[rng.randrange(len(principals))]
@@ -476,6 +523,9 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227):
         adapter_name = rng.choice(
             ["mock"] * 4 + ["mcp", "company", "openai_compatible"] * 2
             + ["human", "ambiguous", "error"])
+        context_pack = aligned_context_pack(context_pack, operation,
+                                            adapter_name, rng)
+        kernel.shell.context = context_pack
         cost = round(rng.choice([0, 5, 20, 50, 90, 90, 150, 400]), 2)
         budget = rng.choice([100.0, 500.0, 1000.0, 1000.0])
         authority = None
@@ -496,8 +546,9 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227):
         if rng.random() < 0.72:
             try:
                 who = principal if rng.random() < 0.15 else approver
-                approval_id = kernel.approvals.approve(
-                    effect, principal, who).approval_id
+                approval_id = signed_approve(
+                    kernel, effect, principal, who,
+                    approver_key if who is approver else keys.get(who.principal_id)).approval_id
             except Exception:
                 approval_id = None
         signature_hex = None
@@ -515,8 +566,9 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227):
         if result.status == "unknown_outcome" and rng.random() < 0.6:
             resolution = "executed" if rng.random() < 0.7 else "not_executed"
             recorder.record_reconciliation(
-                effect, Evidence(f"ev-{i}", "receipt", effect.effect_id,
-                                 {"resolution": resolution}, verified=True),
+                effect, signed_evidence(f"ev-{i}", "receipt",
+                                        effect.effect_id,
+                                        {"resolution": resolution}),
                 resolution)
         elif result.status == "denied" and rng.random() < 0.03:
             recorder.record_appeal(effect.effect_id, "accept", verified=True)
@@ -530,6 +582,13 @@ def main(argv=None) -> int:
         sp = sub.add_parser(name)
         sp.add_argument("--db", required=True,
                         help="SQLite audit store path or audit .jsonl")
+        sp.add_argument("--salt-path", default=None,
+                        help="hashing salt location (default: "
+                             "UAOXXX_OPERATIONAL_SALT_PATH or "
+                             "~/workspace/uaoxxx-signing/operational_salt)")
+        sp.add_argument("--allow-salt-generation", action="store_true",
+                        help="explicitly generate the salt if missing "
+                             "(never generated silently, T-14)")
         if name == "collect":
             sp.add_argument("--out", required=True)
         if name == "freeze":
@@ -540,7 +599,13 @@ def main(argv=None) -> int:
                             help="assert this is real production audit data")
     args = p.parse_args(argv)
     chain = load_chain(args.db)
-    records, stats = extract_records(chain)
+    try:
+        records, stats = extract_records(
+            chain, salt_path=args.salt_path,
+            allow_salt_generation=args.allow_salt_generation)
+    except SaltMissing as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 2
     if args.cmd == "collect":
         with open(args.out, "w") as f:
             for r in records:

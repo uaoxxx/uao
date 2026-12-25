@@ -63,6 +63,10 @@ class LogisticModel:
         # (orchestrator val 59.8% end-only vs 79.9% projected, same data).
         n = sum((class_weight or {}).get(r["label"], 1.0) for r in records)
         clamped_ever: set[str] = set()
+        # T-08: record sign violations BEFORE projection each epoch, so the
+        # monotonic check is not a tautology -- the report shows what the
+        # unconstrained gradient wanted and projection had to clamp.
+        pre_projection: dict[str, dict] = {}
         for _ in range(epochs):
             grad = {f: 0.0 for f in self.features}
             gbias, gadapt = 0.0, {c: 0.0 for c in self.context_adapter}
@@ -79,13 +83,25 @@ class LogisticModel:
             self.bias -= lr * gbias / n
             for c in self.context_adapter:
                 self.context_adapter[c] -= lr * gadapt[c] / n
+            for f, sign in SAFE_SIGNS.items():
+                if f in self.weights and self.weights[f] * sign < 0:
+                    entry = pre_projection.setdefault(
+                        f, {"epochs_violating": 0, "max_magnitude": 0.0})
+                    entry["epochs_violating"] += 1
+                    entry["max_magnitude"] = max(
+                        entry["max_magnitude"], abs(self.weights[f]))
             if projected:
                 clamped_ever.update(self._project_monotonic())
         clamped = sorted(clamped_ever | set(self._project_monotonic()))
         return {"epochs": epochs, "lr": lr, "projected": projected,
                 "class_weight": class_weight,
                 "train_records": len(records),
-                "monotonic_clamped_features": clamped}
+                "monotonic_clamped_features": clamped,
+                "monotonic_pre_projection_violations": pre_projection,
+                "monotonic_note": ("sign constraints are guaranteed "
+                                   "structurally by projection; "
+                                   "pre-projection violations above are "
+                                   "what unconstrained training wanted")}
 
     def _project_monotonic(self) -> list[str]:
         clamped = []

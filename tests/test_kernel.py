@@ -5,16 +5,24 @@ from uaoxxx.client import ActorKey
 from uaoxxx.crypto import verify_ed25519, verify_sshsig
 from uaoxxx.delegation import DelegationAuthority, attenuation_violations
 from uaoxxx.errors import *
+from uaoxxx.approvals import approval_signing_message
 from uaoxxx.kernel import Kernel
-from uaoxxx.shell import MockAdapter
+from uaoxxx.shell import ContextPack, MockAdapter
 
 def make_kernel():
     k = Kernel()
     key = ActorKey()
     alice = k.register_principal(Principal("alice", "agent", "human-alice", key.public_key_hex))
-    bob = k.register_principal(Principal("bob", "human", "human-bob"))
+    bob_key = ActorKey()
+    bob = k.register_principal(Principal("bob", "human", "human-bob", bob_key.public_key_hex))
+    k._bob_key = bob_key
+    k.shell.context = ContextPack("company", "company", ["mock", "company"], ["echo", "read", "pay"])
     auth = k.grant("alice", ["echo", "pay", "read"], resources=["r1"], risk_ceiling="R3")
     return k, key, alice, bob, auth
+
+def approve_signed(k, e, alice, bob):
+    sig = k._bob_key.sign(approval_signing_message(e, alice.principal_id, bob.principal_id))
+    return k.approvals.approve(e, alice, bob, signature_hex=sig)
 
 def signed(key, effect):
     return key.sign(canonical_json({"fingerprint": effect.request_fingerprint()}))
@@ -62,7 +70,7 @@ class TestDelegation(unittest.TestCase):
     def test_attenuated_child_ok_and_depth_decreases(self):
         child = self.d.delegate(self.parent, "child", operations=["echo"], budget=10)
         self.assertEqual(child.max_depth, 2)
-        self.assertTrue(self.d.verify_chain([self.parent, child]))
+        self.assertTrue(self.d.verify_chain([self.parent, child], expected_root=self.parent))
     def test_every_expansion_dimension_rejected(self):
         cases = [
             dict(operations=["echo", "pay", "admin"]),
@@ -82,7 +90,7 @@ class TestDelegation(unittest.TestCase):
     def test_chain_expansion_detected(self):
         bad = Authority("b", "c", frozenset({"echo", "pay", "x"}), frozenset(),
                         time.time() + 60, 1.0, 2, 1, "R1")
-        self.assertFalse(self.d.verify_chain([self.parent, bad]))
+        self.assertFalse(self.d.verify_chain([self.parent, bad], expected_root=self.parent))
         self.assertTrue(attenuation_violations(self.parent, bad))
 
 class TestGateway(unittest.TestCase):
@@ -119,7 +127,7 @@ class TestGateway(unittest.TestCase):
         e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {"amt": 5}, 5, "R3")
         r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
         self.assertEqual(r.status, "denied")  # no approval presented
-        approval = k.approvals.approve(e, alice, bob)
+        approval = approve_signed(k, e, alice, bob)
         r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e),
                              approval_id=approval.approval_id)
         self.assertEqual(r.status, "executed")
@@ -136,7 +144,7 @@ class TestGateway(unittest.TestCase):
         k, key, alice, bob, auth = make_kernel()
         e1 = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {"amt": 5}, 5, "R3")
         e2 = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {"amt": 5000}, 5, "R3")
-        a = k.approvals.approve(e1, alice, bob)
+        a = approve_signed(k, e1, alice, bob)
         with self.assertRaises(ApprovalError): k.approvals.consume(a.approval_id, e2)
     def test_unknown_outcome_no_retry_until_verified_evidence(self):
         k, key, alice, bob, auth = make_kernel()
@@ -150,7 +158,8 @@ class TestGateway(unittest.TestCase):
         unverified = Evidence("ev1", "receipt", e.effect_id, {}, verified=False)
         with self.assertRaises(UnknownOutcomeError):
             k.reconciler.reconcile(e, unverified, "executed")
-        verified = Evidence("ev2", "receipt", e.effect_id, {"tx": "1"}, verified=True)
+        ev = Evidence("ev2", "receipt", e.effect_id, {"tx": "1"})
+        verified = ev.with_verification(key.public_key_hex, key.sign(ev.signing_message()))
         k.reconciler.reconcile(e, verified, "executed")
         self.assertEqual(e.status, "reconciled")
         k.reconciler.assert_retry_allowed(e)  # no raise after reconciliation

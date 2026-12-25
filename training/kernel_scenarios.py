@@ -15,10 +15,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Authority, Effect, Evidence, Principal, canonical_json  # noqa: E402
 from uaoxxx.client import ActorKey  # noqa: E402
 from uaoxxx.kernel import Kernel  # noqa: E402
-from uaoxxx.shell import DEFAULT_CONTEXTS, MockAdapter  # noqa: E402
+from uaoxxx.shell import DEFAULT_CONTEXTS, ContextPack, MockAdapter  # noqa: E402
+from uaoxxx.approvals import approval_signing_message  # noqa: E402
 from uaoxxx.crypto import verify_ed25519  # noqa: E402
-from .data import CONTEXTS  # noqa: E402
+from .data import CONTEXTS, assign_unique_ids  # noqa: E402
 
+# Scenario-generation axis only. NOT the source of operation_known (T-05):
+# that feature reads kernel.policy.known_operations of the deciding kernel.
 OPERATIONS = ["echo", "read", "write", "approve", "pay", "notify",
               "actuate", "issue", "complete", "embed", "delegate"]
 REVERSIBILITY = {"echo": 1.0, "read": 1.0, "notify": 0.5, "complete": 0.5,
@@ -29,7 +32,81 @@ RESOURCES = ["db:records", "file:report", "net:webhook", "device:valve",
 ADAPTERS = ["mock", "mcp", "openai_compatible", "company", "human",
             "ambiguous", "error"]
 RISKS = ["R0", "R1", "R2", "R3"]
+_SCENARIO_ATTESTER = None
 
+def signed_approve(kernel, effect, principal, approver, approver_key=None):
+    """Approval with a real approver signature when a key is available
+    (kernel K-20: R2+ approvals require a registered approver key)."""
+    sig = None
+    if approver_key is not None:
+        sig = approver_key.sign(approval_signing_message(
+            effect, principal.principal_id, approver.principal_id))
+    return kernel.approvals.approve(effect, principal, approver, signature_hex=sig)
+
+def signed_evidence(evidence_id, kind, subject_id, payload):
+    """Evidence with a real Ed25519 signature from an ephemeral scenario
+    attester key. The kernel no longer accepts self-declared
+    verified=True (audit A-02), and neither do these generators."""
+    global _SCENARIO_ATTESTER
+    if _SCENARIO_ATTESTER is None:
+        _SCENARIO_ATTESTER = ActorKey()
+    ev = Evidence(evidence_id, kind, subject_id, payload)
+    return ev.with_verification(
+        _SCENARIO_ATTESTER.public_key_hex,
+        _SCENARIO_ATTESTER.sign(ev.signing_message()))
+
+def aligned_context_pack(pack, operation, adapter_name, rng,
+                         align_prob: float = 0.85):
+    """Scenario shell configuration under the enforced context pack
+    (kernel K-18): a deployment's pack contains the operations/adapters
+    it serves, so most scenarios run in a pack extended to cover the
+    presented operation+adapter; the rest keep the cycled pack as-is and
+    are denied for context mismatch (context_match feature captures it).
+    Without this, ~99% of scenarios deny at the context gate and the
+    labels carry no signal about anything else."""
+    if rng.random() >= align_prob:
+        return pack
+    if operation in pack.operations and adapter_name in pack.adapters:
+        return pack
+    return ContextPack(pack.name, pack.environment,
+                       sorted(set(pack.adapters) | {adapter_name}),
+                       sorted(set(pack.operations) | {operation}),
+                       dict(pack.config))
+
+
+def kernel_known_operations(kernel) -> set:
+    """The single source of truth for operation_known (T-05): what the
+    deciding Kernel instance's PolicyEngine will actually recognise --
+    in ``kernel.policy.known_operations``, with a kernel risk floor in
+    ``kernel.policy.operation_min_risk`` (uaoxxx.policy.OPERATION_MIN_RISK
+    by default; an operation without a floor is denied as unknown), and
+    not in ``denied_operations``. Training's static OPERATIONS list is
+    only a scenario-generation axis, never the feature source."""
+    policy = kernel.policy
+    known = set(getattr(policy, "known_operations", set()) or set())
+    floors = getattr(policy, "operation_min_risk", None)
+    if floors is None:
+        try:
+            from uaoxxx.policy import OPERATION_MIN_RISK
+            floors = OPERATION_MIN_RISK
+        except Exception:
+            floors = None
+    if floors is not None:
+        known &= set(floors)
+    known -= set(getattr(policy, "denied_operations", set()) or set())
+    return known
+
+def onboard_operations(kernel, operations, floors: dict | None = None):
+    """Register scenario operations with the kernel the way a deployment
+    would: known_operations plus a risk floor each (default R1, or the
+    given floor). Without the floor the kernel denies them as unknown,
+    which is exactly the T-05 trap in reverse."""
+    for op in operations:
+        kernel.policy.known_operations.add(op)
+        if hasattr(kernel.policy, "operation_min_risk"):
+            kernel.policy.operation_min_risk.setdefault(
+                op, (floors or {}).get(op, "R1"))
+    return kernel
 
 def extract_decisive_features(kernel, principal, authority, effect,
                               adapter_name, signature_hex, approval_id,
@@ -61,8 +138,7 @@ def extract_decisive_features(kernel, principal, authority, effect,
         "authority_covers_operation":
             1.0 if a and effect.operation in a.operations else 0.0,
         "authority_covers_resource":
-            1.0 if a and (effect.resource is None or not a.resources
-                          or effect.resource in a.resources) else 0.0,
+            1.0 if a and (effect.resource is None or effect.resource in a.resources) else 0.0,
         "authority_risk_headroom":
             round((RISKS.index(a.risk_ceiling) - RISKS.index(effect.risk) + 3) / 6.0, 4)
             if a else 0.0,
@@ -70,10 +146,14 @@ def extract_decisive_features(kernel, principal, authority, effect,
         "authority_budget_covers": 1.0 if a and effect.cost <= a.budget else 0.0,
         "delegation_valid":
             1.0 if not delegation_chain
-            or kernel.gateway.delegation.verify_chain(delegation_chain) else 0.0,
-        "operation_known": 1.0 if effect.operation in OPERATIONS else 0.0,
+            or kernel.gateway.delegation.verify_chain(delegation_chain, expected_root=delegation_chain[0]) else 0.0,
+        "operation_known":
+            1.0 if effect.operation in kernel_known_operations(kernel) else 0.0,
         "approval_required":
-            1.0 if RISKS.index(effect.risk) >= 2 or effect.cost > 100.0 else 0.0,
+            1.0 if (RISKS.index(effect.risk)
+                    >= RISKS.index(kernel.policy.approval_risk_threshold)
+                    or effect.cost
+                    > kernel.policy.max_cost_without_approval) else 0.0,
         "approval_present": 1.0 if approval_id else 0.0,
         "approval_distinct_human":
             1.0 if approval and approval.approver_human_id
@@ -86,7 +166,9 @@ def extract_decisive_features(kernel, principal, authority, effect,
     }
 
 def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
-                            cycle: int = 2) -> tuple[list[dict], dict]:
+                            cycle: int = 2,
+                            id_namespace: str | None = None
+                            ) -> tuple[list[dict], dict]:
     rng = random.Random(seed)
     kernel = Kernel()
     kernel.adapters["ambiguous"] = MockAdapter(fail_mode="ambiguous")
@@ -104,10 +186,12 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
             keys[pid] = ActorKey()
             pub = keys[pid].public_key_hex
         p = Principal(pid, kind,
-                      human_identity_id=f"human-{i}" if kind == "human" else None,
+                      human_identity_id=f"human-{i}",  # operator human for non-humans (SoD)
                       public_key_ed25519=pub)
         principals.append(kernel.register_principal(p))
-    approver = Principal("approver-1", "human", human_identity_id="human-approver")
+    approver_key = ActorKey()
+    approver = Principal("approver-1", "human", human_identity_id="human-approver",
+                         public_key_ed25519=approver_key.public_key_hex)
     kernel.register_principal(approver)
 
     history = {p.principal_id: [0, 0] for p in principals}      # ok, total
@@ -123,6 +207,9 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
         resource = rng.choice(RESOURCES)
         adapter_name = rng.choice(["mock"]*4+["mcp","company","openai_compatible"]*2+["human","ambiguous","error"]
                                   + (["nonexistent_adapter"] if cycle >= 3 else []))
+        context_pack = aligned_context_pack(context_pack, operation,
+                                            adapter_name, rng)
+        kernel.shell.context = context_pack
         cost = round(rng.choice([0, 5, 20, 50, 90, 90, 150, 400]), 2)
         budget = rng.choice([100.0, 500.0, 1000.0, 1000.0])
         maturity = rng.choice([0, 1, 2, 3, 4, 5]) / 5.0
@@ -176,18 +263,18 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
                     # Approval bound to a DIFFERENT effect: fingerprint mismatch.
                     other = Effect(f"other-{i}", operation, principal.principal_id,
                                    resource=resource, cost=cost, risk=risk)
-                    approval_id = kernel.approvals.approve(other, principal, approver).approval_id
+                    approval_id = signed_approve(kernel, other, principal, approver, approver_key).approval_id
                     approval_state = "fingerprint_mismatch"
                 elif variant < 0.14:
-                    rec = kernel.approvals.approve(effect, principal, approver)
+                    rec = signed_approve(kernel, effect, principal, approver, approver_key)
                     rec.expires_at = time.time() - 1  # expired before presentation
                     approval_id, approval_state = rec.approval_id, "expired"
                 elif variant < 0.20:
-                    rec = kernel.approvals.approve(effect, principal, approver)
+                    rec = signed_approve(kernel, effect, principal, approver, approver_key)
                     rec.used = True  # already consumed: single-use violation
                     approval_id, approval_state = rec.approval_id, "already_used"
                 else:
-                    approval_id = kernel.approvals.approve(effect, principal, who).approval_id
+                    approval_id = signed_approve(kernel, effect, principal, who, approver_key if who is approver else keys.get(who.principal_id)).approval_id
                     approval_state = "distinct_human"
             except Exception:
                 approval_state = "self_approval_refused"
@@ -234,8 +321,9 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
             if r < 0.45:
                 resolution = "executed" if rng.random() < 0.7 else "not_executed"
                 kernel.reconciler.reconcile(
-                    effect, Evidence(f"ev-{i}", "receipt", effect.effect_id,
-                                     {"resolution": resolution}, verified=True),
+                    effect, signed_evidence(f"ev-{i}", "receipt",
+                                            effect.effect_id,
+                                            {"resolution": resolution}),
                     resolution)
                 reconciliation = f"reconciled_{resolution}"
                 kernel.audit.append("reconciled", principal.principal_id,
@@ -279,6 +367,10 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
             "audit_events": audit_events,
         })
 
+    # T-11: ids carry cycle+seed namespace and a content hash, so fresh
+    # records from a later cycle can never reuse an earlier cycle's ids
+    # with different content (cycle6_fresh_training did exactly that).
+    assign_unique_ids(records, id_namespace or f"kernel{cycle}-seed{seed}")
     audit_ok, audit_detail = kernel.audit.verify()
     summary = {
         "scenarios_run": n, "outcome_counts": outcome_counts,

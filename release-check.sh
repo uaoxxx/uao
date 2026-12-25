@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Release check: tests + kernel lock + CLI demo + benchmark smoke.
+# Release check: tests + kernel lock VERIFY (never rewrites the lock; relocking is the explicit separate command: python -m uaoxxx.cli kernel-lock kernel.lock) + CLI demo + benchmark smoke.
 # Passing this is necessary, NOT sufficient, for v1.0.0 (external audit pending).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -9,7 +9,6 @@ export PYTHONPATH=src
 echo "== unit tests =="
 "$PY" -m unittest discover -s tests
 echo "== kernel lock =="
-"$PY" -m uaoxxx.cli kernel-lock kernel.lock >/dev/null
 "$PY" -m uaoxxx.cli verify-lock kernel.lock
 echo "== CLI demo =="
 "$PY" -m uaoxxx.cli demo >/dev/null && echo "demo ok"

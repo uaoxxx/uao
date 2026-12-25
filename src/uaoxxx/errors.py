@@ -1,8 +1,17 @@
-"""Fail-closed error taxonomy. Every refusal is explicit and auditable."""
+"""Fail-closed error taxonomy. Every refusal is explicit and auditable.
+
+Gateway refusals are returned as denied results *and* written to the
+audit chain (K-12); these exceptions are for the component APIs
+(approvals, delegation, store, learning) that refuse by raising.
+"""
 class UaoxxxError(Exception):
     code = "uaoxxx_error"
 class ValidationError(UaoxxxError):
     code = "validation_error"
+class AuthenticationError(UaoxxxError):
+    code = "authentication_error"
+class ReplayError(UaoxxxError):
+    code = "replay_rejected"
 class PolicyDenied(UaoxxxError):
     code = "policy_denied"
 class ApprovalError(UaoxxxError):

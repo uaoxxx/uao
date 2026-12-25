@@ -21,12 +21,15 @@ from training.data import FEATURES_V3, canonical
 from training.operational import (
     ALLOWED_RECORD_FIELDS, OperationalRecorder, QualityGateError,
     check_gates, dedup_records, extract_records, freeze_operational,
-    main, quality_report, run_local_gateway_demo, temporal_split)
+    main, quality_report, run_local_gateway_demo, signed_evidence, temporal_split)
 
 
 def small_kernel():
     kernel = Kernel()
     kernel.adapters["ambiguous"] = MockAdapter(fail_mode="ambiguous")
+    kernel.gateway.adapters = kernel.adapters
+    if "ambiguous" not in kernel.shell.context.adapters:
+        kernel.shell.context.adapters.append("ambiguous")
     recorder = OperationalRecorder(kernel, source="operational_local_test")
     actor = kernel.register_principal(Principal("actor-secret-id", "machine"))
     authority = kernel.grant(actor.principal_id,
@@ -53,7 +56,7 @@ class TestExtractionAndLabels(unittest.TestCase):
         recorder.record_submit(actor, authority, eff4,
                                adapter_name="ambiguous")
         recorder.record_reconciliation(
-            eff4, Evidence("ev4", "receipt", "e4", {}, verified=True),
+            eff4, signed_evidence("ev4", "receipt", "e4", {}),
             "executed")
         # denied then verified appeal accept -> label 1, source appeal
         recorder.record_submit(actor, authority,

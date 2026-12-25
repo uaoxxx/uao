@@ -5,12 +5,46 @@ gates; L2 relaxation needs replay + two distinct human signatures; L0
 constitutional constraints can NEVER be relaxed by learning
 (learning-record.invalid_relax_l0). Active records require shadow replay
 (invalid_active_no_replay). Critical learning requires human approval.
+
+Hardening:
+* Levels are exactly {L0, L1, L2} and actions exactly the known set
+  (K-16); "L0x" and friends are refused everywhere, tighten included.
+* Relax approvals are real Ed25519 signatures by key-holding humans
+  over the record (K-15), verified at approve and activate time; a
+  bare human_identity_id string signs nothing.  L2 needs two distinct
+  humans, L1 one.
+* ``decision_accuracy`` is measured only from decisions paired with a
+  *later* externally supplied outcome (K-13).  The gateway records
+  decisions, never their outcomes, so accuracy is None (unmeasured)
+  until ground truth arrives — it can no longer be 1.0 by construction.
+* Shadow replay can fail (K-14): divergence above the change-rate
+  threshold (or too few samples) yields ``passed=False`` and blocks
+  activation.
+* Active tighten records carry structured scope (operation / min_risk /
+  require_approval) and are applied by the gateway via policy (K-17).
+  An unscoped active tighten forces approval for every operation.
 """
 from __future__ import annotations
 import time, uuid
 from dataclasses import dataclass, field
-from .categories import Principal
-from .errors import LearningError
+from .categories import (Principal, RISK_LEVELS, canonical_json,
+                         require_finite)
+from .crypto import verify_ed25519
+from .errors import LearningError, ValidationError
+
+LEVELS = {"L0", "L1", "L2"}
+ACTIONS = {"tighten", "relax_derived_guard", "observe"}
+STATUSES = {"candidate", "shadow_replayed", "approved", "active",
+            "revoked", "rejected"}
+
+def learning_signing_message(record: "LearningRecord",
+                             approver_principal_id: str) -> bytes:
+    return canonical_json({
+        "learning_record_id": record.record_id,
+        "level": record.level, "action": record.action,
+        "proposed_change": record.proposed_change,
+        "operation": record.operation, "min_risk": record.min_risk,
+        "approver_principal_id": approver_principal_id})
 
 @dataclass
 class LearningRecord:
@@ -24,38 +58,88 @@ class LearningRecord:
     created_at: float = field(default_factory=time.time)
     replay: dict | None = None
     human_signatures: list[str] = field(default_factory=list)  # human_identity_ids
+    # Structured scope for tighten records (K-17); None operation = all.
+    operation: str | None = None
+    min_risk: str | None = None
+    require_approval: bool = True
+    # Verified signature proofs: {human_identity_id, principal_id,
+    # public_key_ed25519, signature_hex}
+    human_signature_proofs: list[dict] = field(default_factory=list)
+    def __post_init__(self):
+        if self.level not in LEVELS:
+            raise LearningError(f"unknown learning level {self.level!r} (only L0/L1/L2)")
+        if self.action not in ACTIONS:
+            raise LearningError(f"unknown learning action {self.action!r}")
+        if self.status not in STATUSES:
+            raise LearningError(f"unknown learning status {self.status!r}")
+        if self.min_risk is not None and self.min_risk not in RISK_LEVELS:
+            raise LearningError(f"bad min_risk {self.min_risk!r}")
+        try:
+            self.created_at = require_finite(self.created_at, "created_at")
+        except ValidationError as e:
+            raise LearningError(str(e)) from e
 
 class MonotonicSafety:
     """Learning may tighten freely; relaxing is gated; L0 never relaxes."""
     def check(self, record: LearningRecord) -> None:
-        if not record.observation.strip() or not record.proposed_change.strip():
+        if record.level not in LEVELS:
+            raise LearningError(f"unknown learning level {record.level!r} (only L0/L1/L2)")
+        if record.action not in ACTIONS:
+            raise LearningError(f"unknown learning action {record.action!r}")
+        if not isinstance(record.observation, str) or not record.observation.strip() \
+                or not isinstance(record.proposed_change, str) \
+                or not record.proposed_change.strip():
             raise LearningError("empty learning spec forbidden")
+        if record.min_risk is not None and record.min_risk not in RISK_LEVELS:
+            raise LearningError(f"bad min_risk {record.min_risk!r}")
         if record.level == "L0" and record.action.startswith("relax"):
             raise LearningError("constitutional (L0) constraints can never be relaxed by learning")
         if record.action == "relax_derived_guard" and record.level not in ("L1", "L2"):
             raise LearningError("only derived guards may be relaxed, under gates")
-        if record.action not in ("tighten", "relax_derived_guard", "observe"):
-            raise LearningError(f"unknown learning action {record.action!r}")
 
 class ShadowReplay:
     """Replay historical decisions under a proposed change; report divergence.
-    Pure simulation: no effect is executed."""
-    def replay(self, record: LearningRecord, history: list[dict]) -> dict:
+    Pure simulation: no effect is executed.  Divergence above
+    ``max_change_rate`` fails the replay (K-14)."""
+    def __init__(self, max_change_rate: float = 0.5, min_samples: int = 1):
+        try:
+            self.max_change_rate = require_finite(max_change_rate, "max_change_rate")
+        except ValidationError as e:
+            raise LearningError(str(e)) from e
+        if not 0.0 <= self.max_change_rate <= 1.0:
+            raise LearningError("max_change_rate must be within [0, 1]")
+        if isinstance(min_samples, bool) or not isinstance(min_samples, int) \
+                or min_samples < 1:
+            raise LearningError("min_samples must be a positive integer")
+        self.min_samples = min_samples
+    def replay(self, record: LearningRecord, history: list[dict],
+               max_change_rate: float | None = None) -> dict:
         if not history:
             raise LearningError("shadow replay requires non-empty history")
+        threshold = self.max_change_rate if max_change_rate is None else max_change_rate
+        try:
+            threshold = require_finite(threshold, "max_change_rate")
+        except ValidationError as e:
+            raise LearningError(str(e)) from e
+        if not 0.0 <= threshold <= 1.0:
+            raise LearningError("max_change_rate must be within [0, 1]")
         changed = 0
         for h in history:
+            if not isinstance(h, dict):
+                raise LearningError("shadow replay history entries must be dicts")
             # Deterministic model: tightening flips marginal accepts to rejects;
             # relaxing flips marginal rejects to accepts. 'marginal' is explicit
             # in history so replay is auditable, not a black box.
             if h.get("marginal") and record.action in ("tighten", "relax_derived_guard"):
                 changed += 1
+        rate = changed / len(history)
+        passed = len(history) >= self.min_samples and rate <= threshold
         result = {"record_id": record.record_id, "samples": len(history),
                   "decisions_changed": changed,
-                  "change_rate": changed / len(history),
-                  "passed": True, "at": time.time()}
+                  "change_rate": rate, "max_change_rate": threshold,
+                  "passed": passed, "at": time.time()}
         record.replay = result
-        if record.status == "candidate":
+        if passed and record.status == "candidate":
             record.status = "shadow_replayed"
         return result
 
@@ -64,29 +148,113 @@ class KernelLearning:
         self.records: dict[str, LearningRecord] = {}
         self.safety = MonotonicSafety()
         self.replay_engine = ShadowReplay()
-        self.outcomes: list[dict] = []  # decision vs outcome, for calibration
+        self.decisions: dict[str, dict] = {}   # decision_id -> decision
+        self.outcomes: list[dict] = []  # decisions paired with LATER outcomes
+        # Optional live reference to kernel.principals, wired by Kernel.
+        self.principals: dict[str, Principal] | None = None
     def observe(self, source: str, observation: str, proposed_change: str,
-                level: str = "L1", action: str = "tighten") -> LearningRecord:
-        r = LearningRecord(uuid.uuid4().hex, source, observation, proposed_change, level, action)
+                level: str = "L1", action: str = "tighten", *,
+                operation: str | None = None, min_risk: str | None = None,
+                require_approval: bool = True) -> LearningRecord:
+        r = LearningRecord(uuid.uuid4().hex, source, observation, proposed_change,
+                           level, action, operation=operation, min_risk=min_risk,
+                           require_approval=require_approval)
         self.safety.check(r)
         self.records[r.record_id] = r
         return r
-    def record_outcome(self, decision: str, outcome: str, context: str = "") -> dict:
-        o = {"decision": decision, "outcome": outcome, "context": context, "at": time.time(),
-             "correct": (decision == "accept") == (outcome == "success")}
+    # --- decision accuracy from later outcomes only (K-13) ---
+    def record_decision(self, decision: str, context: str = "",
+                        decision_id: str | None = None) -> dict:
+        if decision not in ("accept", "reject"):
+            raise LearningError(f"unknown decision {decision!r}")
+        did = decision_id or uuid.uuid4().hex
+        if did in self.decisions:
+            raise LearningError("decision_id already recorded")
+        d = {"decision_id": did, "decision": decision, "context": context,
+             "at": time.time(), "outcome": None, "correct": None}
+        self.decisions[did] = d
+        return d
+    def record_later_outcome(self, decision_id: str, outcome: str) -> dict:
+        """Attach ground truth that arrived after the decision.
+
+        ``outcome`` is "success"/"failure" for an accepted effect, or
+        "should_accept"/"should_reject" as ground truth for either.
+        """
+        d = self.decisions.get(decision_id)
+        if d is None:
+            raise LearningError("later outcome for unknown decision (fail closed)")
+        if d["outcome"] is not None:
+            raise LearningError("decision already has a later outcome")
+        should_accept = {"success": True, "should_accept": True,
+                         "failure": False, "should_reject": False}.get(outcome)
+        if should_accept is None:
+            raise LearningError(f"unknown outcome {outcome!r}")
+        correct = (d["decision"] == "accept") == should_accept
+        d["outcome"], d["correct"] = outcome, correct
+        o = {"decision_id": decision_id, "decision": d["decision"],
+             "outcome": outcome, "context": d["context"], "at": time.time(),
+             "correct": correct, "later": True}
         self.outcomes.append(o)
         return o
+    def record_outcome(self, decision: str, outcome: str, context: str = "") -> dict:
+        """Legacy pairing API: caller supplies a decision *and* its later
+        outcome together.  The gateway must not use this (K-13); it calls
+        :meth:`record_decision` and waits for ground truth."""
+        d = self.record_decision(decision, context)
+        return self.record_later_outcome(d["decision_id"], outcome)
     def decision_accuracy(self) -> float | None:
-        if not self.outcomes: return None
+        """None until at least one decision has a later outcome."""
+        if not self.outcomes:
+            return None
         return sum(o["correct"] for o in self.outcomes) / len(self.outcomes)
-    def human_approve(self, record_id: str, approver: Principal) -> LearningRecord:
+    # --- human approval with real signatures (K-15) ---
+    def human_approve(self, record_id: str, approver: Principal,
+                      signature_hex: str | None = None) -> LearningRecord:
         r = self._get(record_id)
+        self.safety.check(r)
         if approver.kind != "human" or not approver.human_identity_id:
             raise LearningError("critical learning approval requires human_identity_id")
+        if self.principals is not None:
+            registered = self.principals.get(approver.principal_id)
+            if registered is None or registered != approver:
+                raise LearningError("approver is not the registered principal")
         if approver.human_identity_id in r.human_signatures:
             raise LearningError("same human cannot sign twice")
+        needs_signature = r.action == "relax_derived_guard"
+        if needs_signature or signature_hex is not None:
+            if not approver.public_key_ed25519:
+                raise LearningError(
+                    "relax approval requires a key-holding human approver")
+            msg = learning_signing_message(r, approver.principal_id)
+            if not signature_hex or not verify_ed25519(
+                    approver.public_key_ed25519, msg, signature_hex):
+                raise LearningError("learning approval signature missing or invalid")
+            r.human_signature_proofs.append({
+                "human_identity_id": approver.human_identity_id,
+                "principal_id": approver.principal_id,
+                "public_key_ed25519": approver.public_key_ed25519,
+                "signature_hex": signature_hex})
         r.human_signatures.append(approver.human_identity_id)
         return r
+    def _verified_relax_signers(self, r: LearningRecord) -> set[str]:
+        signers: set[str] = set()
+        for proof in r.human_signature_proofs:
+            if not isinstance(proof, dict):
+                continue
+            hid = proof.get("human_identity_id")
+            pub, sig = proof.get("public_key_ed25519"), proof.get("signature_hex")
+            pid = proof.get("principal_id")
+            if not hid or not pub or not sig or not pid:
+                continue
+            if self.principals is not None:
+                registered = self.principals.get(pid)
+                if registered is None or registered.kind != "human" \
+                        or registered.human_identity_id != hid \
+                        or registered.public_key_ed25519 != pub:
+                    continue
+            if verify_ed25519(pub, learning_signing_message(r, pid), sig):
+                signers.add(hid)
+        return signers
     def activate(self, record_id: str) -> LearningRecord:
         r = self._get(record_id)
         self.safety.check(r)
@@ -94,10 +262,19 @@ class KernelLearning:
             raise LearningError("activation requires passing shadow replay")
         if r.action == "relax_derived_guard":
             need = 2 if r.level == "L2" else 1
-            if len(set(r.human_signatures)) < need:
-                raise LearningError(f"relaxation at {r.level} requires {need} distinct human signature(s)")
+            signers = self._verified_relax_signers(r)
+            if len(signers) < need:
+                raise LearningError(
+                    f"relaxation at {r.level} requires {need} distinct "
+                    "human Ed25519 signature(s)")
         r.status = "active"
         return r
+    def active_tightenings(self) -> list[dict]:
+        """Structured tighten scope of active records, for policy (K-17)."""
+        return [{"operation": r.operation, "min_risk": r.min_risk,
+                 "require_approval": r.require_approval}
+                for r in self.records.values()
+                if r.status == "active" and r.action == "tighten"]
     def revoke(self, record_id: str, reason: str) -> LearningRecord:
         r = self._get(record_id)
         r.status = "revoked"

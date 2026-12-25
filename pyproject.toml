@@ -15,3 +15,6 @@ uaoxxx = "uaoxxx.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+uaoxxx = ["web/*.html"]

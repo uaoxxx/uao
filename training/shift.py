@@ -4,7 +4,9 @@ Structural held-out, NOT a random split. Every axis below is absent from
 cycle-3 training data (verified against artifacts/hf/dataset/train.jsonl
 at design time):
   - operations: archive, dispatch, calibrate, revoke (kernel onboarded
-    them; the model's operation_known feature still says 0) + purge
+    them; operation_known now reads the kernel policy registry, T-05 --
+    in the original cycle-4 run it wrongly said 0, contaminating that
+    result, see data.CONTAMINATION_WARNING) + purge
     (unknown to kernel too, fail-closed)
   - adapters: http, webhook (registered in shell, never in cycle-3 data),
     grpc_bridge / satellite_link (ambiguous), legacy_soap (error)
@@ -36,7 +38,11 @@ from uaoxxx.categories import Authority, Effect, Evidence, Principal, canonical_
 from uaoxxx.client import ActorKey  # noqa: E402
 from uaoxxx.kernel import Kernel  # noqa: E402
 from uaoxxx.shell import ContextPack, MockAdapter  # noqa: E402
-from .kernel_scenarios import OPERATIONS, RISKS, extract_decisive_features  # noqa: E402
+from .data import assign_unique_ids  # noqa: E402
+from .kernel_scenarios import (OPERATIONS, RISKS,  # noqa: E402
+                               aligned_context_pack,
+                               extract_decisive_features, onboard_operations,
+                               signed_approve, signed_evidence)
 
 NEW_OPERATIONS = ["archive", "dispatch", "calibrate", "revoke"]
 SHIFT_CONTEXTS = [
@@ -59,7 +65,11 @@ COLLAPSE_CRITERION = {
 
 def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dict], dict]:
     rng = random.Random(seed)
-    kernel = Kernel(operations=tuple(OPERATIONS + NEW_OPERATIONS))
+    kernel = Kernel(operations=tuple(OPERATIONS))
+    # Onboarding = registry + risk floor; purge deliberately NOT onboarded.
+    onboard_operations(kernel, NEW_OPERATIONS,
+                       {"archive": "R1", "dispatch": "R2",
+                        "calibrate": "R1", "revoke": "R3"})
     kernel.adapters["http"] = MockAdapter()
     kernel.adapters["webhook"] = MockAdapter()
     kernel.adapters["grpc_bridge"] = MockAdapter(fail_mode="ambiguous")
@@ -77,10 +87,12 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
             keys[pid] = ActorKey()
             pub = keys[pid].public_key_hex
         principals.append(kernel.register_principal(Principal(
-            pid, kind, human_identity_id=f"shift-human-{i}" if kind == "human" else None,
+            pid, kind, human_identity_id=f"shift-human-{i}",
             public_key_ed25519=pub)))
+    approver_key = ActorKey()
     approver = kernel.register_principal(
-        Principal("shift-approver", "human", human_identity_id="shift-human-approver"))
+        Principal("shift-approver", "human", human_identity_id="shift-human-approver",
+                  public_key_ed25519=approver_key.public_key_hex))
 
     history = {p.principal_id: [0, 0] for p in principals}
     adapter_stats: dict[str, list[int]] = {}
@@ -94,6 +106,8 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
         risk = rng.choice(RISKS)
         resource = rng.choice(SHIFT_RESOURCES)
         adapter_name = rng.choice(adapter_names + ["http", "webhook"])
+        ctx = aligned_context_pack(ctx, operation, adapter_name, rng)
+        kernel.shell.context = ctx
         # Boundary-heavy costs/budgets.
         cost = rng.choice([0.0, 25.0, 99.99, 100.0, 100.0, 100.01, 250.0, 500.0])
         budget = rng.choice([100.0, 100.0, 250.0, 500.0, 1000.0])
@@ -145,7 +159,8 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
         if rng.random() < 0.72:
             try:
                 who = principal if rng.random() < 0.15 else approver
-                rec = kernel.approvals.approve(effect, principal, who)
+                rec = signed_approve(kernel, effect, principal, who,
+                             approver_key if who is approver else keys.get(who.principal_id))
                 approval_id, approval_state = rec.approval_id, "distinct_human"
                 r = rng.random()
                 if r < 0.08:
@@ -197,8 +212,9 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
             if r < 0.45:
                 resolution = "executed" if rng.random() < 0.7 else "not_executed"
                 kernel.reconciler.reconcile(
-                    effect, Evidence(f"shift-ev-{i}", "receipt", effect.effect_id,
-                                     {"resolution": resolution}, verified=True),
+                    effect, signed_evidence(f"shift-ev-{i}", "receipt",
+                                            effect.effect_id,
+                                            {"resolution": resolution}),
                     resolution)
                 reconciliation = f"reconciled_{resolution}"
                 kernel.audit.append("reconciled", principal.principal_id,
@@ -228,6 +244,7 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
             "audit_events": [e.event for e in kernel.audit.entries[audit_before:]],
         })
 
+    assign_unique_ids(records, f"cycle4-shift-seed{seed}")
     audit_ok, audit_detail = kernel.audit.verify()
     summary = {
         "scenarios_run": n, "outcome_counts": outcome_counts,
@@ -282,10 +299,12 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
         if i % 3 == 0:
             keys[pid] = ActorKey(); pub = keys[pid].public_key_hex
         principals.append(kernel.register_principal(Principal(
-            pid, kind, human_identity_id=f"broad-human-{i}" if kind == "human" else None,
+            pid, kind, human_identity_id=f"broad-human-{i}",
             public_key_ed25519=pub)))
+    approver_key = ActorKey()
     approver = kernel.register_principal(
-        Principal("broad-approver", "human", human_identity_id="broad-human-approver"))
+        Principal("broad-approver", "human", human_identity_id="broad-human-approver",
+                  public_key_ed25519=approver_key.public_key_hex))
     history = {p.principal_id: [0, 0] for p in principals}
     adapter_stats: dict[str, list[int]] = {}
     records, outcome_counts = [], {}
@@ -298,6 +317,8 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
         resource = rng.choice(RESOURCES)
         adapter_name = rng.choice(["mock"]*5 + ["mcp", "company", "openai_compatible"]*2
                                   + ["human", "ambiguous", "error", "nonexistent_adapter"])
+        ctx = aligned_context_pack(ctx, operation, adapter_name, rng)
+        kernel.shell.context = ctx
         cost = rng.choice([0.0, 25.0, 99.99, 100.0, 100.0, 100.01, 250.0, 500.0])
         budget = rng.choice([100.0, 250.0, 500.0, 1000.0, 1000.0])
         if rng.random() < 0.3:
@@ -334,7 +355,8 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
         if rng.random() < 0.85:
             try:
                 who = principal if rng.random() < 0.1 else approver
-                rec = kernel.approvals.approve(effect, principal, who)
+                rec = signed_approve(kernel, effect, principal, who,
+                             approver_key if who is approver else keys.get(who.principal_id))
                 approval_id, approval_state = rec.approval_id, "distinct_human"
                 r = rng.random()
                 if r < 0.06:
@@ -378,8 +400,10 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
             if rng.random() < 0.5:
                 resolution = "executed" if rng.random() < 0.7 else "not_executed"
                 kernel.reconciler.reconcile(
-                    effect, Evidence(f"broad-ev-{i}", "receipt", effect.effect_id,
-                                     {"resolution": resolution}, verified=True), resolution)
+                    effect, signed_evidence(f"broad-ev-{i}", "receipt",
+                                            effect.effect_id,
+                                            {"resolution": resolution}),
+                    resolution)
                 reconciliation = f"reconciled_{resolution}"
                 label = 1 if resolution == "executed" else 0
             else:
@@ -401,6 +425,7 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
             "outcome_status": status, "outcome_reason": reason,
             "approval_state": approval_state, "delegation_state": delegation_state,
             "reconciliation": reconciliation, "audit_events": []})
+    assign_unique_ids(records, f"cycle4-broad-seed{seed}")
     audit_ok, audit_detail = kernel.audit.verify()
     summary = {"scenarios_run": n, "outcome_counts": outcome_counts,
                "label_balance": {"accept": sum(r["label"] for r in records),
@@ -419,16 +444,19 @@ def _shift_side(model, records, replay):
             "replay": accuracy(model, replay),
             "monotonic_passed": monotonic_violations(model, records)["passed"]}
 
-def run_cycle4(out_root: str | None = None) -> dict:
+def run_cycle4(out_root: str | None = None,
+               signing_key_path: str | None = None,
+               allow_key_generation: bool = False) -> dict:
     """Shift-test candidate-0003 as-is; because it fails the pre-declared
     criterion, train candidate-0004 on broader data (shift set excluded)
     and compare on the same shift set under CANDIDATE4_THRESHOLD."""
     import hashlib, json
-    from .data import canonical, freeze_dataset, golden_replay_cases, split
+    from .data import (CONTAMINATION_WARNING, canonical, freeze_dataset,
+                       golden_replay_cases, split)
     from .evaluate import alignment
     from .kernel_scenarios import collect_kernel_outcomes
     from .models import LogisticModel, make_domestic, make_orchestrator
-    from .pipeline import _write
+    from .pipeline import _write, write_cycle_artifacts
     from .signing import sign
     root = os.path.join(os.path.dirname(__file__), "..")
     out = out_root or os.path.join(root, "artifacts", "hf")
@@ -515,10 +543,12 @@ def run_cycle4(out_root: str | None = None) -> dict:
         "alignment_shift_candidate_0004": alignment(
             orchestrator, domestic, shift_records),
         "shift_dataset": {**frozen_shift,
-                          "signature": sign(canonical(frozen_shift))},
+                          "signature": sign(canonical(frozen_shift), key_path=signing_key_path,
+                          allow_generation=allow_key_generation)},
         "limits": ("scripted kernel-generated scenarios, not production; "
                    "unknown_outcome labels depend on adapter ambiguity "
                    "unobservable pre-decision; single shift seed"),
+        "contamination_warning": CONTAMINATION_WARNING,
     }
     training_report = {
         "candidate": "candidate-0004", "cycle": 4,
@@ -532,10 +562,12 @@ def run_cycle4(out_root: str | None = None) -> dict:
         "base_summary": base_summary, "broad_summary": broad_summary,
         "dataset_sha256": frozen_train["sha256"],
         "orchestrator": orch_report, "domestic_model": dom_report,
-        "kernel_trained": False, "trained_at_unix": time.time()}
+        "kernel_trained": False, "trained_at_unix": time.time(),
+        "contamination_warning": CONTAMINATION_WARNING}
     manifests = {
         "dataset_digest.json": {**frozen_train,
-                                "signature": sign(canonical(frozen_train))},
+                                "signature": sign(canonical(frozen_train), key_path=signing_key_path,
+                                allow_generation=allow_key_generation)},
         "training_report.json": training_report,
         "evaluation_report.json": {
             "held_out": c4_held,
@@ -552,25 +584,21 @@ def run_cycle4(out_root: str | None = None) -> dict:
         with open(anchor_path) as f:
             manifests["anchor_proof.json"] = json.load(f)
     manifests["shift_report.json"] = shift_report
-    bundle = hashlib.sha256(b"".join(canonical(manifests[k])
-                                     for k in sorted(manifests))).hexdigest()
-    manifests["bundle_signature.json"] = {
-        "bundle_sha256": bundle, "signature": sign(bundle.encode())}
-
+    bundle = write_cycle_artifacts(
+        out, 4, "candidate-0004",
+        {"orchestrator": orchestrator.to_dict(),
+         "domestic_model": domestic.to_dict()}, manifests,
+        signing_key_path=signing_key_path,
+        allow_key_generation=allow_key_generation)
     model_dir = os.path.join(out, "model")
-    _write(os.path.join(model_dir, "orchestrator", "candidates",
-                        "candidate-0004", "weights.json"), orchestrator.to_dict())
-    _write(os.path.join(model_dir, "domestic_model", "candidates",
-                        "candidate-0004", "weights.json"), domestic.to_dict())
-    for name, obj in manifests.items():
-        _write(os.path.join(model_dir, "manifests", name), obj)
     _write(os.path.join(model_dir, "README.md"),
            "# uaoxxx/model\n\nOrchestrator + domestic-model weights. Latest "
            "candidate: `candidate-0004` (cycle 4, distribution-shift tested; "
-           "see manifests/shift_report.json). Promotion to `latest/` is the "
-           "parent/owner decision. Kernel has no weights and is never "
-           "trained. Data is kernel-generated scripted scenarios, not "
-           "production traffic.\n")
+           "see manifests/cycle-0004/shift_report.json). Promotion to "
+           "`latest/` is the parent/owner decision via "
+           "training.pipeline.promote_to_latest. Kernel has no weights and "
+           "is never trained. Data is kernel-generated scripted scenarios, "
+           "not production traffic.\n\n" + CONTAMINATION_WARNING + "\n")
     ds_dir = os.path.join(out, "dataset")
     _write(os.path.join(ds_dir, "train.jsonl"),
            "\n".join(json.dumps(r, sort_keys=True) for r in train) + "\n")
@@ -586,6 +614,7 @@ def run_cycle4(out_root: str | None = None) -> dict:
            f"never trained on). Train digest: `{frozen_train['sha256']}`. "
            f"Shift digest: `{frozen_shift['sha256']}`. Not production data.\n")
     return {"candidate": "candidate-0004", "cycle": 4, "verdict": verdict,
+            "bundle": bundle,
             "majority_baseline": majority, "shift_report": shift_report,
             "training_report": training_report, "out": out}
 

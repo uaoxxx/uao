@@ -38,3 +38,12 @@
   `artifacts/hf/model/manifests/threshold_report.json` (يشمل منحنى
   العتبة على validation فقط)، والبيانات في
   `validation_threshold.jsonl` و`shift5_evaluation.jsonl` (تقييم فقط).
+- الدورة 6 (`python -m training.threshold6`): هامش أمان في اختيار
+  العتبة — validation جديدة بمحاور خاصة وشرط reject-recall ≥90% عند
+  الاختيار (درس الدورة 5: الاختيار على حافة القيد متفائل)، وحكم مرة
+  واحدة على إزاحة نهائية جديدة كليًا منفصلة برمجيًا عن التدريب
+  وإزاحات 4 و5 وvalidation الدورة 6. candidate-0006 بموازنة فئات
+  وتدريب أوسع على محاور التدريب فقط وعتبته مضمّنة في أوزانه. التقرير
+  في `artifacts/hf/model/manifests/threshold6_report.json` (منحنى
+  validation كامل)، والبيانات في `validation6_threshold.jsonl` و
+  `shift6_evaluation.jsonl` (تقييم فقط) و`cycle6_fresh_training.jsonl`.

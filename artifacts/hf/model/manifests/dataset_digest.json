@@ -1,17 +1,17 @@
 {
   "kernel_generated": true,
   "production_data": false,
-  "records": 2120,
+  "records": 3320,
   "seed_only": false,
-  "sha256": "6d7771b87a3d761b14ff0c3630a64d731bbfedefec8d9423d987e4c36bc78a02",
+  "sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d",
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "6577e7d6c2a08b94c86f59904bd61f41d0847f3e3ca142f6ce5d9b7e96c837ec9a016ac7ee9bc1c7be47ed622855af4ebe6c07705e2ed068f7a4d393cb51e701"
+    "signature_hex": "e8231bc85749395df47fe8273698215bade038bcb13e7c2c10761f77cfa3696cf3bfbdce7942138f028699317c0af650673abe99e819e612790d3c7056c6ec0d"
   },
   "source_counts": {
     "golden_replay": 20,
-    "kernel_generated_outcome": 2100
+    "kernel_generated_outcome": 3300
   },
   "sources": [
     "golden_replay",

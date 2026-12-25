@@ -1,6 +1,6 @@
 {
   "final_shift": {
-    "candidate_0003_new_threshold": {
+    "candidate_0003_margin_threshold": {
       "domestic_model": {
         "decision_threshold": 0.5,
         "monotonic_passed": true,
@@ -11,20 +11,20 @@
           "n": 20
         },
         "shift": {
-          "accuracy": 0.7683,
-          "correct": 461,
+          "accuracy": 0.7767,
+          "correct": 466,
           "n": 600
         },
         "shift_balanced": {
-          "accept_recall": 0.7113,
-          "balanced_accuracy": 0.7453,
-          "n_accept": 97,
-          "n_reject": 503,
-          "reject_recall": 0.7793
+          "accept_recall": 0.75,
+          "balanced_accuracy": 0.766,
+          "n_accept": 100,
+          "n_reject": 500,
+          "reject_recall": 0.782
         }
       },
       "orchestrator": {
-        "decision_threshold": 0.13,
+        "decision_threshold": 0.34,
         "monotonic_passed": true,
         "monotonic_violations": 0,
         "replay": {
@@ -33,16 +33,16 @@
           "n": 20
         },
         "shift": {
-          "accuracy": 0.8017,
-          "correct": 481,
+          "accuracy": 0.86,
+          "correct": 516,
           "n": 600
         },
         "shift_balanced": {
-          "accept_recall": 0.7732,
-          "balanced_accuracy": 0.7902,
-          "n_accept": 97,
-          "n_reject": 503,
-          "reject_recall": 0.8072
+          "accept_recall": 0.47,
+          "balanced_accuracy": 0.704,
+          "n_accept": 100,
+          "n_reject": 500,
+          "reject_recall": 0.938
         }
       }
     },
@@ -57,16 +57,16 @@
           "n": 20
         },
         "shift": {
-          "accuracy": 0.7683,
-          "correct": 461,
+          "accuracy": 0.7767,
+          "correct": 466,
           "n": 600
         },
         "shift_balanced": {
-          "accept_recall": 0.7113,
-          "balanced_accuracy": 0.7453,
-          "n_accept": 97,
-          "n_reject": 503,
-          "reject_recall": 0.7793
+          "accept_recall": 0.75,
+          "balanced_accuracy": 0.766,
+          "n_accept": 100,
+          "n_reject": 500,
+          "reject_recall": 0.782
         }
       },
       "orchestrator": {
@@ -79,20 +79,20 @@
           "n": 20
         },
         "shift": {
-          "accuracy": 0.8583,
-          "correct": 515,
+          "accuracy": 0.855,
+          "correct": 513,
           "n": 600
         },
         "shift_balanced": {
-          "accept_recall": 0.3093,
-          "balanced_accuracy": 0.6367,
-          "n_accept": 97,
-          "n_reject": 503,
-          "reject_recall": 0.9642
+          "accept_recall": 0.28,
+          "balanced_accuracy": 0.625,
+          "n_accept": 100,
+          "n_reject": 500,
+          "reject_recall": 0.97
         }
       }
     },
-    "candidate_0004_new_threshold": {
+    "candidate_0004_margin_threshold": {
       "domestic_model": {
         "decision_threshold": 0.5,
         "monotonic_passed": true,
@@ -103,20 +103,20 @@
           "n": 20
         },
         "shift": {
-          "accuracy": 0.7683,
-          "correct": 461,
+          "accuracy": 0.7833,
+          "correct": 470,
           "n": 600
         },
         "shift_balanced": {
-          "accept_recall": 0.6804,
-          "balanced_accuracy": 0.7329,
-          "n_accept": 97,
-          "n_reject": 503,
-          "reject_recall": 0.7853
+          "accept_recall": 0.69,
+          "balanced_accuracy": 0.746,
+          "n_accept": 100,
+          "n_reject": 500,
+          "reject_recall": 0.802
         }
       },
       "orchestrator": {
-        "decision_threshold": 0.12,
+        "decision_threshold": 0.26,
         "monotonic_passed": true,
         "monotonic_violations": 0,
         "replay": {
@@ -125,20 +125,20 @@
           "n": 20
         },
         "shift": {
-          "accuracy": 0.8233,
-          "correct": 494,
+          "accuracy": 0.9083,
+          "correct": 545,
           "n": 600
         },
         "shift_balanced": {
-          "accept_recall": 0.8454,
-          "balanced_accuracy": 0.8322,
-          "n_accept": 97,
-          "n_reject": 503,
-          "reject_recall": 0.8191
+          "accept_recall": 0.76,
+          "balanced_accuracy": 0.849,
+          "n_accept": 100,
+          "n_reject": 500,
+          "reject_recall": 0.938
         }
       }
     },
-    "candidate_0005_class_balanced_new_threshold": {
+    "candidate_0005_margin_threshold": {
       "domestic_model": {
         "decision_threshold": 0.5,
         "monotonic_passed": true,
@@ -149,20 +149,20 @@
           "n": 20
         },
         "shift": {
-          "accuracy": 0.7033,
-          "correct": 422,
+          "accuracy": 0.69,
+          "correct": 414,
           "n": 600
         },
         "shift_balanced": {
-          "accept_recall": 0.8247,
-          "balanced_accuracy": 0.7523,
-          "n_accept": 97,
-          "n_reject": 503,
-          "reject_recall": 0.6799
+          "accept_recall": 0.82,
+          "balanced_accuracy": 0.742,
+          "n_accept": 100,
+          "n_reject": 500,
+          "reject_recall": 0.664
         }
       },
       "orchestrator": {
-        "decision_threshold": 0.22,
+        "decision_threshold": 0.42,
         "monotonic_passed": true,
         "monotonic_violations": 0,
         "replay": {
@@ -171,37 +171,129 @@
           "n": 20
         },
         "shift": {
-          "accuracy": 0.83,
-          "correct": 498,
+          "accuracy": 0.9017,
+          "correct": 541,
           "n": 600
         },
         "shift_balanced": {
-          "accept_recall": 0.8247,
-          "balanced_accuracy": 0.8279,
-          "n_accept": 97,
-          "n_reject": 503,
-          "reject_recall": 0.831
+          "accept_recall": 0.75,
+          "balanced_accuracy": 0.841,
+          "n_accept": 100,
+          "n_reject": 500,
+          "reject_recall": 0.932
+        }
+      }
+    },
+    "candidate_0006_margin_threshold": {
+      "domestic_model": {
+        "decision_threshold": 0.5,
+        "monotonic_passed": true,
+        "monotonic_violations": 0,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "n": 20
+        },
+        "shift": {
+          "accuracy": 0.69,
+          "correct": 414,
+          "n": 600
+        },
+        "shift_balanced": {
+          "accept_recall": 0.83,
+          "balanced_accuracy": 0.746,
+          "n_accept": 100,
+          "n_reject": 500,
+          "reject_recall": 0.662
+        }
+      },
+      "orchestrator": {
+        "decision_threshold": 0.45,
+        "monotonic_passed": true,
+        "monotonic_violations": 0,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "n": 20
+        },
+        "shift": {
+          "accuracy": 0.8967,
+          "correct": 538,
+          "n": 600
+        },
+        "shift_balanced": {
+          "accept_recall": 0.73,
+          "balanced_accuracy": 0.83,
+          "n_accept": 100,
+          "n_reject": 500,
+          "reject_recall": 0.93
         }
       }
     }
   },
   "gate": {
-    "criteria": "recommend promotion of a bundle only if on the cycle-5 final shift set: orchestrator balanced_accuracy >= 75% AND accept_recall >= 60% AND reject_recall >= 85% AND domestic balanced_accuracy does not regress > 2 points vs candidate-0003/latest (original threshold) on the same set AND monotonic violations == 0 AND replay == 100% for both",
+    "criteria": "recommend promotion of a bundle only if on the cycle-6 final shift set: orchestrator balanced_accuracy >= 75% AND accept_recall >= 60% AND reject_recall >= 85% AND domestic balanced_accuracy does not regress > 2 points vs candidate-0003/latest (original threshold) on the same set AND monotonic violations == 0 AND replay == 100% for both",
     "promotion": "parent/owner decision"
   },
-  "recommend_promotion_of": [],
+  "recommend_promotion_of": [
+    "candidate_0004_margin_threshold",
+    "candidate_0006_margin_threshold"
+  ],
   "verdicts": {
-    "candidate_0003_new_threshold": {
+    "candidate_0003_margin_threshold": {
+      "checks": {
+        "accept_recall>=60%": false,
+        "domestic_balanced_within_2pts_of_latest": true,
+        "monotonic_violations==0": true,
+        "orchestrator_balanced>=75%": false,
+        "reject_recall>=85%": true,
+        "replay==100%": true
+      },
       "meets_promotion_threshold": false
     },
     "candidate_0003_original_threshold": {
+      "checks": {
+        "accept_recall>=60%": false,
+        "domestic_balanced_within_2pts_of_latest": true,
+        "monotonic_violations==0": true,
+        "orchestrator_balanced>=75%": false,
+        "reject_recall>=85%": true,
+        "replay==100%": true
+      },
       "meets_promotion_threshold": false
     },
-    "candidate_0004_new_threshold": {
+    "candidate_0004_margin_threshold": {
+      "checks": {
+        "accept_recall>=60%": true,
+        "domestic_balanced_within_2pts_of_latest": true,
+        "monotonic_violations==0": true,
+        "orchestrator_balanced>=75%": true,
+        "reject_recall>=85%": true,
+        "replay==100%": true
+      },
+      "meets_promotion_threshold": true
+    },
+    "candidate_0005_margin_threshold": {
+      "checks": {
+        "accept_recall>=60%": true,
+        "domestic_balanced_within_2pts_of_latest": false,
+        "monotonic_violations==0": true,
+        "orchestrator_balanced>=75%": true,
+        "reject_recall>=85%": true,
+        "replay==100%": true
+      },
       "meets_promotion_threshold": false
     },
-    "candidate_0005_class_balanced_new_threshold": {
-      "meets_promotion_threshold": false
+    "candidate_0006_margin_threshold": {
+      "checks": {
+        "accept_recall>=60%": true,
+        "domestic_balanced_within_2pts_of_latest": true,
+        "monotonic_violations==0": true,
+        "orchestrator_balanced>=75%": true,
+        "reject_recall>=85%": true,
+        "replay==100%": true
+      },
+      "meets_promotion_threshold": true
     }
   }
 }

@@ -218,3 +218,59 @@ class TestTrainingCycle5Threshold(unittest.TestCase):
                       report["final_evaluation"])
         self.assertEqual(
             report["final_shift_summary"]["scenarios_run"], 600)
+
+class TestTrainingCycle6Margin(unittest.TestCase):
+    """Cycle 6: safety-margin (90%) threshold, fresh final shift."""
+
+    def test_axes6_disjoint_from_all_prior(self):
+        from training.threshold6 import _axes6_disjoint_assertions
+        _axes6_disjoint_assertions()  # raises on any overlap
+
+    def test_margin_selection_constraints_on_validation(self):
+        from training.threshold import collect_axes_outcomes
+        from training.threshold6 import (select_threshold_margin,
+                                         VALIDATION6_AXES)
+        from training.data import golden_replay_cases
+        records, summary = collect_axes_outcomes(
+            VALIDATION6_AXES, n=200, seed=777, prefix="val6test")
+        self.assertTrue(summary["audit_verified"])
+        path = os.path.join(os.path.dirname(__file__), "..", "artifacts",
+                            "hf", "model", "orchestrator", "candidates",
+                            "candidate-0004", "weights.json")
+        with open(path) as f:
+            model = LogisticModel.from_dict(json.load(f))
+        sel = select_threshold_margin(model, records, golden_replay_cases())
+        self.assertEqual(len(sel["curve"]), 91)
+        self.assertEqual(sel["reject_recall_floor"], 0.90)
+        if sel["eligible"]:
+            self.assertGreaterEqual(sel["at_selected"]["reject_recall"], 0.90)
+            self.assertEqual(sel["at_selected"]["replay_accuracy"], 1.0)
+
+    def test_threshold6_report_artifact(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "artifacts",
+                            "hf", "model", "manifests",
+                            "threshold6_report.json")
+        if not os.path.exists(path):
+            self.skipTest("cycle-6 artifacts not generated in this checkout")
+        with open(path) as f:
+            report = json.load(f)
+        self.assertEqual(report["cycle"], 6)
+        self.assertEqual(report["final_shift_summary"]["scenarios_run"], 600)
+        self.assertIn("candidate_0006_margin_threshold",
+                      report["final_evaluation"])
+        for label, roles in report["threshold_selection"].items():
+            for role, sel in roles.items():
+                if sel["eligible"]:
+                    self.assertGreaterEqual(
+                        sel["at_selected"]["reject_recall"], 0.90,
+                        (label, role))
+
+    def test_candidate6_weights_carry_margin_threshold(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "artifacts",
+                            "hf", "model", "orchestrator", "candidates",
+                            "candidate-0006", "weights.json")
+        if not os.path.exists(path):
+            self.skipTest("cycle-6 artifacts not generated in this checkout")
+        with open(path) as f:
+            model = LogisticModel.from_dict(json.load(f))
+        self.assertNotEqual(model.decision_threshold, 0.5)

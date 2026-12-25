@@ -1,15 +1,15 @@
 {
   "adopted_thresholds": {
     "domestic_model": 0.5,
-    "orchestrator": 0.22
+    "orchestrator": 0.45
   },
-  "candidate": "candidate-0005",
-  "cycle": 5,
-  "dataset_sha256": "6d7771b87a3d761b14ff0c3630a64d731bbfedefec8d9423d987e4c36bc78a02",
+  "candidate": "candidate-0006",
+  "cycle": 6,
+  "dataset_sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d",
   "domestic_model": {
     "class_weight": {
-      "0": 0.7133,
-      "1": 1.672
+      "0": 0.7021,
+      "1": 1.7368
     },
     "epochs": 1000,
     "lr": 1.0,
@@ -22,14 +22,14 @@
       "signature_state"
     ],
     "projected": true,
-    "train_records": 2100
+    "train_records": 3300
   },
   "kernel_generated": true,
   "kernel_trained": false,
   "orchestrator": {
     "class_weight": {
-      "0": 0.7133,
-      "1": 1.672
+      "0": 0.7021,
+      "1": 1.7368
     },
     "epochs": 1000,
     "lr": 1.0,
@@ -40,6 +40,7 @@
       "approval_fingerprint_match",
       "approval_present",
       "authority_belongs_to_principal",
+      "authority_budget_covers",
       "authority_covers_resource",
       "authority_not_expired",
       "authority_present",
@@ -52,15 +53,15 @@
       "signature_state"
     ],
     "projected": true,
-    "train_records": 2100
+    "train_records": 3300
   },
   "production_data": false,
   "records": {
     "final_shift_evaluation_only": 600,
     "replay": 20,
-    "train": 2100,
+    "train": 3300,
     "validation_threshold_only": 600
   },
-  "source_note": "class-balanced retraining on cycle-4 training data + validation-chosen decision thresholds; final shift set evaluation-only",
-  "trained_at_unix": 1798163694.431876
+  "source_note": "class-balanced broader training on training axes only + safety-margin validation-chosen decision thresholds; final shift evaluation-only",
+  "trained_at_unix": 1798163937.731162
 }

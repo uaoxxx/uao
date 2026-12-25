@@ -1,0 +1,8 @@
+{
+  "bundle_sha256": "0ed327e5c5a04fa06dc6b4c3c8d9243d55b4e44d0094d3a14dda23ffc6f9e67d",
+  "signature": {
+    "algorithm": "Ed25519",
+    "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
+    "signature_hex": "cda26aa42fb2560d7d2139ae442fb4221da709f625552b5470ddcd1bc9826ed3cdd45633d9e80eddc8b87ebbfaf9aa4b59e0f024f72a30b1a085101f61e83900"
+  }
+}

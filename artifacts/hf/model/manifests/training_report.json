@@ -1,0 +1,27 @@
+{
+  "candidate": "candidate-0001",
+  "cycle": 1,
+  "dataset_sha256": "202c24454ebfef5d1dbca93b0df319ba52b3db087bb1d629ef67601ae6402c57",
+  "domestic_model": {
+    "epochs": 300,
+    "lr": 0.5,
+    "monotonic_clamped_features": [],
+    "train_records": 478
+  },
+  "kernel_trained": false,
+  "orchestrator": {
+    "epochs": 300,
+    "lr": 0.5,
+    "monotonic_clamped_features": [],
+    "train_records": 478
+  },
+  "records": {
+    "held_out": 122,
+    "replay": 20,
+    "total": 600,
+    "train": 478
+  },
+  "roles": "orchestrator+domestic propose; kernel decides",
+  "seed_only": true,
+  "trained_at_unix": 1798161374.2948337
+}

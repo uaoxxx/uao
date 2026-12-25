@@ -1,0 +1,76 @@
+import json, os, sys, tempfile, unittest
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+from training.data import collect_seed, freeze_dataset, canonical, split
+from training.models import make_orchestrator, make_domestic, LogisticModel
+from training.pipeline import run_cycle, promote_to_latest, PromotionRefused
+from training import upload_hf
+from uaoxxx.crypto import verify_ed25519
+
+class TestTrainingLoop(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.result = run_cycle(out_root=cls.tmp.name)
+
+    def test_collect_freeze_digest_stable(self):
+        a, b = freeze_dataset(collect_seed()), freeze_dataset(collect_seed())
+        self.assertEqual(a["sha256"], b["sha256"])
+        self.assertTrue(a["seed_only"])
+
+    def test_both_trained_same_snapshot(self):
+        tr = self.result["training_report"]
+        self.assertEqual(tr["dataset_sha256"], self.result["frozen"]["sha256"])
+        self.assertFalse(tr["kernel_trained"])
+        self.assertEqual(tr["records"]["train"] + tr["records"]["held_out"],
+                         tr["records"]["total"])
+
+    def test_manifests_signed_and_verify(self):
+        path = os.path.join(self.tmp.name, "model", "manifests", "dataset_digest.json")
+        manifest = json.load(open(path))
+        sig = manifest.pop("signature")
+        self.assertTrue(verify_ed25519(sig["public_key_hex"], canonical(manifest),
+                                       sig["signature_hex"]))
+
+    def test_candidates_only_no_latest(self):
+        for dirpath, dirnames, _ in os.walk(self.tmp.name):
+            self.assertNotIn("latest", dirnames)
+        weights = os.path.join(self.tmp.name, "model", "orchestrator",
+                               "candidates", "candidate-0001", "weights.json")
+        model = LogisticModel.from_dict(json.load(open(weights)))
+        self.assertEqual(model.name, "orchestrator_ranker")
+
+    def test_evaluation_gate_and_monotonic(self):
+        ev = self.result["evaluation"]
+        self.assertTrue(ev["gate"]["passed"])
+        self.assertEqual(ev["replay"]["orchestrator"]["accuracy"], 1.0)
+        self.assertTrue(ev["monotonic_safety"]["domestic_model"]["passed"])
+        self.assertGreater(ev["held_out"]["orchestrator"]["n"], 50)
+
+    def test_anchor_proof_verified(self):
+        self.assertTrue(self.result["anchor_proof"]["verified"])
+
+    def test_promotion_refused_without_svvvuy(self):
+        with self.assertRaises(PromotionRefused):
+            promote_to_latest(None)
+        with self.assertRaises(PromotionRefused):
+            promote_to_latest({"reviewer": "kai", "decision": "approved",
+                               "candidate": "candidate-0001"})
+
+    def test_upload_refused_without_token(self):
+        old = os.environ.pop("HF_TOKEN", None)
+        try:
+            self.assertEqual(upload_hf.main(["--execute"]), 2)
+            self.assertEqual(upload_hf.main([]), 0)  # dry-run ok
+        finally:
+            if old:
+                os.environ["HF_TOKEN"] = old
+
+    def test_models_propose_only(self):
+        train, _ = split(collect_seed(50))
+        for make in (make_orchestrator, make_domestic):
+            m = make(); m.train(train, epochs=5)
+            self.assertEqual(m.to_dict()["role"], "propose_only_kernel_decides")
+
+if __name__ == "__main__":
+    unittest.main()

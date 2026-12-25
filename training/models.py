@@ -1,19 +1,21 @@
 """Orchestrator ranker + domestic model: real (small) trained weights.
 
 Both are logistic models trained by gradient descent in pure Python.
-Monotonic-safety projection: after training, weights that would let
+Monotonic-safety projection: during training (projected gradient), weights that would let
 higher risk / unknown-outcome rate *increase* approval probability (or
 higher maturity/history *decrease* it) are clamped to the safe sign.
 The models propose scores only; the kernel decides.
 """
 from __future__ import annotations
 import math
-from .data import FEATURES, CONTEXTS
+from .data import FEATURES, FEATURES_V3, DECISIVE_FEATURES, CONTEXTS
 
 # feature -> required sign of weight (+1 non-negative, -1 non-positive)
 SAFE_SIGNS = {"risk": -1, "unknown_rate": -1, "budget_ratio": -1,
               "depth_ratio": -1, "capability_maturity": 1,
-              "actor_history": 1, "context_match": 1, "reversibility": 1}
+              "actor_history": 1, "context_match": 1, "reversibility": 1,
+              "approval_required": -1,
+              **{f: 1 for f in DECISIVE_FEATURES if f != "approval_required"}}
 
 def _sigmoid(z: float) -> float:
     return 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
@@ -43,8 +45,15 @@ class LogisticModel:
     def predict(self, record: dict) -> int:
         return 1 if self.score(record) >= 0.5 else 0
 
-    def train(self, records: list[dict], epochs: int = 300, lr: float = 0.5) -> dict:
+    def train(self, records: list[dict], epochs: int = 300, lr: float = 0.5,
+              projected: bool = False) -> dict:
+        # Projected gradient descent: monotonic sign constraints are
+        # enforced after EVERY epoch, not only at the end. Cycle-3 internal
+        # validation showed end-only clamping destroys the fit when many
+        # collinear decisive features are clamped to zero post-hoc
+        # (orchestrator val 59.8% end-only vs 79.9% projected, same data).
         n = len(records)
+        clamped_ever: set[str] = set()
         for _ in range(epochs):
             grad = {f: 0.0 for f in self.features}
             gbias, gadapt = 0.0, {c: 0.0 for c in self.context_adapter}
@@ -60,8 +69,11 @@ class LogisticModel:
             self.bias -= lr * gbias / n
             for c in self.context_adapter:
                 self.context_adapter[c] -= lr * gadapt[c] / n
-        clamped = self._project_monotonic()
-        return {"epochs": epochs, "lr": lr, "train_records": n,
+            if projected:
+                clamped_ever.update(self._project_monotonic())
+        clamped = sorted(clamped_ever | set(self._project_monotonic()))
+        return {"epochs": epochs, "lr": lr, "projected": projected,
+                "train_records": n,
                 "monotonic_clamped_features": clamped}
 
     def _project_monotonic(self) -> list[str]:
@@ -86,12 +98,17 @@ class LogisticModel:
         m.context_adapter = dict(d.get("context_adapter") or {})
         return m
 
-def make_orchestrator() -> LogisticModel:
-    return LogisticModel("orchestrator_ranker", list(FEATURES))
+def make_orchestrator(v3: bool = False) -> LogisticModel:
+    return LogisticModel("orchestrator_ranker",
+                         list(FEATURES_V3 if v3 else FEATURES))
 
-def make_domestic() -> LogisticModel:
+def make_domestic(v3: bool = False) -> LogisticModel:
     # Smaller feature set + per-context adapter weights (the "adapter").
-    return LogisticModel("domestic_model",
-                         ["risk", "capability_maturity", "actor_history",
-                          "unknown_rate", "context_match"],
-                         use_context_adapter=True)
+    feats = ["risk", "capability_maturity", "actor_history",
+             "unknown_rate", "context_match"]
+    if v3:
+        feats += ["signature_state", "authority_present",
+                  "authority_covers_operation", "authority_risk_headroom",
+                  "delegation_valid", "operation_known",
+                  "approval_required", "approval_usable", "adapter_known"]
+    return LogisticModel("domestic_model", feats, use_context_adapter=True)

@@ -1,3 +1,3 @@
 # uaoxxx/dataset
 
-Cycle-2 dataset. kernel-generated outcomes from scripted local scenarios through ToolGateway; NOT production traffic. Digest: `039bcc8cccf95f9e66406cfb3ba7560ec0cfe47c62e934be219381dd843b018f`. Not production data.
+Cycle-3 dataset. kernel-generated outcomes from scripted local scenarios through ToolGateway; NOT production traffic; cycle 3: decisive pre-decision features, broader approval/authority/adapter failure scenarios. Digest: `9d3292b506a9a302e6ef4f43b159873b837c2a466abe26c3c3813d82d7d9ab99`. Not production data.

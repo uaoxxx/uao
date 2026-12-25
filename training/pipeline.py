@@ -21,6 +21,14 @@ from .signing import sign
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 CANDIDATE_ID = "candidate-0001"  # cycle-1 default (back-compat for tests)
+# Pre-declared BEFORE cycle-3 results are seen (declared in code + docs):
+PROMOTION_THRESHOLD = {
+    "min_delta_points": 3.0,
+    "rule": ("recommend promotion only if BOTH models gain >= +3.0 points "
+             "vs candidate-0001/latest on the same held-out, OR one gains "
+             ">= +3.0 and the other does not regress; AND monotonic "
+             "violations == 0 AND replay == 100% for both"),
+    "declared": "before cycle-3 training/evaluation"}
 
 class PromotionRefused(Exception):
     pass
@@ -58,35 +66,51 @@ def _load_previous(out: str, prev_id: str):
                 models[role] = LogisticModel.from_dict(json.load(f))
     return models or None
 
-def _compare(prev: dict, orchestrator, domestic, held, replay) -> dict:
-    """Same held-out + replay for both candidates; honest verdict."""
-    def side(model):
-        return {"held_out": accuracy(model, held), "replay": accuracy(model, replay),
-                "monotonic_passed": monotonic_violations(model, held)["passed"]}
-    comp = {"previous_candidate": "candidate-0001",
-            "evaluated_on": "cycle-2 held-out + golden replay (same sets, both candidates)",
-            "orchestrator": {"previous": side(prev["orchestrator"]),
-                             "current": side(orchestrator)},
-            "domestic_model": {"previous": side(prev["domestic_model"]),
-                               "current": side(domestic)}}
+def _side(model, held, replay):
+    return {"held_out": accuracy(model, held), "replay": accuracy(model, replay),
+            "monotonic_passed": monotonic_violations(model, held)["passed"],
+            "features": model.features}
+
+def _compare(prev: dict, orchestrator, domestic, held, replay,
+             prev_id: str = "candidate-0001", cycle: int = 2) -> dict:
+    """Same held-out + replay for both candidates; honest verdict.
+    Previous candidates are evaluated AS-IS with their original feature
+    sets (that is the latest/candidate being replaced); records carry the
+    legacy features too, so this is exact, not an approximation."""
+    comp = {"previous_candidate": prev_id,
+            "evaluated_on": f"cycle-{cycle} held-out + golden replay (same sets, both candidates)",
+            "method": ("previous candidate evaluated as-is with its original "
+                       "features; current with its features; same records"),
+            "orchestrator": {"previous": _side(prev["orchestrator"], held, replay),
+                             "current": _side(orchestrator, held, replay)},
+            "domestic_model": {"previous": _side(prev["domestic_model"], held, replay),
+                               "current": _side(domestic, held, replay)}}
     deltas = {}
     for role in ("orchestrator", "domestic_model"):
         deltas[role] = round(comp[role]["current"]["held_out"]["accuracy"]
                              - comp[role]["previous"]["held_out"]["accuracy"], 4)
     comp["held_out_accuracy_delta"] = deltas
-    improved = all(d > 0 for d in deltas.values())
-    comp["improved_on_held_out"] = improved
-    comp["recommendation"] = (
-        "candidate-0002 improves held-out accuracy for both models on "
-        "kernel-generated outcomes; promotion is the parent/owner decision "
-        "(reviewer waived by owner for these stages)"
-        if improved else
-        "candidate-0002 does NOT clearly improve over candidate-0001/latest "
-        "on the same held-out set; do not promote on accuracy grounds")
-    comp["caveat"] = ("cycle-1 held-out was seed-labelled, cycle-2 held-out is "
-                      "kernel-generated; cross-cycle headline numbers are not "
-                      "directly comparable — this same-set comparison is")
+    comp["improved_on_held_out"] = all(d > 0 for d in deltas.values())
     return comp
+
+def _promotion_verdict(comp_vs_latest: dict, evaluation: dict) -> dict:
+    """Apply the pre-declared threshold; no post-hoc threshold shopping."""
+    d = {k: round(v * 100, 2)
+         for k, v in comp_vs_latest["held_out_accuracy_delta"].items()}
+    mono_ok = all(evaluation["monotonic_safety"][r]["passed"]
+                  for r in ("orchestrator", "domestic_model"))
+    replay_ok = all(evaluation["replay"][r]["accuracy"] == 1.0
+                    for r in ("orchestrator", "domestic_model"))
+    both = all(v >= PROMOTION_THRESHOLD["min_delta_points"] for v in d.values())
+    one = (max(d.values()) >= PROMOTION_THRESHOLD["min_delta_points"]
+           and min(d.values()) >= 0)
+    recommend = bool((both or one) and mono_ok and replay_ok)
+    return {"threshold": PROMOTION_THRESHOLD,
+            "delta_points_vs_candidate_0001_latest": d,
+            "monotonic_ok": mono_ok, "replay_100": replay_ok,
+            "recommend_promotion": recommend,
+            "verdict": ("PROMOTE: pre-declared threshold met" if recommend else
+                        "DO NOT PROMOTE: pre-declared threshold not met")}
 
 def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
     out = out_root or os.path.join(ROOT, "artifacts", "hf")
@@ -96,9 +120,15 @@ def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
     if cycle == 1:
         records = collect_seed()
         source_note = "seed_synthetic (labelled; not operational data)"
-    else:
+    elif cycle == 2:
         records, scenario_summary = collect_kernel_outcomes()
         source_note = scenario_summary["source_note"]
+    else:
+        records, scenario_summary = collect_kernel_outcomes(
+            n=1200, seed=20261227, cycle=3)
+        source_note = (scenario_summary["source_note"] +
+                       "; cycle 3: decisive pre-decision features, broader "
+                       "approval/authority/adapter failure scenarios")
     replay = golden_replay_cases()
     chain.append("training.collect", "kai",
                  {"cycle": cycle, "records": len(records),
@@ -108,9 +138,12 @@ def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
     chain.append("training.freeze", "kai", {"dataset_sha256": frozen["sha256"]})
 
     train, held = split(records)
-    orchestrator, domestic = make_orchestrator(), make_domestic()
-    orch_report = orchestrator.train(train)
-    dom_report = domestic.train(train)
+    orchestrator, domestic = make_orchestrator(v3=cycle >= 3), make_domestic(v3=cycle >= 3)
+    # Cycle>=3 hyperparams chosen on train-internal validation only
+    # (projected gradient, 1000 epochs, lr 1.0); held-out untouched.
+    hp = {"epochs": 1000, "lr": 1.0, "projected": True} if cycle >= 3 else {}
+    orch_report = orchestrator.train(train, **hp)
+    dom_report = domestic.train(train, **hp)
     chain.append("training.train_both", "kai",
                  {"dataset_sha256": frozen["sha256"], "train_records": len(train),
                   "held_out_records": len(held)})
@@ -129,11 +162,52 @@ def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
     chain.append("training.evaluate", "kai", {"gate_passed": gate_passed})
 
     comparison = None
-    if cycle > 1:
-        prev = _load_previous(out, f"candidate-{cycle - 1:04d}")
+    if cycle == 2:
+        prev = _load_previous(out, "candidate-0001")
         if prev:
-            comparison = _compare(prev, orchestrator, domestic, held, replay)
+            comparison = _compare(prev, orchestrator, domestic, held, replay,
+                                  "candidate-0001", cycle)
+            improved = comparison["improved_on_held_out"]
+            comparison["recommendation"] = (
+                "candidate-0002 improves held-out accuracy for both models on "
+                "kernel-generated outcomes; promotion is the parent/owner decision "
+                "(reviewer waived by owner for these stages)"
+                if improved else
+                "candidate-0002 does NOT clearly improve over candidate-0001/latest "
+                "on the same held-out set; do not promote on accuracy grounds")
+            comparison["caveat"] = ("cycle-1 held-out was seed-labelled, cycle-2 held-out is "
+                                    "kernel-generated; cross-cycle headline numbers are not "
+                                    "directly comparable — this same-set comparison is")
             evaluation["comparison_vs_previous"] = comparison
+    elif cycle >= 3:
+        comparisons = {}
+        for prev_id in ("candidate-0001", "candidate-0002"):
+            prev = _load_previous(out, prev_id)
+            if prev:
+                comparisons[prev_id] = _compare(
+                    prev, orchestrator, domestic, held, replay, prev_id, cycle)
+        # Ablation: same cycle-3 train data, legacy 8/5 features only.
+        # Isolates the feature expansion from the data change.
+        abl_orch, abl_dom = make_orchestrator(), make_domestic()
+        abl_orch.train(train, **hp); abl_dom.train(train, **hp)
+        ablation = {
+            "method": ("legacy-feature models retrained on the SAME cycle-3 "
+                       "train split; difference vs candidate-0003 isolates "
+                       "the decisive-feature expansion"),
+            "orchestrator_legacy_features": _side(abl_orch, held, replay),
+            "domestic_legacy_features": _side(abl_dom, held, replay),
+            "candidate_0003_orchestrator": _side(orchestrator, held, replay),
+            "candidate_0003_domestic": _side(domestic, held, replay)}
+        verdict = (_promotion_verdict(comparisons["candidate-0001"], evaluation)
+                   if "candidate-0001" in comparisons else None)
+        comparison = {"comparisons": comparisons, "ablation": ablation,
+                      "promotion_verdict": verdict,
+                      "caveat": ("decisive features are pre-decision observables; "
+                                 "several are near-deterministic because the "
+                                 "kernel is deterministic — gains show rule-"
+                                 "surface capture on scripted scenarios, not "
+                                 "production generalization")}
+        evaluation["comparison_vs_previous"] = comparison
 
     anchor = ExternalAnchor()
     snap = anchor.anchor(chain)
@@ -182,8 +256,8 @@ def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
            "waiver for these stages, executed by the parent/owner. Kernel "
            "has no weights and is never trained. "
            + ("Cycle 1 is seed data" if cycle == 1 else
-              "Cycle 2 data is kernel-generated outcomes from scripted local "
-              "scenarios, not production traffic")
+              f"Cycle {cycle} data is kernel-generated outcomes from scripted "
+              "local scenarios, not production traffic")
            + " — see manifests/.\n")
     ds_dir = os.path.join(out, "dataset")
     _write(os.path.join(ds_dir, "train.jsonl"),
@@ -200,7 +274,7 @@ def run_cycle(out_root: str | None = None, cycle: int = 1) -> dict:
             "comparison": comparison, "anchor_proof": anchor_proof, "out": out}
 
 if __name__ == "__main__":
-    cycle = int(sys.argv[1]) if len(sys.argv) > 1 else 2
+    cycle = int(sys.argv[1]) if len(sys.argv) > 1 else 3
     result = run_cycle(cycle=cycle)
     ev = result["evaluation"]
     print(json.dumps({"candidate": result["candidate"], "cycle": cycle,

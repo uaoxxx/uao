@@ -19,7 +19,7 @@ def monotonic_violations(model, records) -> dict:
     checks = 0
     for r in records:
         base = model.score(r)
-        for feat in ("risk", "unknown_rate"):
+        for feat in ("risk", "unknown_rate", "approval_required"):
             if feat not in model.features:
                 continue
             bumped = {**r, "features": {**r["features"],

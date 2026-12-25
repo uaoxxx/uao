@@ -16,6 +16,7 @@ from uaoxxx.categories import Authority, Effect, Evidence, Principal, canonical_
 from uaoxxx.client import ActorKey  # noqa: E402
 from uaoxxx.kernel import Kernel  # noqa: E402
 from uaoxxx.shell import DEFAULT_CONTEXTS, MockAdapter  # noqa: E402
+from uaoxxx.crypto import verify_ed25519  # noqa: E402
 from .data import CONTEXTS  # noqa: E402
 
 OPERATIONS = ["echo", "read", "write", "approve", "pay", "notify",
@@ -29,7 +30,63 @@ ADAPTERS = ["mock", "mcp", "openai_compatible", "company", "human",
             "ambiguous", "error"]
 RISKS = ["R0", "R1", "R2", "R3"]
 
-def collect_kernel_outcomes(n: int = 900, seed: int = 20261226) -> tuple[list[dict], dict]:
+
+def extract_decisive_features(kernel, principal, authority, effect,
+                              adapter_name, signature_hex, approval_id,
+                              delegation_chain, now=None) -> dict:
+    """Pre-decision features from the presented request context only.
+
+    Called BEFORE gateway.submit; takes no outcome/label/status/reason.
+    Signature validity is verified with the public key, authority coverage
+    is read off the presented grant, and approval state is read off the
+    presented approval record — all observable before the kernel decides.
+    """
+    now = time.time() if now is None else now
+    if principal.public_key_ed25519:
+        msg = canonical_json({"fingerprint": effect.request_fingerprint()})
+        sig_ok = bool(signature_hex) and verify_ed25519(
+            principal.public_key_ed25519, msg, signature_hex)
+        signature_state = 1.0 if sig_ok else 0.0
+    else:
+        signature_state = 0.5  # no key registered: signature not required
+    a = authority
+    approval = kernel.approvals._by_id.get(approval_id) if approval_id else None
+    fingerprint_match = bool(approval) and \
+        approval.effect_fingerprint == effect.request_fingerprint()
+    return {
+        "signature_state": signature_state,
+        "authority_present": 1.0 if a else 0.0,
+        "authority_belongs_to_principal":
+            1.0 if a and a.principal_id == principal.principal_id else 0.0,
+        "authority_covers_operation":
+            1.0 if a and effect.operation in a.operations else 0.0,
+        "authority_covers_resource":
+            1.0 if a and (effect.resource is None or not a.resources
+                          or effect.resource in a.resources) else 0.0,
+        "authority_risk_headroom":
+            round((RISKS.index(a.risk_ceiling) - RISKS.index(effect.risk) + 3) / 6.0, 4)
+            if a else 0.0,
+        "authority_not_expired": 1.0 if a and now < a.expires_at else 0.0,
+        "authority_budget_covers": 1.0 if a and effect.cost <= a.budget else 0.0,
+        "delegation_valid":
+            1.0 if not delegation_chain
+            or kernel.gateway.delegation.verify_chain(delegation_chain) else 0.0,
+        "operation_known": 1.0 if effect.operation in OPERATIONS else 0.0,
+        "approval_required":
+            1.0 if RISKS.index(effect.risk) >= 2 or effect.cost > 100.0 else 0.0,
+        "approval_present": 1.0 if approval_id else 0.0,
+        "approval_distinct_human":
+            1.0 if approval and approval.approver_human_id
+            and approval.approver_human_id != principal.human_identity_id else 0.0,
+        "approval_fingerprint_match": 1.0 if fingerprint_match else 0.0,
+        "approval_usable":
+            1.0 if approval and not approval.used
+            and now < approval.expires_at and fingerprint_match else 0.0,
+        "adapter_known": 1.0 if adapter_name in kernel.adapters else 0.0,
+    }
+
+def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
+                            cycle: int = 2) -> tuple[list[dict], dict]:
     rng = random.Random(seed)
     kernel = Kernel()
     kernel.adapters["ambiguous"] = MockAdapter(fail_mode="ambiguous")
@@ -61,10 +118,11 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226) -> tuple[list[di
         principal = principals[rng.randrange(len(principals))]
         context_pack = DEFAULT_CONTEXTS[i % len(DEFAULT_CONTEXTS)]
         kernel.shell.context = context_pack
-        operation = rng.choice(OPERATIONS * 4 + ["destroy"])  # unknown op sometimes
+        operation = rng.choice(OPERATIONS * 4 + ["destroy"] * (2 if cycle >= 3 else 1))
         risk = rng.choice(RISKS)
         resource = rng.choice(RESOURCES)
-        adapter_name = rng.choice(["mock"]*4+["mcp","company","openai_compatible"]*2+["human","ambiguous","error"])
+        adapter_name = rng.choice(["mock"]*4+["mcp","company","openai_compatible"]*2+["human","ambiguous","error"]
+                                  + (["nonexistent_adapter"] if cycle >= 3 else []))
         cost = round(rng.choice([0, 5, 20, 50, 90, 90, 150, 400]), 2)
         budget = rng.choice([100.0, 500.0, 1000.0, 1000.0])
         maturity = rng.choice([0, 1, 2, 3, 4, 5]) / 5.0
@@ -77,8 +135,11 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226) -> tuple[list[di
             authority = None
         else:
             ops = OPERATIONS if rng.random() < 0.88 else rng.sample(OPERATIONS, 4)
+            grant_to = (principals[(i + 1) % len(principals)].principal_id
+                        if cycle >= 3 and rng.random() < 0.04
+                        else principal.principal_id)
             authority = kernel.grant(
-                principal.principal_id, ops,
+                grant_to, ops,
                 resources=[r for r in RESOURCES if r] if rng.random() < 0.88 else ["db:records"],
                 budget=budget, ttl=-10 if rng.random() < 0.03 else 3600,
                 max_depth=3, risk_ceiling=rng.choice(RISKS + ["R3"] * 6))
@@ -100,18 +161,34 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226) -> tuple[list[di
                 delegation_chain = [authority, child]
                 authority = child
 
-        effect = Effect(f"cycle2-effect-{i:04d}", operation, principal.principal_id,
+        effect = Effect(f"cycle{cycle}-effect-{i:04d}", operation, principal.principal_id,
                         resource=resource, parameters={"scenario": i},
                         cost=cost, risk=risk,
-                        idempotency_key=f"cycle2-idem-{i:04d}")
+                        idempotency_key=f"cycle{cycle}-idem-{i:04d}")
 
         # Approval: valid distinct human / missing / self-approval attempt.
         approval_id, approval_state = None, "not_required_or_missing"
         if rng.random() < 0.72:
+            variant = rng.random() if cycle >= 3 else 1.0  # 1.0 = legacy path
             try:
                 who = principal if rng.random() < 0.15 else approver
-                approval_id = kernel.approvals.approve(effect, principal, who).approval_id
-                approval_state = "distinct_human"
+                if variant < 0.08:
+                    # Approval bound to a DIFFERENT effect: fingerprint mismatch.
+                    other = Effect(f"other-{i}", operation, principal.principal_id,
+                                   resource=resource, cost=cost, risk=risk)
+                    approval_id = kernel.approvals.approve(other, principal, approver).approval_id
+                    approval_state = "fingerprint_mismatch"
+                elif variant < 0.14:
+                    rec = kernel.approvals.approve(effect, principal, approver)
+                    rec.expires_at = time.time() - 1  # expired before presentation
+                    approval_id, approval_state = rec.approval_id, "expired"
+                elif variant < 0.20:
+                    rec = kernel.approvals.approve(effect, principal, approver)
+                    rec.used = True  # already consumed: single-use violation
+                    approval_id, approval_state = rec.approval_id, "already_used"
+                else:
+                    approval_id = kernel.approvals.approve(effect, principal, who).approval_id
+                    approval_state = "distinct_human"
             except Exception:
                 approval_state = "self_approval_refused"
 
@@ -124,7 +201,7 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226) -> tuple[list[di
             signature_hex = sig if r < 0.9 else ("00" * 64 if r < 0.95 else None)
 
         ok_hist, tot_hist = history[principal.principal_id]
-        bad_ad, tot_ad = adapter_stats[adapter_name]
+        bad_ad, tot_ad = adapter_stats.setdefault(adapter_name, [0, 0])
         features = {
             "risk": RISKS.index(risk) / 3.0,
             "budget_ratio": round(min(cost / max(budget, 1.0), 2.0), 4),
@@ -137,6 +214,9 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226) -> tuple[list[di
                              else (0.5 if adapter_name in context_pack.adapters else 0.15),
         }
 
+        features.update(extract_decisive_features(
+            kernel, principal, authority, effect, adapter_name,
+            signature_hex, approval_id, delegation_chain))
         audit_before = len(kernel.audit.entries)
         try:
             result = kernel.gateway.submit(
@@ -183,7 +263,7 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226) -> tuple[list[di
             adapter_stats[adapter_name][0] += 1
 
         records.append({
-            "id": f"kernel-{i:04d}",
+            "id": f"kernel-{i:04d}" if cycle == 2 else f"kernel{cycle}-{i:04d}",
             "source": "kernel_generated_outcome",
             "context": CONTEXTS[i % len(CONTEXTS)],
             "actor_type": ("human" if principal.kind == "human"

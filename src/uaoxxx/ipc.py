@@ -49,6 +49,13 @@ from .kernel import Kernel
 PROTOCOL_VERSION = 2
 MAX_REQUEST_BYTES = 1 << 20
 MAX_NONCES = 100_000
+# F-34: per-principal cap inside the global cap, so one authorised
+# signer flooding fresh nonces cannot fill the whole store and deny
+# every other principal until the window expires.  5000 fresh
+# requests per principal per 300s window is far above legitimate
+# signed-submit rates here; colluding principals can still fill the
+# global cap (declared limit, fail-closed rather than forgetting).
+MAX_NONCES_PER_PRINCIPAL = 5_000
 FRESHNESS_WINDOW_SECONDS = 300.0
 
 def _reject_constant(name: str):
@@ -145,7 +152,10 @@ class SignedSubmitter:
     def __init__(self, kernel: Kernel, freshness_window: float = FRESHNESS_WINDOW_SECONDS):
         self.kernel = kernel
         self.freshness_window = freshness_window
+        # Insertion-ordered by consumption time (F-34 prune walks
+        # only the expired prefix, not the whole dict per request).
         self._seen_nonces: dict[tuple[str, str], float] = {}
+        self._nonce_counts: dict[str, int] = {}
         self._lock = threading.Lock()
 
     # -- audit best-effort: a denial must be auditable when possible, but a
@@ -166,17 +176,32 @@ class SignedSubmitter:
     def _consume_nonce(self, principal_id: str, nonce: str, now: float) -> bool:
         """True if fresh (and now consumed), False if replay/capacity."""
         with self._lock:
-            # prune expired entries opportunistically
-            if len(self._seen_nonces) > MAX_NONCES // 2:
-                cutoff = now - self.freshness_window
-                self._seen_nonces = {k: v for k, v in self._seen_nonces.items()
-                                     if v >= cutoff}
+            # F-34: prune only the expired prefix (insertion order
+            # is consumption order); the old rebuild was O(n) on
+            # every request once past half capacity.
+            cutoff = now - self.freshness_window
+            while self._seen_nonces:
+                (old_principal, _), seen_at = next(
+                    iter(self._seen_nonces.items()))
+                if seen_at >= cutoff:
+                    break
+                del self._seen_nonces[(old_principal, _)]
+                left = self._nonce_counts.get(old_principal, 1) - 1
+                if left > 0:
+                    self._nonce_counts[old_principal] = left
+                else:
+                    self._nonce_counts.pop(old_principal, None)
             key = (principal_id, nonce)
             if key in self._seen_nonces:
                 return False
+            if self._nonce_counts.get(principal_id, 0) >= \
+                    MAX_NONCES_PER_PRINCIPAL:
+                return False  # this principal only; others unaffected
             if len(self._seen_nonces) >= MAX_NONCES:
                 return False  # fail closed rather than forget consumed nonces
             self._seen_nonces[key] = now
+            self._nonce_counts[principal_id] = \
+                self._nonce_counts.get(principal_id, 0) + 1
             return True
 
     def handle_request(self, req) -> dict:

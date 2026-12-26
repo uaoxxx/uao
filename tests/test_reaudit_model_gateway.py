@@ -281,7 +281,10 @@ class TestCodePinnedKey(CleanEnvTestCase):
             self.assertEqual(bundle.mode, "rules")
             self.assertIn("pinned", bundle.reason)
 
-    def test_explicit_and_env_override_only(self):
+    def test_explicit_override_only_env_must_confirm_code_pin(self):
+        # F-25: an explicit parameter (tests) may pin a local key,
+        # but the environment may only confirm the code constant --
+        # a differing env value refuses the weights (rules mode).
         signer = ActorKey()
         with tempfile.TemporaryDirectory() as d:
             model_dir = write_model_dir(d, signer)
@@ -292,7 +295,8 @@ class TestCodePinnedKey(CleanEnvTestCase):
             os.environ["UAOXXX_PINNED_MODEL_KEY_HEX"] = \
                 signer.public_key_hex
             bundle = load_model_bundle(model_dir)
-            self.assertEqual(bundle.mode, "weights", bundle.reason)
+            self.assertEqual(bundle.mode, "rules", bundle.reason)
+            self.assertIn("differs from the code-pinned", bundle.reason)
 
     def test_empty_or_malformed_explicit_or_env_pin_is_rules(self):
         signer = ActorKey()

@@ -42,7 +42,23 @@ Total published records: 6320.
 - `operation_known` is constant 0 in 100% of the shift/validation
   evaluation files (`shift_evaluation`, `validation_threshold`,
   `shift5_evaluation`, `validation6_threshold`,
-  `shift6_evaluation`) due to the T-05 defect: those sets never
-  tested that feature, and cycle 4-6 metrics on them are
-  contaminated and need re-measurement.
+  `shift6_evaluation`: 3000 records) due to the T-05 defect.
+  Correction (audit F-18): cycles 4-6 HAVE been re-measured
+  (2026-12-26) -- but the corrected feature values are regenerated
+  by code (`training.remeasure.fix_operation_known`, from the
+  kernel policy registry) and are NOT in these published files,
+  which are preserved byte-identical as the historical record.
+  Reproducing the re-measured numbers requires the code, not the
+  published `.jsonl` alone. Result: the feature changed in
+  560-574 of each 600 shift/validation records, but its weight is
+  0.0 in every model (monotonic projection), so retrained weights
+  and all metric deltas were exactly 0.0 -- contamination was real
+  in feature values, numerically inert for these models, and that
+  does not generalise. Signed report:
+  `uaoxxx/model` `manifests/remeasure_4_6_report.json`.
+- Record `context` in the published files was assigned cyclically
+  by index from a legacy vocabulary, not from the scenario
+  (audit F-14), and does not match runtime shell environments
+  except `company` (F-15). New generators record the actual
+  scenario environment; published files are unchanged.
 - `replay.jsonl` is 20 cases with only 4 distinct feature vectors.

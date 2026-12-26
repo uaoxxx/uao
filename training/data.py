@@ -86,7 +86,20 @@ CONTAMINATION_WARNING = (
     "are contaminated and must be re-measured with the fixed feature "
     "before they are relied on; candidate-0004/0005/0006 weights and the "
     "promoted candidate-0004 threshold inherit this contamination.")
+# Legacy record-context vocabulary of the published cycles 1-6.
+# F-14/F-15: those records assigned "context" cyclically by index
+# (CONTEXTS[i % len]) -- not from the scenario -- and the keys do
+# not match the runtime shell environments except "company", so
+# published domestic context_adapter weights learned index noise
+# and mostly never fire at runtime.  That is a property of the
+# published weights, documented, not silently rewritten.
 CONTEXTS = ["human", "company", "industrial", "model", "tool", "agent"]
+# Runtime shell environments (src/uaoxxx/shell.py DEFAULT_CONTEXTS);
+# the gateway passes context.environment to the model.  New records
+# carry the scenario's actual environment as "context" so training
+# and serving keys match.
+RUNTIME_CONTEXTS = ["lab", "company", "hospital", "factory",
+                    "state", "home"]
 ACTOR_TYPES = ["human", "machine", "institution"]
 
 def _label(f: dict, rng: random.Random) -> int:
@@ -115,7 +128,10 @@ def collect_seed(n: int = 600, seed: int = 20261225) -> list[dict]:
         }
         records.append({
             "id": f"seed-{i:04d}", "source": "seed_synthetic",
-            "context": CONTEXTS[i % len(CONTEXTS)],
+            # Seed has no scenario; context cycles the runtime
+            # environments (synthetic, label-independent -- the
+            # adapter can learn nothing real from seed contexts).
+            "context": RUNTIME_CONTEXTS[i % len(RUNTIME_CONTEXTS)],
             "actor_type": ACTOR_TYPES[i % len(ACTOR_TYPES)],
             "features": f, "label": _label(f, rng),
         })
@@ -140,7 +156,11 @@ def golden_replay_cases() -> list[dict]:
                     adapter_known=1.0)
         base.update(kw)
         return {"id": f"replay-{i}", "source": "golden_replay",
-                "context": CONTEXTS[i % len(CONTEXTS)],
+                # Hand-fixed guardrail cases have no scenario
+                # environment: a neutral unseen context keeps the
+                # domestic context adapter at exactly 0.0 so replay
+                # measures features/guardrail, not adapter noise.
+                "context": "replay",
                 "actor_type": ACTOR_TYPES[i % len(ACTOR_TYPES)],
                 "features": base, "label": label}
     cases = [rec(i, 1) for i in range(6)]

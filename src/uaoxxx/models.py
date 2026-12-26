@@ -18,8 +18,10 @@ Verification, in order, all fail-closed to a *declared* rules mode
    is accepted as the alternative published format.
 3. The manifest signer MUST equal the pinned public key.  The pin
    is the code constant ``PINNED_MODEL_PUBLIC_KEY_HEX`` below
-   (N-R4); the only overrides are an explicit parameter or
-   ``UAOXXX_PINNED_MODEL_KEY_HEX``.  Pin files inside (or beside)
+   (N-R4); the only override is an explicit parameter (tests).
+   ``UAOXXX_PINNED_MODEL_KEY_HEX`` may only confirm the code
+   constant -- a differing value refuses the weights (declared
+   rules mode, F-25).  Pin files inside (or beside)
    the model directory are ignored entirely: deleting one changes
    nothing and a forged in-bundle pin is never trusted.  An
    explicit/env pin that is present but empty or malformed is a
@@ -65,7 +67,8 @@ _ROLE_ALIASES = {"domestic": "domestic_model",
 # signer key, taken from
 # artifacts/hf/model/manifests/weights_manifest.json
 # (signature.public_key_hex).  Rotating it is a code change, or an
-# explicit parameter / UAOXXX_PINNED_MODEL_KEY_HEX override.
+# explicit parameter (tests) only; the env var may only
+# confirm this constant, never substitute it (F-25).
 PINNED_MODEL_PUBLIC_KEY_HEX = (
     "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c")
 
@@ -141,11 +144,16 @@ class ModelBundle:
 
     def propose(self, features: dict,
                 context: str | None = None) -> dict | None:
-        """Orchestrator+domestic proposal, or None in rules mode.
+        """Orchestrator proposal, or None in rules mode.
         Pure inference: this never authorises anything.  In the
         gateway a ``reject`` proposal only tightens (it forces an
         additional distinct-human approval); an ``accept`` proposal
-        never overrides a policy denial."""
+        never overrides a policy denial.
+        F-13, stated plainly: the domestic_model score is computed
+        and recorded in ``scores`` for audit, but it has NO effect
+        on the proposal -- ``primary_role`` is the orchestrator
+        alone.  Do not describe this as joint proposal until a
+        measured, gated combination rule exists."""
         if self.mode != "weights" or not self.models:
             return None
         scores = {}
@@ -167,6 +175,8 @@ class ModelBundle:
                      else "low"),
             "candidate": self.candidate,
             "role": "tighten_only_kernel_decides",
+            # F-13: domestic is scored/recorded only, never used.
+            "domestic_effect": "none_recorded_only",
         }
 
 
@@ -195,8 +205,11 @@ def _read_json(path: str):
 def _pinned_key(model_dir: str,
                 explicit: str | None) -> tuple[str, str]:
     """(pinned hex, source).  N-R4: the pin is the code constant
-    ``PINNED_MODEL_PUBLIC_KEY_HEX``; only an explicit parameter or
-    ``UAOXXX_PINNED_MODEL_KEY_HEX`` may override it.  Pin files in or
+    ``PINNED_MODEL_PUBLIC_KEY_HEX``; only an explicit parameter
+    (tests) may override it.  ``UAOXXX_PINNED_MODEL_KEY_HEX`` may
+    only confirm the constant: a differing value returns ("", ...)
+    -- declared rules mode, never substituted weights (F-25).
+    Pin files in or
     beside the model directory are ignored entirely (``model_dir``
     is accepted only for signature compatibility).  An explicit/env
     pin that is present but empty/malformed returns ("", source) --
@@ -208,8 +221,12 @@ def _pinned_key(model_dir: str,
                 if isinstance(explicit, str) else ""), \
             "explicit parameter"
     if "UAOXXX_PINNED_MODEL_KEY_HEX" in os.environ:
-        return os.environ["UAOXXX_PINNED_MODEL_KEY_HEX"].strip().lower(), \
-            "UAOXXX_PINNED_MODEL_KEY_HEX"
+        env_value = os.environ[
+            "UAOXXX_PINNED_MODEL_KEY_HEX"].strip().lower()
+        if env_value != PINNED_MODEL_PUBLIC_KEY_HEX:
+            return "", ("UAOXXX_PINNED_MODEL_KEY_HEX (differs from "
+                        "the code-pinned key; refused, F-25)")
+        return env_value, "UAOXXX_PINNED_MODEL_KEY_HEX"
     return PINNED_MODEL_PUBLIC_KEY_HEX, \
         "code-pinned constant PINNED_MODEL_PUBLIC_KEY_HEX (models.py)"
 

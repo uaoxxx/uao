@@ -421,7 +421,9 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
         records.append({
             "id": f"kernel-{i:04d}" if cycle == 2 else f"kernel{cycle}-{i:04d}",
             "source": "kernel_generated_outcome",
-            "context": CONTEXTS[i % len(CONTEXTS)],
+            # F-14: the scenario's actual shell environment,
+            # not a cyclic index assignment.
+            "context": context_pack.environment,
             "actor_type": ("human" if principal.kind == "human"
                            else "institution" if principal.kind in ("institution", "state")
                            else "machine"),

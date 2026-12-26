@@ -271,9 +271,23 @@ class ExternalAnchor:
             self._snapshot = snap
             if self.path:
                 parent = os.path.dirname(os.path.abspath(self.path))
-                os.makedirs(parent, exist_ok=True)
+                if not os.path.isdir(parent):
+                    os.makedirs(parent, mode=0o700, exist_ok=True)
                 tmp = f"{self.path}.{threading.get_ident()}.tmp"
-                with open(tmp, "w") as f: json.dump(snap, f)
+                # F-38: anchor snapshot is 0600 like the state DB,
+                # never umask-default 0644.
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT |
+                             os.O_TRUNC, 0o600)
+                try:
+                    os.fchmod(fd, 0o600)
+                    with os.fdopen(fd, "w") as f:
+                        json.dump(snap, f)
+                except BaseException:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
+                    raise
                 os.replace(tmp, self.path)
         return snap
     def load(self) -> dict | None:

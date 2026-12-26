@@ -12,10 +12,11 @@ What this proves (audit H-13: CI previously verified none of it):
 What this does NOT prove, stated plainly:
   * `latest/` weights are not present locally, so their bytes cannot
     be checked here -- only that the manifest lists hashes for them.
-  * The embedded public key is self-certifying (H-07): a valid
-    signature proves the manifest was signed by whoever holds that
-    key, not that the key belongs to the owner.  No key is pinned
-    out-of-band yet.
+  * Signatures must be made BY the code-pinned training key
+    (training.signing.PINNED_TRAINING_PUBLIC_KEY_HEX, the same key
+    the runtime pins; F-05/F-30): a fully forged bundle re-signed
+    with an attacker key fails here, not just in unit tests.  The
+    bundle's own pinned_public_key.json is never a trust root.
   * Nothing here contacts Hugging Face, uses a secret, or uploads.
     Published-state checks (H-03/H-05/H-06/H-08) need the parent/owner
     with HF access.
@@ -38,7 +39,8 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from training.data import canonical          # noqa: E402
-from training.signing import verify_signature  # noqa: E402
+from training.signing import (PINNED_TRAINING_PUBLIC_KEY_HEX,  # noqa: E402
+                              verify_signature)
 
 MODEL_ROOT = os.path.join(ROOT, "artifacts", "hf", "model")
 MANIFESTS = os.path.join(MODEL_ROOT, "manifests")
@@ -56,7 +58,9 @@ def check_weights_manifest(problems: list[str], notes: list[str]) -> None:
         return
     manifest = json.load(open(path, encoding="utf-8"))
     body = {k: v for k, v in manifest.items() if k != "signature"}
-    if not verify_signature(manifest.get("signature", {}), canonical(body)):
+    if not verify_signature(manifest.get("signature", {}), canonical(body),
+                            pinned_public_key_hex=
+                            PINNED_TRAINING_PUBLIC_KEY_HEX):
         problems.append("weights_manifest.json signature INVALID")
     entries = {e["path"]: e for e in manifest.get("weights", [])}
     local = []
@@ -86,7 +90,9 @@ def check_bundle_signature(problems: list[str], notes: list[str]) -> None:
         return
     bundle = json.load(open(path, encoding="utf-8"))
     digest = bundle.get("bundle_sha256", "")
-    if not verify_signature(bundle.get("signature", {}), digest.encode()):
+    if not verify_signature(bundle.get("signature", {}), digest.encode(),
+                            pinned_public_key_hex=
+                            PINNED_TRAINING_PUBLIC_KEY_HEX):
         problems.append("bundle_signature.json signature INVALID")
         return
     if "files" in bundle and "candidate" in bundle:

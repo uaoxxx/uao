@@ -8,7 +8,8 @@ The models propose scores only; the kernel decides.
 """
 from __future__ import annotations
 import math
-from .data import FEATURES, FEATURES_V3, DECISIVE_FEATURES, CONTEXTS
+from .data import (FEATURES, FEATURES_V3, DECISIVE_FEATURES,
+                   CONTEXTS, RUNTIME_CONTEXTS)
 
 # feature -> required sign of weight (+1 non-negative, -1 non-positive)
 SAFE_SIGNS = {"risk": -1, "unknown_rate": -1, "budget_ratio": -1,
@@ -26,7 +27,13 @@ class LogisticModel:
         self.use_context_adapter = use_context_adapter
         self.weights = {f: 0.0 for f in features}
         self.bias = 0.0
-        self.context_adapter = {c: 0.0 for c in CONTEXTS} if use_context_adapter else {}
+        # F-15: adapter keys cover the runtime shell environments
+        # (what the gateway actually passes) plus the legacy
+        # published vocabulary, so old records still train and new
+        # environment-keyed records match serving exactly.
+        self.context_adapter = ({c: 0.0 for c in
+                                 CONTEXTS + RUNTIME_CONTEXTS}
+                                if use_context_adapter else {})
         # Decision threshold on the proposal score (cycle 5). Chosen on a
         # validation set only, never on the final shift set; 0.5 = original.
         self.decision_threshold = 0.5
@@ -76,7 +83,11 @@ class LogisticModel:
                 for f in self.features:
                     grad[f] += err * r["features"][f]
                 gbias += err
-                if self.use_context_adapter:
+                if self.use_context_adapter and \
+                        r["context"] in gadapt:
+                    # Unseen contexts (e.g. shift environments)
+                    # contribute no adapter gradient: the adapter
+                    # must not invent a key serving never trained.
                     gadapt[r["context"]] += err
             for f in self.features:
                 self.weights[f] -= lr * (grad[f] / n + 0.001 * self.weights[f])

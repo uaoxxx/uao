@@ -20,8 +20,11 @@ owner's Ed25519 signature over ``canonical_lock_bytes(lock)`` — and
 refuses to start when it is missing or invalid.  The trusted public
 key is the code-pinned constant ``PINNED_KERNEL_LOCK_PUBLIC_KEY_HEX``
 below; only an explicit ``pinned_hex`` argument (tests, with a
-temporary key) or the ``UAOXXX_PINNED_KERNEL_KEY_HEX`` environment
-variable may override it, in that order.  A public-key file planted
+temporary key) may override it.  The ``UAOXXX_PINNED_KERNEL_KEY_HEX``
+environment variable is accepted only when it EQUALS the code
+constant -- a differing value refuses (audit F-06: whoever controls
+the process environment must not substitute the trust root).  A
+public-key file planted
 in the repository or beside the lock is *never* read: whoever can
 write the lock could plant their own key beside it.  The
 ``public_key_hex`` inside the signature file is informational only
@@ -29,7 +32,7 @@ and must equal the trusted key, so a signature made by any other
 key is refused even when it is self-consistent.
 """
 from __future__ import annotations
-import hashlib, json, os
+import hashlib, importlib.util, json, marshal, os, re
 from .crypto import verify_ed25519
 from .errors import MutationError
 
@@ -40,7 +43,10 @@ KERNEL_FILES = ["__init__.py", "api.py", "approvals.py", "audit.py",
                 "inbox.py", "ipc.py", "kernel.py", "kernel_lock.py",
                 "learning.py", "models.py", "policy.py", "shell.py",
                 "store.py",
-                "unknown.py", "worker.py"]
+                "unknown.py", "worker.py",
+                # F-35: the unauthenticated web UI served from / is
+                # part of the locked surface, not a free-floating file.
+                "web/index.html"]
 
 # Owner's kernel-lock signing public key, pinned in code.  Rotating
 # it is a deliberate kernel change: edit this constant, regenerate
@@ -75,6 +81,72 @@ def write_lock(path: str, src_dir: str | None = None) -> dict:
         json.dump(lock, f, indent=2, sort_keys=True)
     return lock
 
+_PYC_OPT = re.compile(r"\.opt-(\d+)\.pyc$")
+
+def _pyc_matches_source(pyc_path: str, source_path: str) -> bool:
+    """True iff the .pyc is exactly what this interpreter compiles
+    from the current source bytes at this path.  Anything we cannot
+    prove (foreign magic, truncated, different code object) is a
+    mismatch -- fail closed (F-02)."""
+    try:
+        with open(pyc_path, "rb") as f:
+            data = f.read()
+        with open(source_path, "rb") as f:
+            source = f.read()
+    except OSError:
+        return False
+    if len(data) < 16 or data[:4] != importlib.util.MAGIC_NUMBER:
+        return False
+    m = _PYC_OPT.search(os.path.basename(pyc_path))
+    optimize = int(m.group(1)) if m else 0
+    try:
+        code = compile(source, os.path.abspath(source_path), "exec",
+                       dont_inherit=True, optimize=optimize)
+        cached = marshal.loads(data[16:])
+    except Exception:
+        return False
+    # Code-object equality (deep: nested constants included), not
+    # marshal-byte equality -- interning makes the bytes differ for
+    # identical code.
+    return cached == code
+
+def check_bytecode_integrity(src_dir: str | None = None) -> None:
+    """Refuse (raise MutationError) when any bytecode the interpreter
+    could execute for a kernel module does not provably match its
+    locked .py source (F-02: tampered __pycache__ with an untouched
+    source previously booted with lock_valid=true, e.g. pay R3->R0).
+    A .pyc for a module that is not a locked kernel file is also
+    refused.  Deleting __pycache__ is always a safe remedy: the
+    interpreter recompiles from the verified source."""
+    base = src_dir or os.path.dirname(os.path.abspath(__file__))
+    py_files = [n for n in KERNEL_FILES if n.endswith(".py")]
+    stems = {n[:-3]: n for n in py_files}
+    candidates: list[tuple[str, str | None]] = []
+    cache = os.path.join(base, "__pycache__")
+    if os.path.isdir(cache):
+        for name in sorted(os.listdir(cache)):
+            if name.endswith(".pyc"):
+                stem = name.split(".")[0]
+                candidates.append((os.path.join(cache, name),
+                                   stems.get(stem)))
+    for name in py_files:  # legacy beside-source bytecode
+        legacy = os.path.join(base, name[:-3] + ".pyc")
+        if os.path.isfile(legacy):
+            candidates.append((legacy, name))
+    for pyc_path, source_name in candidates:
+        if source_name is None:
+            raise MutationError(
+                f"bytecode {pyc_path!r} has no locked kernel source; "
+                "official startup refused (F-02) -- delete "
+                "__pycache__ and restart from verified source")
+        if not _pyc_matches_source(
+                pyc_path, os.path.join(base, source_name)):
+            raise MutationError(
+                f"bytecode {pyc_path!r} does not match its locked "
+                f"source {source_name!r}; official startup refused "
+                "(F-02) -- delete __pycache__ and restart from "
+                "verified source")
+
 def verify_lock(path: str, src_dir: str | None = None) -> bool:
     with open(path) as f:
         lock = json.load(f)
@@ -83,7 +155,12 @@ def verify_lock(path: str, src_dir: str | None = None) -> bool:
     if lock.get("files") != KERNEL_FILES:
         raise MutationError(
             "kernel.lock file list does not cover all governing files")
-    return lock.get("kernel_fingerprint") == kernel_fingerprint(src_dir)
+    if lock.get("kernel_fingerprint") != kernel_fingerprint(src_dir):
+        return False
+    # Source matches the lock; the bytecode that will actually run
+    # must match that source too (F-02).
+    check_bytecode_integrity(src_dir)
+    return True
 
 def canonical_lock_bytes(lock: dict) -> bytes:
     """The exact bytes the owner signs: canonical JSON of the lock."""
@@ -99,12 +176,16 @@ def resolve_pinned_kernel_lock_key(
     """(trusted public key hex, source) with source in
     ``{"arg", "env", "code"}``.
 
-    Resolution order is exactly: explicit argument, then the
-    ``UAOXXX_PINNED_KERNEL_KEY_HEX`` environment variable, then the
-    code-pinned constant.  No key is ever read from a file in the
-    repository or beside the lock.  An explicitly supplied but
-    malformed/empty value refuses (fail closed) instead of silently
-    falling back to a different key.
+    Resolution order is exactly: explicit argument (tests, with a
+    temporary key), then the code-pinned constant.  The
+    ``UAOXXX_PINNED_KERNEL_KEY_HEX`` environment variable may only
+    CONFIRM the code constant: a value equal to it is accepted and
+    reported as source ``"env"``; a differing value refuses
+    (F-06 -- the process environment must not substitute the trust
+    root and boot a re-locked, attacker-signed kernel).  No key is
+    ever read from a file in the repository or beside the lock.
+    An explicitly supplied but malformed/empty value refuses (fail
+    closed) instead of silently falling back to a different key.
     """
     if pinned_hex is not None:
         value, source = pinned_hex, "arg"
@@ -122,6 +203,11 @@ def resolve_pinned_kernel_lock_key(
         raise MutationError(
             f"pinned kernel-lock key from {source} is not 64 hex "
             "characters; refusing (no fallback to another key source)")
+    if source == "env" and value != PINNED_KERNEL_LOCK_PUBLIC_KEY_HEX:
+        raise MutationError(
+            f"{ENV_KERNEL_LOCK_KEY} differs from the code-pinned "
+            "kernel-lock key; the environment may confirm the pin "
+            "but never substitute it -- refusing (F-06)")
     return value, source
 
 def verify_lock_signature(lock_path: str,

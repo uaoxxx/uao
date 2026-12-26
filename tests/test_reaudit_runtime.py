@@ -102,7 +102,7 @@ class TestNR1SingleWriter(unittest.TestCase):
             env = dict(os.environ, PYTHONPATH="src:.",
                        UAOXXX_GENESIS_PUBLIC_KEY_HEX=
                        admin_key.public_key_hex,
-                       UAOXXX_API_TOKEN="tok-tok-tok-tok-tok")
+                       UAOXXX_API_TOKEN="test-token-0123456789-abcdefghij-klmnop")
             proc = subprocess.Popen(
                 [sys.executable, "-m", "uaoxxx.cli", "serve",
                  "--port", "0", "--state-path", state,
@@ -129,7 +129,7 @@ class TestNR1SingleWriter(unittest.TestCase):
                         f"http://127.0.0.1:{port}{path}",
                         method=method,
                         data=json.dumps(body).encode() if body else None,
-                        headers={"Authorization": "Bearer tok-tok-tok-tok-tok",
+                        headers={"Authorization": "Bearer test-token-0123456789-abcdefghij-klmnop",
                                  "Content-Type": "application/json"})
                     try:
                         with urllib.request.urlopen(req, timeout=10) as r:

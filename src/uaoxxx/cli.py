@@ -33,10 +33,13 @@ new genesis admin.
 
 Kernel lock + weights (H-02/C-03): official paths verify
 ``kernel.lock`` AND the owner's Ed25519 signature over it
-(``kernel.lock.sig``; trusted key pinned in code, overridable only
-by ``UAOXXX_PINNED_KERNEL_KEY_HEX``) at boot (``--kernel-lock``
+(``kernel.lock.sig``; trusted key pinned in code --
+``UAOXXX_PINNED_KERNEL_KEY_HEX`` may only confirm it, a differing
+value refuses, F-06; tampered __pycache__ bytecode over an
+untouched source also refuses, F-02) at boot (``--kernel-lock``
 path; explicit tests/development bypass ``--skip-kernel-lock``,
-warned and announced in status) and load
+warned and announced in status; ``UAOXXX_SKIP_KERNEL_LOCK=1`` in
+the environment refuses instead, F-07) and load
 verified published weights from ``--model-dir`` (default
 ``UAOXXX_MODEL_DIR`` or ``artifacts/hf/model``; ``--no-model`` runs
 in declared rules mode, as does absent/corrupt weights -- see
@@ -221,10 +224,17 @@ def _serve(args) -> int:
               "unset or empty; refusing to serve without authentication "
               "(token is never taken from argv)", file=sys.stderr)
         return 2
-    if len(token) < 16:
-        print("error: API token is shorter than 16 characters; "
-              "refusing to serve with a guessable transport token "
-              "(R6 L-03)", file=sys.stderr)
+    # F-08: minimum length AND minimal diversity -- a 32-char
+    # token of one repeated character is as guessable as "a".
+    # Generate one with: python3 -c "import secrets;
+    # print(secrets.token_urlsafe(32))"
+    if len(token) < 32 or len(set(token)) < 8:
+        print("error: API token must be at least 32 characters "
+              "with at least 8 distinct characters; refusing to "
+              "serve with a guessable transport token (F-08). "
+              "Generate one: python3 -c \"import secrets; "
+              "print(secrets.token_urlsafe(32))\"",
+              file=sys.stderr)
         return 2
     from .api import make_server, token_hash
     from .shell import register_shell_adapters
@@ -239,7 +249,19 @@ def _serve(args) -> int:
         openai_api_key=os.environ.get("OPENAI_API_KEY"))
     host = args.host or os.environ.get("UAOXXX_BIND_HOST", "127.0.0.1")
     port = args.port if args.port is not None else int(os.environ.get("UAOXXX_PORT", "8765"))
-    srv = make_server(kernel, token_hash(token), host=host, port=port)
+    try:
+        srv = make_server(kernel, token_hash(token), host=host,
+                          port=port)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        kernel.close()
+        return 2
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"warning: binding non-loopback {host} over plain "
+              "HTTP by explicit UAOXXX_ALLOW_NON_LOOPBACK_HTTP=1 "
+              "acknowledgement (F-09); the token travels in "
+              "cleartext unless a TLS proxy fronts this service",
+              file=sys.stderr)
     print(f"serving on http://{host}:{srv.server_address[1]}", file=sys.stderr)
     # R6 M-03: docker stop / systemctl stop send SIGTERM; shut
     # down gracefully so kernel.close() persists final state.

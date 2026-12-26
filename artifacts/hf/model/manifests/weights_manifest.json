@@ -1,15 +1,15 @@
 {
-  "generated_at": "2026-12-26T20:25:29Z",
+  "generated_at": "2026-12-26T22:29:59Z",
   "hash_method": "sha256 over exact weights.json file bytes",
   "hf_repo": "uaoxxx/model",
   "latest_candidate": null,
   "latest_status": "none_approved",
   "manifest": "weights_manifest",
-  "note": "audit F-13/F-14/F-15/F-16/F-18: model+dataset cards corrected (domestic no-effect, context-adapter noise/skew, in-training held-out gate checks invalid, re-measurement done with code-regenerated feature not in published files); weights unchanged",
+  "note": "re-audit 5ed7d6c N-04: remeasure report regenerated/re-signed with invalid_checks; model card F-13/F-14/F-16 paragraphs in generator",
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "cc683f06846b3a7ac2bc523249cc2f6deaa7fc4f46e9cd99541d0f961008acf1840f0418bf93db05b8b8701c2098b708dd64315cc86d5c5437ed77c88400260b"
+    "signature_hex": "51f472557cdff641a3f9211021945c97f97baeb3271ee96de325709a440739328ad80e3724b714040a39c31dbdcff8a0b06f3177b4886433e37a2f212f710609"
   },
   "weights": [
     {

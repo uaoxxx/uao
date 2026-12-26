@@ -1,5 +1,5 @@
 {
-  "bundle_sha256": "a0056a026695113ec1a7416cda069fe21977b96bf6573408705a4beadc0609f7",
+  "bundle_sha256": "984831d88f4466a8ff6a126f9901d4c741d48ae51904d3ef03955b4a22eb4ee2",
   "candidate": null,
   "covers": "every file under artifacts/hf/model and artifacts/hf/dataset except this file itself; paths relative to artifacts/hf",
   "files": {
@@ -14,7 +14,7 @@
     "dataset/train.jsonl": "244111087c18fb30a3209f9cf7612021121716baae49a7f167f7db7302d566fc",
     "dataset/validation6_threshold.jsonl": "7a21ba7f9a86863f6dd563a31346dfad92e0900bc40fab647dff547b48ff8315",
     "dataset/validation_threshold.jsonl": "2c5dd3a1cca685388970817244734cf7892df6309ffa04b70d834b1005649e9d",
-    "model/README.md": "6423321efe6da77be048067c4e69fc449cefd58cf62cf17219eaddde9efb0cd6",
+    "model/README.md": "4cbef162c4c5e7486dace19e87d52f1dbbe76f7859ce5ec596479ff1008706e0",
     "model/domestic_model/candidates/candidate-0001/weights.json": "294edf220fd7c1830ea033e363d28001dbdcb2ab446943c7dc25d61d1a023d31",
     "model/domestic_model/candidates/candidate-0002/weights.json": "ffb54a091725924afcef0188204d997cbe43a390dfff0d1ebd7c661dcf7b44c8",
     "model/domestic_model/candidates/candidate-0003/weights.json": "5aa5a101cd51dc414f593cd90859b86433d01c663445258273b79868fc2fcfe6",
@@ -27,14 +27,14 @@
     "model/manifests/dataset_digest.json": "155007468a2108d8d8062e436949a0f63ca00e1c6f56d90f02da808ac9831882",
     "model/manifests/evaluation_report.json": "d6fefeab77aeb40fa690379ff73069c889b56288775ab3e74f2efc5101a71888",
     "model/manifests/pinned_public_key.json": "445965a8961297eb1e74f903a9b5683b3b82d03081df3e36e701131d72889cb7",
-    "model/manifests/promotion.json": "5004f509d9b65c255b42a66b2c198abf34ecfdc7de95bf083862e1fdc24e9d5f",
+    "model/manifests/promotion.json": "544d5f20d28a6515c1f80aea20527b455621e88fcd80790e9810dd554bcd702e",
     "model/manifests/promotions/promotion-candidate-0004.json": "773a0d9c98edea13ea6f3b5862494a950d62874641961f25b7b100d51cf60e92",
-    "model/manifests/remeasure_4_6_report.json": "5846a1bd925a051715711b04b30fb61ec676c18a589c2e27a192c3c23c9b5d8d",
+    "model/manifests/remeasure_4_6_report.json": "a2e8d0debadd208dc1ce0ab3aa0042244e7c2ac8afa38e1d0ab1277091e878c9",
     "model/manifests/shift_report.json": "ae4262ee2a4c65fbdddd5f4663311065c1338d695a406e2d35867f99707c6b97",
     "model/manifests/threshold6_report.json": "aa1e41e5b337dbb8c46c187af1970194bd73462e3d5e749f48fd064feb85debc",
     "model/manifests/threshold_report.json": "01ca73c23e798004d16291979ac48731336e0093b14fda41ec788cf34b6fdf42",
     "model/manifests/training_report.json": "71ac60cff525a32c55ac4977d67783f965496140e999a50f9697ee57e533d2cc",
-    "model/manifests/weights_manifest.json": "fb0bae4a715e562b8774ec07249758877a18de3135b219fa2758679167aba9ee",
+    "model/manifests/weights_manifest.json": "118f3775f5f399f6ed6ab32dea31e6d98084b33e115c41661c042873099884c2",
     "model/orchestrator/candidates/candidate-0001/weights.json": "9c2e733d4febe9d98efb8c11736d59283e321998fdc87389e856dd2de5879973",
     "model/orchestrator/candidates/candidate-0002/weights.json": "18f90df0b74d03a54f6fde487cb5a6c5bbfa1d5cab5179d75c8954ab815189b7",
     "model/orchestrator/candidates/candidate-0003/weights.json": "994cb17b9d2b02240658ca5895975a72691fd40ce5ad6ccf94489d89015a7f5b",
@@ -42,15 +42,15 @@
     "model/orchestrator/candidates/candidate-0005/weights.json": "cb1fbccfa3efb2297de67ddc1f419ed373f11729237fb5ed42340fd04e02691b",
     "model/orchestrator/candidates/candidate-0006/weights.json": "60fb7d5251ec51184a9fa79462a6227af59bdd63c034834b5f319976d0029e93"
   },
-  "generated_at": "2026-12-26T20:25:29Z",
+  "generated_at": "2026-12-26T22:29:59Z",
   "latest_candidate": null,
   "latest_status": "none_approved",
   "layout": "published_flat",
   "newest_candidate": "candidate-0006",
-  "note": "audit F-13/F-14/F-15/F-16/F-18: model+dataset cards corrected (domestic no-effect, context-adapter noise/skew, in-training held-out gate checks invalid, re-measurement done with code-regenerated feature not in published files); weights unchanged",
+  "note": "re-audit 5ed7d6c N-04: remeasure report regenerated/re-signed with invalid_checks; model card F-13/F-14/F-16 paragraphs in generator",
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "bdfb9518a622c2e22c0b24e34c56607b459788cd709ed602ac1c0b395fd6dcb17423254a3b4777e1b5cc2408b71f7bfa5bf5690c609a18a54f6e08ed3636810b"
+    "signature_hex": "04d939bb215bbf0ce4dc9de5d6396d34b8ebf52b4e29a13cbbd46a7c74b3ca3be96ab590f2726098c991c6b61bdb203704fa6cb79d46b08992546dedd6f8df00"
   }
 }

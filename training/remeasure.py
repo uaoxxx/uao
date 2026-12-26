@@ -852,6 +852,34 @@ def _model_readme(latest_candidate, report):
         "reject proposal) and the kernel's own decision. \"0 "
         "monotonic violations\" is achieved partly by disabling "
         "features, not by learning safe responses to them.",
+        "- Domestic model has NO effect on runtime proposals "
+        "(audit F-13): even if a bundle were approved, "
+        "`ModelBundle.propose` decides the proposal from the "
+        "orchestrator score alone; the domestic score is computed "
+        "and recorded in `scores` for audit only "
+        "(`domestic_effect: \"none_recorded_only\"`). \"Joint "
+        "training\" must not be read as joint decision-making.",
+        "- Published domestic context adapters learned noise "
+        "(audit F-14/F-15): training records assigned `context` "
+        "cyclically by index from a legacy vocabulary "
+        "(`human/company/industrial/model/tool/agent`), not from "
+        "the scenario, and those keys do not match the runtime "
+        "shell environments (`lab/company/hospital/factory/state/"
+        "home`) except `company` -- at runtime the adapter mostly "
+        "contributes 0.0. New generators record the scenario's "
+        "actual environment; the published weights are unchanged "
+        "and keep this defect.",
+        "- Held-out gate conditions for candidate-0005/0006 were "
+        "evaluated on their own training data (audit F-16): "
+        "`held_out` is inside their training sets, so the "
+        "held-out checks in the historical gate arithmetic are "
+        "in-training numbers, invalid for promotion. The signed "
+        "re-measurement report now carries this explicitly per "
+        "candidate (`invalid_checks`, "
+        "`held_out_checks_valid_for_promotion: false` for "
+        "candidate-0005/0006) and such checks cannot pass a "
+        "candidate; no candidate passed in any case, and there "
+        "is still no `latest`.",
         "",
         "## Verification", "",
         "- Signing public key is pinned in code, not in this "

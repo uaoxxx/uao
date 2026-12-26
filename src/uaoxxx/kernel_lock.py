@@ -26,13 +26,26 @@ constant -- a differing value refuses (audit F-06: whoever controls
 the process environment must not substitute the trust root).  A
 public-key file planted
 in the repository or beside the lock is *never* read: whoever can
-write the lock could plant their own key beside it.  The
+write the lock could plant their own key beside it.
+
+Scope limit (re-audit N-03, stated honestly): this is in-process
+self-verification.  It refuses environment substitution of the
+specific trust roots above and tampered bytecode in every cache
+location this interpreter actually uses (default __pycache__,
+PYTHONPYCACHEPREFIX mirror, loaded modules' __cached__), and
+official boot refuses a package loaded from outside the locked
+tree.  It cannot prove anything against an attacker who replaces
+the interpreter or the whole package AND the lock tree it is
+pointed at (.pth / sitecustomize / a forged tree with its own
+lock): code that is itself replaced can lie about verification.
+That boundary needs an external verifier / signed image, an
+owner decision -- not a claim made here.  The
 ``public_key_hex`` inside the signature file is informational only
 and must equal the trusted key, so a signature made by any other
 key is refused even when it is self-consistent.
 """
 from __future__ import annotations
-import hashlib, importlib.util, json, marshal, os, re
+import hashlib, importlib.util, json, marshal, os, re, sys
 from .crypto import verify_ed25519
 from .errors import MutationError
 
@@ -100,9 +113,14 @@ def _pyc_matches_source(pyc_path: str, source_path: str) -> bool:
     m = _PYC_OPT.search(os.path.basename(pyc_path))
     optimize = int(m.group(1)) if m else 0
     try:
-        code = compile(source, os.path.abspath(source_path), "exec",
-                       dont_inherit=True, optimize=optimize)
         cached = marshal.loads(data[16:])
+        # Compile under the cached code's own filename: the same
+        # source legitimately compiles with a relative or
+        # ../-containing path depending on how it was imported,
+        # and co_filename is part of code equality.  The proof
+        # needed is code == compile(source), not path spelling.
+        code = compile(source, cached.co_filename, "exec",
+                       dont_inherit=True, optimize=optimize)
     except Exception:
         return False
     # Code-object equality (deep: nested constants included), not
@@ -114,7 +132,9 @@ def check_bytecode_integrity(src_dir: str | None = None) -> None:
     """Refuse (raise MutationError) when any bytecode the interpreter
     could execute for a kernel module does not provably match its
     locked .py source (F-02: tampered __pycache__ with an untouched
-    source previously booted with lock_valid=true, e.g. pay R3->R0).
+    source previously booted with lock_valid=true, e.g. pay R3->R0;
+    N-01: same via PYTHONPYCACHEPREFIX mirror -- every cache
+    location this interpreter resolves is checked).
     A .pyc for a module that is not a locked kernel file is also
     refused.  Deleting __pycache__ is always a safe remedy: the
     interpreter recompiles from the verified source."""
@@ -133,6 +153,56 @@ def check_bytecode_integrity(src_dir: str | None = None) -> None:
         legacy = os.path.join(base, name[:-3] + ".pyc")
         if os.path.isfile(legacy):
             candidates.append((legacy, name))
+    # N-01 (re-audit 5ed7d6c): PYTHONPYCACHEPREFIX moves the cache
+    # the interpreter actually loads from outside base/__pycache__.
+    # cache_from_source resolves the real location for THIS
+    # interpreter (prefix mirror included); check every locked
+    # module there, plus unknown .pyc in that mirror directory,
+    # plus __cached__ of every already-loaded uaoxxx module.
+    seen = {os.path.realpath(c) for c, _ in candidates}
+    def _add(pyc_path, source_name):
+        rp = os.path.realpath(pyc_path)
+        if rp not in seen and os.path.isfile(pyc_path):
+            seen.add(rp)
+            candidates.append((pyc_path, source_name))
+    mirror_dirs = set()
+    for name in py_files:
+        try:
+            cached = importlib.util.cache_from_source(
+                os.path.join(base, name))
+        except Exception:
+            continue
+        mirror_dirs.add(os.path.dirname(cached))
+        _add(cached, name)
+        # optimized variants beside the resolved cache file
+        cdir, cbase = os.path.dirname(cached), os.path.basename(cached)
+        stem_part = cbase.split(".")[0]
+        if os.path.isdir(cdir):
+            for other in sorted(os.listdir(cdir)):
+                if other.startswith(stem_part + ".") and \
+                        other.endswith(".pyc"):
+                    _add(os.path.join(cdir, other), name)
+    for mdir in mirror_dirs:
+        if os.path.isdir(mdir) and \
+                os.path.realpath(mdir) != os.path.realpath(cache):
+            for name in sorted(os.listdir(mdir)):
+                if name.endswith(".pyc"):
+                    stem = name.split(".")[0]
+                    _add(os.path.join(mdir, name), stems.get(stem))
+    for mod_name, mod in list(sys.modules.items()):
+        if mod_name == "uaoxxx" or mod_name.startswith("uaoxxx."):
+            cached = getattr(mod, "__cached__", None)
+            src = getattr(mod, "__file__", None)
+            if cached and src and src.endswith(".py") and \
+                    os.path.realpath(os.path.dirname(
+                        os.path.abspath(src))) == \
+                    os.path.realpath(base):
+                # Only modules loaded FROM this tree: checking a
+                # loaded module against some other tree's stub
+                # sources would refuse legitimate verification of
+                # a copied tree.
+                stem = os.path.basename(src)[:-3]
+                _add(cached, stems.get(stem))
     for pyc_path, source_name in candidates:
         if source_name is None:
             raise MutationError(

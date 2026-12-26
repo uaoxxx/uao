@@ -99,9 +99,17 @@ re-written anchor on an existing deployment refuses boot).
 Consumption tables (usage/fingerprints/nonces) are recomputed from
 the audit chain at boot, so zeroing/deleting them refuses boot too
 (R3-2/R3-3).  Restart restores state; a new genesis admin with a
-different key on a persisted deployment is refused.  Honest limit:
-a disk writer who also holds the anchor key defeats this -- KMS /
-transparency log / WORM is an owner decision.  A programmatic
+different key on a persisted deployment is refused.  Rollback to
+an older consistent copy of the whole state directory (DB +
+anchor) is refused by a keyed high-water mark kept OUTSIDE the
+state directory, beside the anchor key (R4-1): every durable save
+advances it (deployment_id, chain length, head hash, monotonic
+counter, HMAC), and boot refuses a chain shorter than / diverging
+from it, or a missing mark on an existing deployment.  Honest
+limits: a disk writer who also holds the anchor key defeats this,
+and deleting state + high-water mark + key together is simply a
+new deployment / owner decision -- KMS / transparency log / WORM
+is an owner decision.  A programmatic
 ``Kernel()`` without ``state_path`` remains in-memory, as declared
 by ``status()["durable_state"] == False``.
 
@@ -122,7 +130,7 @@ The explicit, documented bypass for tests/development only is
 ``UAOXXX_SKIP_KERNEL_LOCK=1``, announced in ``status()``.
 """
 from __future__ import annotations
-import hashlib, os, secrets, stat, threading, time, uuid
+import hashlib, hmac, json, os, secrets, stat, threading, time, uuid
 from types import MappingProxyType
 from .approvals import ApprovalStore
 from .audit import AuditChain, ExternalAnchor
@@ -326,14 +334,23 @@ def _resolve_anchor_key(state_path: str | None, anchor_path: str | None,
     source = ("explicit_file" if explicit_file else
               "env" if os.environ.get("UAOXXX_ANCHOR_KEY_FILE")
               else "default_config")
-    state_dir = os.path.dirname(os.path.abspath(
-        state_path or anchor_path))
-    if os.path.dirname(os.path.abspath(key_file)) == state_dir:
-        raise AuditError(
-            f"anchor key file {key_file!r} is inside the state "
-            "directory; the key must live OUTSIDE it or a state-dir "
-            "writer can forge the anchor (R3-1) -- set "
-            "UAOXXX_ANCHOR_KEY_FILE to a separate config path")
+    # R4-2: containment by REAL path, not literal parent name --
+    # a key in a subdirectory of the state dir, or reached through
+    # a symlink alias of it, is still inside it.
+    key_real = os.path.realpath(key_file)
+    for protected in (state_path, anchor_path):
+        if not protected:
+            continue
+        protected_dir = os.path.realpath(
+            os.path.dirname(os.path.abspath(protected)))
+        if key_real == protected_dir or os.path.commonpath(
+                [key_real, protected_dir]) == protected_dir:
+            raise AuditError(
+                f"anchor key file {key_file!r} resolves inside "
+                "the state directory; the key must live OUTSIDE "
+                "it (realpath containment, R4-2) or a state-dir "
+                "writer can read it and forge the anchor -- set "
+                "UAOXXX_ANCHOR_KEY_FILE to a separate config path")
     if os.path.exists(key_file):
         return _load_anchor_key(key_file), source, key_file
     existing = (state_path and os.path.exists(state_path)) or \
@@ -346,6 +363,97 @@ def _resolve_anchor_key(state_path: str | None, anchor_path: str | None,
             "refusing to generate a new key and silently "
             "re-anchor possibly-tampered state")
     return _generate_anchor_key(key_file), source, key_file
+
+
+def _hwm_dir(key_file: str | None) -> str:
+    """Directory holding high-water marks (R4-1): beside the anchor
+    key, i.e. in the config directory OUTSIDE the state directory.
+    Explicit key bytes have no file; their marks live in the default
+    config directory so embedders get the same rollback refusal."""
+    if key_file:
+        return os.path.dirname(os.path.abspath(key_file))
+    return os.path.dirname(os.path.abspath(default_anchor_key_path()))
+
+
+def _hwm_path(key_file: str | None, deployment_id: str) -> str:
+    digest = hashlib.sha256(deployment_id.encode()).hexdigest()[:24]
+    return os.path.join(_hwm_dir(key_file),
+                        f"anchor-hwm-{digest}.json")
+
+
+def _load_hwm(path: str, key: bytes, deployment_id: str) -> dict:
+    """Load + HMAC-verify a high-water mark; fail closed."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            snap = json.load(f)
+    except (OSError, ValueError) as e:
+        raise AuditError(
+            f"anchor high-water mark {path!r} unreadable ({e}); "
+            "boot refused (R4-1)") from e
+    if not isinstance(snap, dict) \
+            or snap.get("deployment_id") != deployment_id \
+            or not isinstance(snap.get("length"), int) \
+            or isinstance(snap.get("length"), bool) \
+            or snap["length"] < 0 \
+            or not isinstance(snap.get("head_hash"), str) \
+            or not isinstance(snap.get("counter"), int) \
+            or isinstance(snap.get("counter"), bool) \
+            or snap["counter"] < 1:
+        raise AuditError(
+            "anchor high-water mark malformed or for another "
+            "deployment; boot refused (R4-1, fail closed)")
+    mac = snap.get("hmac_sha256")
+    body = {k: v for k, v in snap.items() if k != "hmac_sha256"}
+    expected = hmac.new(key, canonical_json(body),
+                        hashlib.sha256).hexdigest()
+    if not isinstance(mac, str) or not hmac.compare_digest(mac,
+                                                           expected):
+        raise AuditError(
+            "anchor high-water mark HMAC verification failed; it "
+            "was re-written without the anchor key (R4-1, "
+            "fail closed)")
+    return snap
+
+
+def _write_hwm(path: str, key: bytes, deployment_id: str,
+               length: int, head_hash: str) -> dict:
+    """Advance the high-water mark monotonically (R4-1).
+
+    Refuses to move it backwards or sideways: a shorter chain, or
+    the same length with a different head, than the mark already
+    records is a rollback/replacement, never a save."""
+    counter = 1
+    if os.path.exists(path):
+        prior = _load_hwm(path, key, deployment_id)
+        if length < prior["length"] or (
+                length == prior["length"]
+                and head_hash != prior["head_hash"]):
+            raise AuditError(
+                f"refusing to move anchor high-water mark "
+                f"backwards (mark length {prior['length']}, save "
+                f"length {length}; rollback/replacement, R4-1)")
+        counter = prior["counter"] + 1
+    body = {"deployment_id": deployment_id, "length": length,
+            "head_hash": head_hash, "counter": counter,
+            "updated_at": time.time(), "hwm_auth": "hmac-sha256"}
+    snap = dict(body)
+    snap["hmac_sha256"] = hmac.new(
+        key, canonical_json(body), hashlib.sha256).hexdigest()
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    try:
+        os.chmod(parent, 0o700)
+    except OSError:
+        pass
+    tmp = f"{path}.{threading.get_ident()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, (json.dumps(snap, sort_keys=True) + "\n").encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+    return snap
 
 
 def _chain_of(entries):
@@ -554,6 +662,9 @@ class Kernel:
         self._persist_dirty = False
         self._last_state_digest: str | None = None
         self._anchor_warning: str | None = None
+        self._anchor_key: bytes | None = None
+        self._hwm_path: str | None = None
+        self._hwm_snapshot: dict | None = None
         self._legacy_state = False
         self._consumed_outcome_nonces: set[str] = set()
         # N-R1: read-only kernels (uaoxxx status) never write state,
@@ -631,6 +742,7 @@ class Kernel:
                 self._anchor_key_file = _resolve_anchor_key(
                     state_path, anchor_path, anchor_key_file,
                     anchor_key, read_only)
+        self._anchor_key = anchor_key_resolved
         migrate_unsigned = \
             os.environ.get("UAOXXX_ANCHOR_MIGRATE_UNSIGNED") == "1" \
             and not read_only
@@ -663,6 +775,8 @@ class Kernel:
                     self.state_store.load_security_state()
                 if snapshot is not None:
                     self._verify_anchor_at_boot(chain, digest)
+                    self._verify_hwm_at_boot(chain,
+                                             existing_snapshot=True)
                     # R3-2/R3-3: usage/fingerprints/nonces tables
                     # must hold at least what the chain proves.
                     self.state_store.verify_consumption_against_chain(
@@ -671,18 +785,24 @@ class Kernel:
                     self.audit.entries = list(chain.entries)
                     self._last_state_digest = digest
                     restored = True
-                elif self.state_store.has_prior_activity():
-                    # C-05 legacy file: consumption exists but no
-                    # security snapshot (pre-remediation format).  A
-                    # fresh genesis here would silently take over a
-                    # served deployment, so genesis is refused and
-                    # status declares the legacy state.
-                    self._legacy_state = True
-                    self._anchor_warning = (
-                        "legacy state file has gateway consumption but "
-                        "no security snapshot; genesis refused (C-05) -- "
-                        "start a fresh state file or restore from a "
-                        "post-remediation snapshot")
+                else:
+                    # R4-1: a fresh-looking state file whose
+                    # deployment already has a high-water mark is a
+                    # deleted/rolled-back state, not a new deployment.
+                    self._verify_hwm_at_boot(chain,
+                                             existing_snapshot=False)
+                    if self.state_store.has_prior_activity():
+                        # C-05 legacy file: consumption exists but no
+                        # security snapshot (pre-remediation format).
+                        # A fresh genesis here would silently take
+                        # over a served deployment, so genesis is
+                        # refused and status declares the legacy state.
+                        self._legacy_state = True
+                        self._anchor_warning = (
+                            "legacy state file has gateway consumption "
+                            "but no security snapshot; genesis refused "
+                            "(C-05) -- start a fresh state file or "
+                            "restore from a post-remediation snapshot")
         except BaseException:
             # Failed boot must not leak the single-writer flock.
             if self.state_store is not None:
@@ -799,6 +919,67 @@ class Kernel:
             raise AuditError(
                 "security snapshot digest does not match anchor "
                 "(tamper; boot refused, C-02/C-05)")
+
+    def _verify_hwm_at_boot(self, chain, *,
+                            existing_snapshot: bool) -> None:
+        """High-water mark must not be ahead of the stored chain.
+
+        R4-1: restoring an older consistent copy of the whole state
+        directory (DB + anchor) used to boot cleanly and re-execute
+        signed requests past a signed cap, because nothing outside
+        that directory remembered how far the chain had advanced.
+        The mark lives beside the anchor key (config directory,
+        outside the state directory), is HMAC-keyed by the anchor
+        key, and advances on every durable save.  A chain shorter
+        than the mark, or diverging at the mark's head, is a
+        rollback/replacement and refuses boot; a missing mark on
+        an existing deployment refuses too (deleting it must not
+        launder a rollback).  Pre-R4 deployments migrate explicitly
+        once (UAOXXX_HWM_MIGRATE=1, writer only, announced), after
+        the owner verifies the chain manually.  Deleting state +
+        mark + key together is a new deployment / owner decision;
+        a writer holding the key defeats this (KMS/WORM, owner)."""
+        if self.state_store is None or not self._anchor_key \
+                or not self._deployment_id:
+            return
+        path = _hwm_path(self._anchor_key_file, self._deployment_id)
+        self._hwm_path = path
+        if not os.path.exists(path):
+            migrate = not self.read_only and (
+                os.environ.get("UAOXXX_HWM_MIGRATE") == "1"
+                or os.environ.get(
+                    "UAOXXX_ANCHOR_MIGRATE_UNSIGNED") == "1")
+            if existing_snapshot and not migrate:
+                raise AuditError(
+                    "anchor high-water mark missing for an existing "
+                    "persisted deployment; boot refused (R4-1) -- "
+                    f"restore {path!r} from backup, or migrate "
+                    "explicitly once after manual chain "
+                    "verification (UAOXXX_HWM_MIGRATE=1); refusing "
+                    "to silently re-mark possibly rolled-back state")
+            if existing_snapshot and migrate:
+                note = ("UAOXXX_HWM_MIGRATE: initialising anchor "
+                        "high-water mark for a pre-R4 deployment "
+                        "ONCE; owner must have verified the chain "
+                        "manually first (R4-1 migration)")
+                self._anchor_warning = (
+                    f"{self._anchor_warning}; {note}"
+                    if self._anchor_warning else note)
+            return
+        snap = _load_hwm(path, self._anchor_key, self._deployment_id)
+        if len(chain.entries) < snap["length"]:
+            raise AuditError(
+                f"audit chain length {len(chain.entries)} shorter "
+                f"than anchor high-water mark length "
+                f"{snap['length']} (state rollback to an older "
+                "copy; boot refused, R4-1)")
+        if snap["length"] > 0 and \
+                chain.entries[snap["length"] - 1].entry_hash != \
+                snap["head_hash"]:
+            raise AuditError(
+                "audit chain diverges from anchor high-water mark "
+                "head (rollback/replacement; boot refused, R4-1)")
+        self._hwm_snapshot = snap
 
     def _snapshot(self) -> dict:
         """Small core security snapshot (N-R5).
@@ -1170,6 +1351,21 @@ class Kernel:
                 commit_delta()
                 self._last_state_digest = digest
                 self.anchor.anchor(chain_copy)
+                # R4-1: advance the external high-water mark with
+                # every durable save, after DB + anchor, so a later
+                # restore of this state directory alone is behind
+                # the mark and refuses boot.  A crash before this
+                # write leaves the mark behind the chain (prefix
+                # check at boot passes, then boot save advances it).
+                if self._anchor_key and self._deployment_id:
+                    if self._hwm_path is None:
+                        self._hwm_path = _hwm_path(
+                            self._anchor_key_file,
+                            self._deployment_id)
+                    self._hwm_snapshot = _write_hwm(
+                        self._hwm_path, self._anchor_key,
+                        self._deployment_id, len(chain_copy.entries),
+                        chain_copy.head_hash)
                 with self._persist_cond:
                     if not self._persist_dirty:
                         break
@@ -2033,6 +2229,11 @@ class Kernel:
                 "anchor_key_source": self._anchor_key_source,
                 "anchor_key_file": self._anchor_key_file,
                 "anchor_warning": self._anchor_warning,
+                "anchor_hwm_path": self._hwm_path,
+                "anchor_hwm_length": (self._hwm_snapshot or {})
+                .get("length"),
+                "anchor_hwm_counter": (self._hwm_snapshot or {})
+                .get("counter"),
                 "legacy_state": self._legacy_state,
                 "audit_entries": len(self.audit.entries),
                 "audit_ok": audit_ok,

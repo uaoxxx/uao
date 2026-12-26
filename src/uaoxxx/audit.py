@@ -11,9 +11,13 @@ carries an HMAC-SHA256 over its canonical body, keyed by a secret held
 OUTSIDE the state directory (kernel.py resolves/generates it in a separate
 config directory, mode 600).  Rewriting the anchor file beside the state
 DB -- the R3-1 tail-erasure attack -- then fails verification at boot,
-because the forger does not hold the key.  Honest limit: a disk writer
-who ALSO obtains the anchor key defeats this; that needs an external
-KMS/transparency log/WORM, an owner decision, not claimed here.
+because the forger does not hold the key.  Restoring an older consistent
+copy of DB + anchor together (reaudit R4-1) is refused by the keyed
+high-water mark kernel.py keeps beside the anchor key, outside the state
+directory, advancing on every durable save.  Honest limits: a disk writer
+who ALSO obtains the anchor key defeats this, and deleting state + mark +
+key together is a new deployment / owner decision; external
+KMS/transparency log/WORM is an owner decision, not claimed here.
 
 Honesty about roots (K-10/K-22): ``verify()`` with no expected head/length
 checks only internal consistency — a truncated or wholly forged chain is

@@ -6,6 +6,9 @@ cd "$(dirname "$0")"
 PY="${PYTHON:-.venv/bin/python}"
 [ -x "$PY" ] || PY=python3
 export PYTHONPATH=src
+echo "== doc numbers match the tree (R4-3) =="
+"$PY" scripts/update_doc_numbers.py --check >/dev/null
+echo "doc numbers ok"
 echo "== unit tests =="
 "$PY" -m unittest discover -s tests
 echo "== kernel lock =="

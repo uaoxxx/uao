@@ -593,6 +593,16 @@ def verify_published_bundle(out: str,
         # model/ is walked when verifying a model-only copy (the
         # HF model repo layout), model/+dataset/ for a local tree.
         covered = set((pub.get("files") or {}).keys())
+        # R6 round-2: Hugging Face auto-creates .gitattributes at
+        # each repo root; it is HF metadata, not bundle content,
+        # and the signed files map (built from the local tree)
+        # cannot cover it.  Exempt exactly that known file at
+        # exactly the model/ and dataset/ roots -- recorded in
+        # the check output, never silent -- while every other
+        # uncovered file still fails as a stale signature.
+        hf_metadata_exempt = {os.path.join("model", ".gitattributes"),
+                              os.path.join("dataset", ".gitattributes")}
+        hf_metadata_ignored = []
         walk_roots = ([model_dir]
                       if os.path.basename(os.path.abspath(model_dir))
                       == "model" else [])
@@ -607,6 +617,10 @@ def verify_published_bundle(out: str,
                     if rel == os.path.join(
                             "model", "manifests",
                             "published_bundle_signature.json"):
+                        continue
+                    if rel in hf_metadata_exempt \
+                            and rel not in covered:
+                        hf_metadata_ignored.append(rel)
                         continue
                     if rel not in covered:
                         pub_mismatches.append({
@@ -638,6 +652,7 @@ def verify_published_bundle(out: str,
             "files_covered": len(pub.get("files") or {}),
             "digest_matches": digest == pub.get("bundle_sha256"),
             "signature_valid": sig_ok,
+            "hf_metadata_ignored": sorted(hf_metadata_ignored),
             "file_mismatches": pub_mismatches}
         mismatches += pub_mismatches
         if not (sig_ok and digest == pub.get("bundle_sha256")):

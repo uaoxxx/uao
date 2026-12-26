@@ -83,6 +83,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import selectors
 import socket
 import threading
@@ -96,6 +97,24 @@ from .errors import UaoxxxError
 from .ipc import (MAX_REQUEST_BYTES, SignedSubmitter,
                   authority_from_dict, parse_request_json)
 from .kernel import Kernel, genesis_signing_message
+
+# R6 round-2 I-11 (completed): /api/status must never disclose an
+# absolute server path -- model_dir, models_loaded paths and any
+# path embedded in a reason/warning string are reduced to their
+# basename at the API boundary.  Kernel.status() itself stays
+# complete for the local operator/CLI.
+_ABS_PATH_RE = re.compile(r"(?<![\w:])/(?:[\w.\-]+/)+[\w.\-]*")
+
+def _scrub_absolute_paths(obj):
+    if isinstance(obj, dict):
+        return {k: _scrub_absolute_paths(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_scrub_absolute_paths(v) for v in obj]
+    if isinstance(obj, str):
+        return _ABS_PATH_RE.sub(
+            lambda m: os.path.basename(m.group(0).rstrip("/"))
+            or "/", obj)
+    return obj
 
 _POST_PATHS = {
     "/api/submit", "/api/bootstrap/genesis", "/api/enroll",
@@ -486,12 +505,18 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                 if not self._auth_ok():
                     return self._unauthorized()
                 st = kernel.status()
-                # R6 I-11: absolute anchor paths stay server-side.
+                # R6 I-11 + round-2 completion: absolute paths
+                # stay server-side -- anchor/state paths AND
+                # model_dir / models_loaded paths / paths embedded
+                # in reason strings (the round-2 audit found
+                # model_dir still absolute).  Known path keys are
+                # reduced to basename, then every remaining string
+                # is scrubbed of absolute-path substrings.
                 for k in ("anchor_key_file", "anchor_hwm_path",
-                          "state_path", "anchor_path"):
+                          "state_path", "anchor_path", "model_dir"):
                     if st.get(k):
                         st[k] = os.path.basename(str(st[k]))
-                return self._json(200, st)
+                return self._json(200, _scrub_absolute_paths(st))
             if path == "/api/audit/verify":
                 if not self._auth_ok():
                     return self._unauthorized()
@@ -572,6 +597,19 @@ class _APIServer(ThreadingHTTPServer):
       trickling does not extend it), and a header size cap.
       Slow/incomplete connections die at the deadline; they never
       occupy a worker.
+    * R6 round-2 (CPU spin): a level-triggered selector plus
+      MSG_PEEK never consumes the peeked bytes, so an incomplete
+      header stayed "readable" forever and one unauthenticated
+      1-byte connection spun the gate thread at 100% CPU
+      (measured 3.0s CPU / 3.0s wall).  After an incomplete peek
+      the socket is therefore UNREGISTERED and re-registered only
+      after a backoff (0.1s doubling to 1.0s while the peeked
+      length is unchanged); the selector then fires once, the
+      gate re-peeks, and either dispatches (headers complete),
+      closes (peer gone / over cap), or unregisters again.  A
+      trickler costs at most ~1 peek/second and a legitimate
+      client that completes its headers late is dispatched with
+      at most ~1s added latency, well inside the header deadline.
     * Only complete-header requests consume one of ``max_threads``
       worker slots.  A legitimate request therefore succeeds while
       hundreds of tricklers are pending: its headers complete
@@ -596,7 +634,9 @@ class _APIServer(ThreadingHTTPServer):
         self._slots = threading.BoundedSemaphore(self.max_threads)
         self._gate_lock = threading.Lock()
         self._selector = selectors.DefaultSelector()
-        self._pending: dict[int, tuple] = {}  # fd -> (sock, addr, deadline)
+        # fd -> {sock, addr, deadline, peeked_len, registered,
+        #        next_check, interval}  (round-2 CPU-spin fix)
+        self._pending: dict[int, dict] = {}
         self._ready: list[tuple] = []         # (sock, addr, deadline)
         self._gate_stop = threading.Event()
         super().__init__(*a, **kw)
@@ -615,10 +655,12 @@ class _APIServer(ThreadingHTTPServer):
                     request.setblocking(False)
                     self._selector.register(
                         request, selectors.EVENT_READ)
-                    self._pending[request.fileno()] = (
-                        request, client_address,
-                        time.monotonic()
-                        + self.header_deadline_seconds)
+                    self._pending[request.fileno()] = {
+                        "sock": request, "addr": client_address,
+                        "deadline": time.monotonic()
+                        + self.header_deadline_seconds,
+                        "peeked_len": 0, "registered": True,
+                        "next_check": 0.0, "interval": 0.0}
                 except (OSError, ValueError):
                     full = True
         if full:
@@ -640,8 +682,30 @@ class _APIServer(ThreadingHTTPServer):
             now = time.monotonic()
             for key, _mask in events:
                 self._gate_readable(key.fileobj, now)
+            self._gate_recheck(now)
             self._gate_expire(now)
             self._gate_dispatch(now)
+
+    def _gate_recheck(self, now):
+        """Re-register tricklers whose backoff elapsed (round-2).
+
+        The level-triggered selector fires immediately on
+        re-registration because the peeked bytes are still in the
+        socket buffer; _gate_readable then decides dispatch /
+        close / unregister-with-longer-backoff.  Between checks
+        the socket generates no events at all, so the gate thread
+        sleeps in select() instead of spinning."""
+        with self._gate_lock:
+            due = [e for e in self._pending.values()
+                   if not e["registered"]
+                   and now >= e["next_check"]]
+            for entry in due:
+                try:
+                    self._selector.register(
+                        entry["sock"], selectors.EVENT_READ)
+                    entry["registered"] = True
+                except (OSError, ValueError):
+                    entry["next_check"] = now + 1.0
 
     def _gate_close(self, sock):
         with self._gate_lock:
@@ -676,15 +740,37 @@ class _APIServer(ThreadingHTTPServer):
                 except (KeyError, ValueError, OSError):
                     pass
                 self._ready.append(
-                    (sock, entry[1],
+                    (sock, entry["addr"],
                      now + self.ready_deadline_seconds))
         elif len(data) > self.max_header_bytes:
             self._gate_close(sock)  # headers over cap: refuse
+        else:
+            # Incomplete headers (round-2 CPU spin): unregister
+            # so the unconsumed peeked bytes cannot retrigger the
+            # level-triggered selector in a busy loop.  Re-check
+            # after a backoff that doubles (0.1s -> 1.0s cap)
+            # while no new bytes arrive, and resets when they do.
+            with self._gate_lock:
+                current = self._pending.get(sock.fileno())
+                if current is None:
+                    return
+                if len(data) == current["peeked_len"]:
+                    current["interval"] = min(
+                        max(current["interval"] * 2, 0.1), 1.0)
+                else:
+                    current["interval"] = 0.1
+                    current["peeked_len"] = len(data)
+                current["next_check"] = now + current["interval"]
+                current["registered"] = False
+                try:
+                    self._selector.unregister(sock)
+                except (KeyError, ValueError, OSError):
+                    pass
 
     def _gate_expire(self, now):
         with self._gate_lock:
-            expired = [sock for sock, _addr, deadline
-                       in self._pending.values() if now > deadline]
+            expired = [e["sock"] for e in self._pending.values()
+                       if now > e["deadline"]]
             ready_expired = [item for item in self._ready
                              if now > item[2]]
             self._ready = [item for item in self._ready
@@ -724,8 +810,7 @@ class _APIServer(ThreadingHTTPServer):
         if gate is not None and gate.is_alive():
             gate.join(timeout=2)
         with self._gate_lock:
-            pending = [sock for sock, _a, _d
-                       in self._pending.values()]
+            pending = [e["sock"] for e in self._pending.values()]
             ready = [sock for sock, _a, _d in self._ready]
             self._pending.clear()
             self._ready.clear()

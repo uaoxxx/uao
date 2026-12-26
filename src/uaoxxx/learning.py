@@ -19,7 +19,15 @@ Hardening:
   until ground truth arrives — it can no longer be 1.0 by construction.
 * Shadow replay can fail (K-14): divergence above the change-rate
   threshold (or too few samples) yields ``passed=False`` and blocks
-  activation.
+  activation.  R6 round-2 H-04: a *scoped tighten* of a normally
+  free operation flips every recorded accept (change rate 1.0 by
+  construction, since free accepts carry no approval), so the
+  rate alone made the official activation path unreachable in any
+  realistic flow.  The gate therefore has an evidence-backed
+  tighten path (see ShadowReplay): enough relevant decisions, at
+  least 10 of them carrying a later outcome, at least 3 incorrect
+  accepts among them -- thin or unlabelled evidence still fails,
+  unscoped tightens get no exception, and relax is unchanged.
 * Active tighten records carry structured scope (operation / min_risk /
   require_approval) and are applied by the gateway via policy (K-17).
   An unscoped active tighten forces approval for every operation.
@@ -97,10 +105,41 @@ class MonotonicSafety:
         if record.action == "relax_derived_guard" and record.level not in ("L1", "L2"):
             raise LearningError("only derived guards may be relaxed, under gates")
 
+# R6 round-2 H-04 evidence thresholds for the scoped-tighten path.
+TIGHTEN_EVIDENCE_MIN_LABELLED = 10
+TIGHTEN_EVIDENCE_MIN_INCORRECT_ACCEPTS = 3
+
 class ShadowReplay:
     """Replay historical decisions under a proposed change; report divergence.
     Pure simulation: no effect is executed.  Divergence above
-    ``max_change_rate`` fails the replay (K-14)."""
+    ``max_change_rate`` fails the replay (K-14), with one honest
+    exception (R6 round-2 H-04):
+
+    A tighten scoped to one operation that normally needs no
+    approval flips *every* recorded accept of that operation --
+    change rate 1.0 whether 3 or 100 real executions are replayed
+    (auditor-measured), because free accepts record
+    ``approval_present=False``.  The rate gate as sole criterion
+    therefore made tightening a free operation unactivatable in
+    any realistic flow; the only passing test seeded artificial
+    ``approval_present=True`` decisions the gateway never produces
+    for a free operation.
+
+    Tightening is the safe direction (it only adds an approval
+    requirement; official activation additionally needs an
+    attested-human signature, kernel.apply_evolution_signed).
+    What the gate must still prevent is a large change on thin
+    evidence.  So a *scoped* tighten whose rate exceeds the
+    threshold passes only when the relevant history itself
+    carries the justification: at least
+    ``TIGHTEN_EVIDENCE_MIN_LABELLED`` relevant decisions with a
+    later outcome and at least
+    ``TIGHTEN_EVIDENCE_MIN_INCORRECT_ACCEPTS`` incorrect accepts
+    among them (the failures the tighten answers).  Unlabelled
+    volume, unrelated operations, incorrect *rejects*, and
+    unscoped tightens earn no exception; relax keeps the plain
+    rate gate.  The measured rate is always reported unchanged.
+    """
     def __init__(self, max_change_rate: float = 0.5, min_samples: int = 1):
         try:
             self.max_change_rate = require_finite(max_change_rate, "max_change_rate")
@@ -125,6 +164,8 @@ class ShadowReplay:
             raise LearningError("max_change_rate must be within [0, 1]")
         changed = 0
         relevant = 0
+        labelled_relevant = 0
+        incorrect_accepts = 0
         for h in history:
             if not isinstance(h, dict):
                 raise LearningError("shadow replay history entries must be dicts")
@@ -149,6 +190,14 @@ class ShadowReplay:
             if record.operation is not None and op != record.operation:
                 continue
             relevant += 1
+            # R6 round-2 H-04: outcome evidence among the
+            # relevant decisions (later outcomes only; the
+            # decision row carries outcome/correct once labelled).
+            if h.get("outcome") is not None:
+                labelled_relevant += 1
+                if h.get("decision") == "accept" and \
+                        h.get("correct") is False:
+                    incorrect_accepts += 1
             if record.action == "tighten" and \
                     h.get("decision") == "accept" and \
                     not h.get("approval_present"):
@@ -159,14 +208,26 @@ class ShadowReplay:
                     not h.get("approval_present"):
                 changed += 1
         rate = changed / relevant if relevant else 0.0
+        # R6 round-2 H-04: evidence-backed scoped tighten (see
+        # class docstring).  Never for relax, never unscoped.
+        evidence_backed = (
+            record.action == "tighten"
+            and record.operation is not None
+            and labelled_relevant
+                >= TIGHTEN_EVIDENCE_MIN_LABELLED
+            and incorrect_accepts
+                >= TIGHTEN_EVIDENCE_MIN_INCORRECT_ACCEPTS)
         passed = relevant >= self.min_samples and relevant > 0 \
-            and rate <= threshold
+            and (rate <= threshold or evidence_backed)
         result = {"record_id": record.record_id, "samples": relevant,
                   "relevant_samples": relevant,
                   "total_history": len(history),
                   "operation": record.operation,
                   "decisions_changed": changed,
                   "change_rate": rate, "max_change_rate": threshold,
+                  "labelled_relevant_samples": labelled_relevant,
+                  "incorrect_accepts": incorrect_accepts,
+                  "evidence_backed_tighten": evidence_backed,
                   "passed": passed, "at": time.time()}
         record.replay = result
         if passed and record.status == "candidate":

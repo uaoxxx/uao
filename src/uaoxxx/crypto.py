@@ -101,3 +101,14 @@ def verify_sshsig(public_key_openssh: str, namespace: str, message: bytes,
         return r.returncode == 0
 
 def b64e(raw: bytes) -> str: return base64.b64encode(raw).decode()
+
+
+def openssh_ed25519_line(public_key_hex: str) -> str:
+    """OpenSSH authorized-keys line for a raw Ed25519 public key."""
+    import struct
+    raw = bytes.fromhex(public_key_hex)
+    if len(raw) != 32:
+        raise CryptoError("Ed25519 public key must be 32 bytes")
+    blob = (struct.pack(">I", 11) + b"ssh-ed25519" +
+            struct.pack(">I", 32) + raw)
+    return "ssh-ed25519 " + base64.b64encode(blob).decode()

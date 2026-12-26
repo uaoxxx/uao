@@ -1,15 +1,15 @@
 {
-  "generated_at": "2026-12-26T08:12:12Z",
+  "generated_at": "2026-12-26T14:07:41Z",
   "hash_method": "sha256 over exact weights.json file bytes",
   "hf_repo": "uaoxxx/model",
   "latest_candidate": null,
   "latest_status": "none_approved",
   "manifest": "weights_manifest",
-  "note": "signed at creation after the cycles 4-6 re-measurement (owner directive 2026-12-26 sections 1-2); covers exactly the weights files present locally; there is no latest/ -- no bundle passed the promotion gate (see manifests/promotion.json).",
+  "note": "re-signed 2026-12-26 after audit R6 M-17/M-09/H-05 correction: evaluated cycle-6 margin decision_thresholds written into candidate-0004 (orchestrator 0.26, domestic 0.5) and candidate-0005 (orchestrator 0.42) weights.json (weights/biases unchanged), model card corrected (zero-weight projection disclosure, code-pinned verification key); historical signed records untouched; no latest/ -- no bundle passed the promotion gate (see manifests/promotion.json). Upload to HF is a separate owner/parent step.",
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "4b5e457b6f73f956925b9d4faa2119cbc69fd6832fe3608f58ef44377c3f1db4f56a5e0b9218156673d835ef92797f1e189ab4a4e76d3ad45955a9eb75264500"
+    "signature_hex": "38ecef0c0b29c764404d3cf09c788a3bdc40fea81e70efc9191b0edef98b000f3a533ca934f763e1ad12d8d75b923e33c4c18f3514674bf6ddd4a5081a9a9f07"
   },
   "weights": [
     {
@@ -31,9 +31,9 @@
       "source": "local artifacts/hf/model tree; upload to HF is a separate owner/parent step"
     },
     {
-      "bytes": 1344,
+      "bytes": 1373,
       "path": "domestic_model/candidates/candidate-0004/weights.json",
-      "sha256": "924b0aefcb939d31a9e8b1d84d5484f794125d058159d0eb09a5251d4d906051",
+      "sha256": "897d4cf9e37eb60acecd2fcae06677376f816c4412296470b6597b39503785fe",
       "source": "local artifacts/hf/model tree; upload to HF is a separate owner/parent step"
     },
     {
@@ -67,15 +67,15 @@
       "source": "local artifacts/hf/model tree; upload to HF is a separate owner/parent step"
     },
     {
-      "bytes": 1824,
+      "bytes": 1854,
       "path": "orchestrator/candidates/candidate-0004/weights.json",
-      "sha256": "f5c46f7ee53f71f837fab29759ad272407b5c973f71991dd9c0e6677f755bc69",
+      "sha256": "be000c19bd94837e0e92deb734d1ad175b69f876fe0ab16fb9d0947f9db39261",
       "source": "local artifacts/hf/model tree; upload to HF is a separate owner/parent step"
     },
     {
       "bytes": 1853,
       "path": "orchestrator/candidates/candidate-0005/weights.json",
-      "sha256": "f76bafca44ccc04c24f6e3858c85d7ba9b508ce84cc30445ec6f00790d72af56",
+      "sha256": "cb1fbccfa3efb2297de67ddc1f419ed373f11729237fb5ed42340fd04e02691b",
       "source": "local artifacts/hf/model tree; upload to HF is a separate owner/parent step"
     },
     {

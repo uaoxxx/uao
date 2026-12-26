@@ -10,11 +10,14 @@ services:
       UAOXXX_API_TOKEN: "${UAOXXX_API_TOKEN:?set token}"
       UAOXXX_BIND_HOST: "0.0.0.0"  # inside container only; host port stays loopback below
       # P-04/C-02/C-05: durable FULL security state + audit chain
-      # on a named volume (anchor file beside the state file on the
-      # same volume), so principals/authorities/approvals/inbox/
-      # audit survive container restart and a different-key genesis
-      # is refused.
+      # on a named volume, so principals/authorities/approvals/
+      # inbox/audit survive container restart and a different-key
+      # genesis is refused. The anchor HMAC key lives on a SEPARATE
+      # volume OUTSIDE the state directory (M-13/L-20): the kernel
+      # refuses an anchor key inside the state dir, and the default
+      # ~/.config path is unwritable for user nobody (read_only fs).
       UAOXXX_STATE_PATH: "/var/lib/uaoxxx/gateway-state.sqlite3"
+      UAOXXX_ANCHOR_KEY_FILE: "/var/lib/uaoxxx-anchor/anchor.key"
       # H-02/C-03: boot verifies kernel.lock; published weights load
       # verified from the image's model dir (propose-only).
       UAOXXX_KERNEL_LOCK: "/app/kernel.lock"
@@ -27,10 +30,14 @@ services:
       # explicit id per environment instead, e.g.:
       # UAOXXX_DEPLOYMENT_ID: "prod-1"  # must differ per environment
     ports: ["127.0.0.1:8765:8765"]
-    volumes: ["kernelstate:/var/lib/uaoxxx"]
+    volumes: ["kernelstate:/var/lib/uaoxxx", "anchorkey:/var/lib/uaoxxx-anchor"]
     read_only: true
     cap_drop: ["ALL"]
   postgres:
+    # REFERENCE-ONLY definition (L-20): no code in src/ connects to
+    # this service. Behind a profile so a plain `docker compose up`
+    # does not start it; wiring it is unbuilt Phase-6 work.
+    profiles: ["reference-only"]
     image: postgres:16
     environment:
       POSTGRES_DB: uaoxxx
@@ -39,13 +46,22 @@ services:
     volumes: ["pgdata:/var/lib/postgresql/data"]
     # HA (Patroni/replication) is defined in infra/ha/ and NOT tested.
   vault:
+    # REFERENCE-ONLY definition (L-20): no code in src/ connects to
+    # this service. Behind a profile so a plain `docker compose up`
+    # does not start it; wiring it is unbuilt Phase-6 work.
+    profiles: ["reference-only"]
     image: hashicorp/vault:1.16
     cap_add: ["IPC_LOCK"]
     # KMS/HSM backing (SoftHSM/PKCS#11) defined in infra/kms/ and NOT tested.
   keycloak:
+    # REFERENCE-ONLY definition (L-20): no code in src/ connects to
+    # this service. Behind a profile so a plain `docker compose up`
+    # does not start it; wiring it is unbuilt Phase-6 work.
+    profiles: ["reference-only"]
     image: quay.io/keycloak/keycloak:24.0
     command: ["start-dev"]
     # IdP (OIDC) — NOT tested; local API uses bearer-token auth meanwhile.
 volumes:
   pgdata:
   kernelstate:
+  anchorkey:

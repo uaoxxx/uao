@@ -747,7 +747,7 @@ class Kernel:
         self._hwm_snapshot: dict | None = None
         self._hwm_legacy_path: str | None = None
         self._legacy_state = False
-        self._consumed_outcome_nonces: set[str] = set()
+        self._consumed_outcome_nonces: dict[str, float] = {}  # nonce->at, insertion-ordered (R6 L-02)
         # N-R1: read-only kernels (uaoxxx status) never write state,
         # chain or anchor and refuse every mutation/execution.
         self.read_only = read_only
@@ -1203,7 +1203,9 @@ class Kernel:
                     "denied_operations":
                         sorted(self.policy.denied_operations),
                     "operation_min_risk":
-                        dict(self.policy.operation_min_risk)},
+                        dict(self.policy.operation_min_risk),
+                    "operation_min_cost":
+                        dict(self.policy.operation_min_cost)},
                 "shell_context": {
                     "name": self.shell.context.name,
                     "environment": self.shell.context.environment,
@@ -1213,7 +1215,7 @@ class Kernel:
                 "shell_learning": {k: dict(v) for k, v in
                                    self.shell.learning.stats.items()},
                 "consumed_outcome_nonces":
-                    sorted(self._consumed_outcome_nonces)[-10000:],
+                    list(self._consumed_outcome_nonces)[-10000:],
             }
 
     def _verify_snapshot_provenance(self, snap, chain) -> None:
@@ -1424,6 +1426,12 @@ class Kernel:
                 self.policy.operation_min_risk = dict(floors)
                 self.inbox.known_floors = \
                     self.policy.operation_min_risk
+            costs = policy.get("operation_min_cost", {})
+            if costs and all(isinstance(v, (int, float)) and
+                             not isinstance(v, bool) and v >= 0
+                             for v in costs.values()):
+                self.policy.operation_min_cost = {
+                    k: float(v) for k, v in costs.items()}
         ctx = snap.get("shell_context")
         if ctx:
             from .shell import ContextPack
@@ -1434,8 +1442,8 @@ class Kernel:
         self.shell.learning.stats = {
             k: dict(v) for k, v in
             snap.get("shell_learning", {}).items()}
-        self._consumed_outcome_nonces = set(
-            snap.get("consumed_outcome_nonces", []))
+        self._consumed_outcome_nonces = {
+            n: 0.0 for n in snap.get("consumed_outcome_nonces", [])}
 
     def _seed_learning_persist_trackers(self) -> None:
         self._persisted_decision_hashes = {
@@ -1530,6 +1538,20 @@ class Kernel:
             with self._persist_cond:
                 self._persisting = False
                 self._persist_cond.notify_all()
+
+    def _consume_nonce(self, nonce: str) -> None:
+        """R6 L-02: prune by insertion age, never alphabetically."""
+        self._consumed_outcome_nonces[nonce] = time.time()
+        while len(self._consumed_outcome_nonces) > 10000:
+            self._consumed_outcome_nonces.pop(
+                next(iter(self._consumed_outcome_nonces)))
+
+    def persist_now(self) -> None:
+        """Durable write of current state+chain (R6 M-03): audit
+        appends outside the gateway must not wait for a later
+        persist that SIGTERM can pre-empt."""
+        if self.state_store is not None and not self.read_only:
+            self._persist()
 
     def close(self) -> None:
         """Final persist (writer only), then close the state store
@@ -2090,6 +2112,10 @@ class Kernel:
             lambda: self._propose_evolution_signed_impl(
                 *args, **kwargs))
 
+    def apply_evolution_signed(self, *args, **kwargs):
+        return self._transact(
+            lambda: self._apply_evolution_signed_impl(*args, **kwargs))
+
     def mutate_shell_signed(self, *args, **kwargs):
         return self._transact(
             lambda: self._mutate_shell_signed_impl(*args, **kwargs))
@@ -2244,10 +2270,15 @@ class Kernel:
                     nonce=nonce, issued_at=issued_at),
                 signature_hex):
             raise ValidationError("outcome signature invalid")
-        self._consumed_outcome_nonces.add(nonce)
-        if len(self._consumed_outcome_nonces) > 10000:
-            self._consumed_outcome_nonces = set(
-                sorted(self._consumed_outcome_nonces)[-10000:])
+        decision_row = self.learning.decisions.get(decision_id)
+        if decision_row is not None and \
+                decision_row.get("principal_id") == \
+                principal.principal_id:
+            raise ValidationError(
+                "requester may not label its own decision outcome; "
+                "ground truth must come from another principal "
+                "(R6 M-05)")
+        self._consume_nonce(nonce)
         result = self.learning.record_later_outcome(decision_id, outcome)
         self.audit.append(
             "later_outcome_recorded", principal.principal_id,
@@ -2285,7 +2316,7 @@ class Kernel:
         if not signature_hex or not verify_ed25519(
                 principal.public_key_ed25519, msg, signature_hex):
             raise ValidationError("evolution proposal signature invalid")
-        self._consumed_outcome_nonces.add(nonce)
+        self._consume_nonce(nonce)
         step = self._maybe_propose_evolution(min_failures=min_failures)
         return {"evolution_proposal": (
             {"step_id": step.step_id, "record_id": step.record_id,
@@ -2293,6 +2324,61 @@ class Kernel:
             if step else None),
             "incorrect_decisions": sum(
                 1 for o in self.learning.outcomes if not o["correct"])}
+
+    def _apply_evolution_signed_impl(self, step_id: str,
+                                     actor: Principal,
+                                     signature_hex: str | None,
+                                     nonce: str,
+                                     issued_at: float) -> dict:
+        """R6 H-04: official activation path.  An attested human
+        signs the step; shadow replay runs over the kernel's own
+        recorded decisions (never caller-supplied history), gates
+        evaluate, and only then does the record activate and
+        change later policy decisions."""
+        self._require_writer("evolution activation")
+        registered = self._principals.get(actor.principal_id)
+        if registered is None or registered != actor:
+            raise ValidationError("evolution activator is not registered")
+        if actor.kind != "human" or not actor.human_identity_id or \
+                self._attested_human_ids.get(actor.principal_id) != \
+                actor.human_identity_id:
+            raise ValidationError(
+                "evolution activation requires an attested human "
+                "(R6 H-04)")
+        step = next((st for st in self.evolution.steps
+                     if st.step_id == step_id), None)
+        if step is None:
+            raise ValidationError("unknown evolution step (fail closed)")
+        if step.status != "proposed":
+            raise ValidationError(
+                f"evolution step is {step.status}, not proposed")
+        if not nonce or abs(time.time() - float(issued_at)) > 300:
+            raise ValidationError(
+                "evolution activation requires a fresh nonce/issued_at")
+        if nonce in self._consumed_outcome_nonces:
+            raise ValidationError("nonce already consumed (replay refused)")
+        msg = canonical_json({
+            "deployment_id": self.deployment_id,
+            "apply_evolution": {"principal_id": actor.principal_id,
+                                "step_id": step_id,
+                                "record_id": step.record_id},
+            "nonce": nonce, "issued_at": issued_at})
+        if not actor.public_key_ed25519 or not signature_hex or \
+                not verify_ed25519(actor.public_key_ed25519, msg,
+                                   signature_hex):
+            raise ValidationError("evolution activation signature invalid")
+        self._consume_nonce(nonce)
+        history = [dict(d) for d in self.learning.decisions.values()]
+        self.evolution.apply(step, history)
+        record = self.learning.records[step.record_id]
+        self.audit.append(
+            "evolution_applied", actor.principal_id,
+            {"step_id": step.step_id, "record_id": step.record_id,
+             "operation": record.operation,
+             "replay": record.replay})
+        return {"step_id": step.step_id, "record_id": step.record_id,
+                "status": step.status, "operation": record.operation,
+                "replay": record.replay}
 
     def _mutate_shell_signed_impl(self, context_name: str, actor: Principal,
                             signature_hex: str | None, nonce: str,
@@ -2327,7 +2413,7 @@ class Kernel:
                         issued_at=issued_at),
                     signature_hex):
             raise ValidationError("shell mutation signature invalid")
-        self._consumed_outcome_nonces.add(nonce)
+        self._consume_nonce(nonce)
         # Kernel already verified the attested-human signature over
         # this exact mutation; Shell re-proves the kernel fingerprint.
         mutation = self.shell.mutate(

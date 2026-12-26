@@ -347,13 +347,28 @@ class KernelServer:
         return self.service_key.public_key_hex
     def start(self):
         if os.path.exists(self.socket_path):
+            # R6 L-05: only ever unlink a stale socket, never an
+            # arbitrary file at the configured path.
+            import stat as _stat
+            if not _stat.S_ISSOCK(os.lstat(self.socket_path).st_mode):
+                raise OSError(
+                    f"refusing to unlink non-socket path "
+                    f"{self.socket_path!r} (R6 L-05)")
             os.unlink(self.socket_path)
         self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._srv.bind(self.socket_path)
+        # Restrictive umask before bind closes the permission
+        # window; chmod failure is fatal (fail closed), not passed.
+        old_umask = os.umask(0o177)
+        try:
+            self._srv.bind(self.socket_path)
+        finally:
+            os.umask(old_umask)
         try:
             os.chmod(self.socket_path, 0o600)
         except OSError:
-            pass
+            self._srv.close()
+            self._srv = None
+            raise
         self._srv.listen(64)
         self._srv.settimeout(0.2)
         self._thread = threading.Thread(target=self._serve, daemon=True,

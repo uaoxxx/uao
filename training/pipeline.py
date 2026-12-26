@@ -21,7 +21,8 @@ from .models import make_orchestrator, make_domestic, LogisticModel
 from .evaluate import (evaluate, accuracy, balanced_accuracy,
                        feature_coverage, hand_rule_metrics,
                        monotonic_violations, replay_report)
-from .signing import (load_pinned_public_key, sign, verify_signature,
+from .signing import (PINNED_TRAINING_PUBLIC_KEY_HEX,
+                      load_pinned_public_key, sign, verify_signature,
                       verify_signed_dict)
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
@@ -144,14 +145,40 @@ def _load_json(path):
     with open(path) as f:
         return json.load(f)
 
-def verify_bundle(out: str, cycle: int | None = None) -> dict:
+def _bundle_pin_consistency(manifests_dir: str,
+                            pinned: str | None = None) -> dict:
+    """R6 H-05: the verification trust root is the code constant
+    PINNED_TRAINING_PUBLIC_KEY_HEX (same key the runtime pins in
+    src/uaoxxx/models.py), never a file inside the bundle under
+    verification -- a bundle-sourced pin let a fully forged bundle
+    (substituted weights + attacker key + re-signed manifests) pass
+    with pinned_key_checked=True. The bundle's own
+    pinned_public_key.json, when present, is compared against the
+    constant as a consistency check only; a difference is a
+    verification failure, and its absence never weakens the binding
+    (signatures are checked against the constant either way)."""
+    pinned = pinned or PINNED_TRAINING_PUBLIC_KEY_HEX
+    declared = load_pinned_public_key(
+        path=os.path.join(manifests_dir, "pinned_public_key.json"))
+    return {"present": declared is not None,
+            "matches_code_pin": declared == pinned
+            if declared is not None else None,
+            "declared_public_key_hex": declared,
+            "code_pinned_public_key_hex": pinned,
+            "trust_root": "training.signing.PINNED_TRAINING_PUBLIC_KEY_HEX"
+                          " (code constant, = runtime pin)"}
+
+def verify_bundle(out: str, cycle: int | None = None,
+                  pinned_public_key_hex: str | None = None) -> dict:
     """External verification (T-01 + comprehensive audit H-08).
 
     Two layouts:
     * per-cycle bundle (manifests/cycle-XXXX/bundle_signature.json with
       a files map): recompute every covered file hash and verify the
-      bundle signature, bound to manifests/pinned_public_key.json when
-      that pin exists in the tree (H-07).
+      bundle signature, bound to the code-pinned key
+      (training.signing.PINNED_TRAINING_PUBLIC_KEY_HEX, R6 H-05); a
+      pinned_public_key.json inside the bundle is only checked for
+      consistency with that constant, never trusted.
     * published flat layout (artifacts/hf/model as on HF: flat
       manifests/, candidates/, latest/, no cycle-XXXX directory):
       verify_published_bundle -- weights_manifest hashes, signed
@@ -166,14 +193,27 @@ def verify_bundle(out: str, cycle: int | None = None) -> dict:
         if os.path.exists(path):
             bundle = _load_json(path)
             if "files" in bundle and "candidate" in bundle:
-                return _verify_cycle_bundle(model_dir, bundle, cycle)
-    return verify_published_bundle(out)
+                return _verify_cycle_bundle(
+                    model_dir, bundle, cycle,
+                    pinned_public_key_hex=pinned_public_key_hex)
+    return verify_published_bundle(
+        out, pinned_public_key_hex=pinned_public_key_hex)
 
-def _verify_cycle_bundle(model_dir: str, bundle: dict, cycle: int) -> dict:
-    pinned = load_pinned_public_key(
-        path=os.path.join(model_dir, "manifests",
-                          "pinned_public_key.json"))
+def _verify_cycle_bundle(model_dir: str, bundle: dict, cycle: int,
+                         pinned_public_key_hex: str | None = None) -> dict:
+    # Default trust root is the code constant (published bundles).
+    # An explicit argument is for local bundles signed by a local
+    # operator key; it is reported as source="arg", never silently
+    # read from inside the bundle (R6 H-05).
+    pinned = pinned_public_key_hex or PINNED_TRAINING_PUBLIC_KEY_HEX
+    pin_check = _bundle_pin_consistency(
+        os.path.join(model_dir, "manifests"), pinned)
     mismatches = []
+    if pin_check["present"] and not pin_check["matches_code_pin"]:
+        mismatches.append({
+            "path": "manifests/pinned_public_key.json",
+            "problem": "bundle pin differs from the code-pinned key "
+                       "(R6 H-05); the bundle pin is not a trust root"})
     for rel, expected in sorted(bundle["files"].items()):
         fpath = os.path.join(model_dir, rel)
         if not os.path.exists(fpath):
@@ -194,17 +234,28 @@ def _verify_cycle_bundle(model_dir: str, bundle: dict, cycle: int) -> dict:
             "cycle": cycle, "bundle_sha256": bundle["bundle_sha256"],
             "digest_matches": digest == bundle["bundle_sha256"],
             "signature_valid": signature_valid,
-            "pinned_key_checked": pinned is not None,
+            # True because the signature above was actually checked
+            # against the code-pinned key (R6 H-05), not because a
+            # pin file happened to exist in the bundle.
+            "pinned_key_checked": True,
+            "pinned_key_source": ("arg" if pinned_public_key_hex
+                                  else "code_constant"),
+            "bundle_pin": pin_check,
             "file_mismatches": mismatches,
             "passed": bool(digest == bundle["bundle_sha256"]
                            and not mismatches and signature_valid)}
 
-def verify_published_bundle(out: str) -> dict:
+def verify_published_bundle(out: str,
+                            pinned_public_key_hex: str | None = None) -> dict:
     """H-08: verify the published flat HF layout (artifacts/hf/model,
     with the sibling dataset/ when present) honestly:
 
-    * pinned public key present (H-07); every signed manifest below
-      must be signed BY that key, not merely self-consistently;
+    * every signed manifest below must be signed BY the code-pinned
+      key (training.signing.PINNED_TRAINING_PUBLIC_KEY_HEX, the same
+      key the runtime pins; R6 H-05), not merely self-consistently
+      and not by a key declared inside the bundle; the bundle's
+      pinned_public_key.json must be present and equal to the code
+      constant (consistency check only);
     * weights_manifest.json: signature + every listed weights file
       present locally with matching sha256 (candidates and latest);
     * manifests/promotion.json: signed pipeline-format record whose
@@ -230,16 +281,25 @@ def verify_published_bundle(out: str) -> dict:
     mismatches: list = []
     warnings: list = []
 
-    pinned = load_pinned_public_key(
-        path=os.path.join(manifests, "pinned_public_key.json"))
+    pinned = pinned_public_key_hex or PINNED_TRAINING_PUBLIC_KEY_HEX
+    pin_check = _bundle_pin_consistency(manifests, pinned)
     checks["pinned_public_key"] = {
-        "present": pinned is not None,
+        "present": pin_check["present"],
         "path": "manifests/pinned_public_key.json",
-        "note": ("H-07: signatures below are bound to this key; the pin "
-                 "must be reviewed/committed out-of-band")}
-    if pinned is None:
+        "matches_code_pin": pin_check["matches_code_pin"],
+        "trust_root": pin_check["trust_root"],
+        "note": ("R6 H-05: signatures below are bound to the "
+                 "code-pinned key, never to a key read from inside "
+                 "the bundle; the bundle pin file is a consistency "
+                 "check only and a difference fails verification")}
+    if not pin_check["present"]:
         mismatches.append({"path": "manifests/pinned_public_key.json",
                            "problem": "missing pinned public key (H-07)"})
+    elif not pin_check["matches_code_pin"]:
+        mismatches.append({
+            "path": "manifests/pinned_public_key.json",
+            "problem": "bundle pin differs from the code-pinned key "
+                       "(R6 H-05); refusing bundle-declared trust root"})
 
     # weights_manifest: signed hash record over candidates + latest.
     wm_path = os.path.join(manifests, "weights_manifest.json")
@@ -468,7 +528,11 @@ def verify_published_bundle(out: str) -> dict:
                         "manifests, not as a whole")
 
     return {"layout": "published_flat", "model_dir": model_dir,
-            "pinned_key_checked": pinned is not None,
+            # True because every signature below was checked against
+            # the code-pinned key (R6 H-05).
+            "pinned_key_checked": True,
+            "pinned_key_source": ("arg" if pinned_public_key_hex
+                                  else "code_constant"),
             "checks": checks, "file_mismatches": mismatches,
             "warnings": warnings, "passed": not mismatches}
 
@@ -656,7 +720,14 @@ def promote_to_latest(approval: dict | None, candidate: str = CANDIDATE_ID,
         raise PromotionRefused(
             f"promotion refused: no signed bundle manifest covers "
             f"{candidate} weights (unsigned candidates cannot be promoted)")
-    check = verify_bundle(out_root, cycle)
+    # Local promotion verifies the candidate bundle against the
+    # operator signing key explicitly supplied for this promotion;
+    # published-bundle verification defaults to the code pin.
+    from .signing import public_key_hex as _pub_hex
+    check = verify_bundle(
+        out_root, cycle,
+        pinned_public_key_hex=(_pub_hex(signing_key_path)
+                               if signing_key_path else None))
     if not check["passed"]:
         raise PromotionRefused(
             f"promotion refused: bundle verification failed for "
@@ -671,8 +742,13 @@ def promote_to_latest(approval: dict | None, candidate: str = CANDIDATE_ID,
             "operation_known feature before any promotion relies on them")
     gate_required = bool(require_promotion_gate or (approval or {}).get(
         "promotion_gate_required"))
-    pinned = load_pinned_public_key(
-        path=os.path.join(manifests_root, "pinned_public_key.json"))
+    # R6 H-05: owner-exception signatures bind to the operator
+    # signing key supplied for this promotion (the code-pinned
+    # training key in production), never to a pin file inside the
+    # bundle being promoted.
+    from .signing import public_key_hex as _pub_hex2
+    pinned = (_pub_hex2(signing_key_path) if signing_key_path
+              else PINNED_TRAINING_PUBLIC_KEY_HEX)
     exception = signed_owner_exception or (approval or {}).get(
         "signed_owner_exception")
     if evaluation_records is not None:

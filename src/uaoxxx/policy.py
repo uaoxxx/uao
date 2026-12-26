@@ -42,6 +42,34 @@ OPERATION_MIN_RISK: dict[str, str] = {
     "read": "R0", "list": "R0", "echo": "R0",
 }
 
+# R6 H-01: cost is not whatever the requester declares either.
+# Every operation has a kernel-owned minimum cost (one unit); the
+# effective cost is max(declared, floor), so declaring cost=0 can
+# never make execution free against a cumulative budget or the
+# approval threshold.  Declared cost remains a lower bound the
+# requester may raise (e.g. a priced transfer).
+OPERATION_MIN_COST: dict[str, float] = {
+    op: 1.0 for op in OPERATION_MIN_RISK}
+
+# R6 H-02: parameter keys that name an execution target.  A target
+# named in parameters must be the declared resource (or under it);
+# with resource=None (internal operation) no target may be named.
+TARGET_PARAMETER_KEYS = frozenset({
+    "resource", "target", "destination", "db", "database", "table",
+    "account", "path", "url", "endpoint", "recipient"})
+
+def parameter_targets(parameters) -> list[str]:
+    out = []
+    if isinstance(parameters, dict):
+        for k, v in parameters.items():
+            if k in TARGET_PARAMETER_KEYS and isinstance(v, str) and v:
+                out.append(v)
+            out.extend(parameter_targets(v))
+    elif isinstance(parameters, (list, tuple)):
+        for v in parameters:
+            out.extend(parameter_targets(v))
+    return out
+
 def effective_risk_for(operation: str, declared_risk: str,
                        floors: dict[str, str] | None = None) -> str | None:
     """Effective risk, or None if the operation has no floor (unknown)."""
@@ -57,6 +85,7 @@ class PolicyDecision:
     requires_approval: bool = False
     requires_distinct_human: bool = False
     effective_risk: str | None = None
+    effective_cost: float | None = None
 
 @dataclass
 class PolicyEngine:
@@ -69,6 +98,8 @@ class PolicyEngine:
     max_cost_without_approval: float = 100.0
     operation_min_risk: dict[str, str] = field(
         default_factory=lambda: dict(OPERATION_MIN_RISK))
+    operation_min_cost: dict[str, float] = field(
+        default_factory=lambda: dict(OPERATION_MIN_COST))
     # Active tighten records synced by the gateway: list of dicts with
     # optional "operation", "min_risk", "require_approval" (K-17).
     tightenings: list[dict] = field(default_factory=list)
@@ -84,6 +115,9 @@ class PolicyEngine:
         for op, floor in self.operation_min_risk.items():
             if floor not in RISK_LEVELS:
                 raise ValidationError(f"bad risk floor for {op!r}")
+        for op, floor in self.operation_min_cost.items():
+            self.operation_min_cost[op] = require_finite(
+                floor, f"cost floor for {op!r}", minimum=0.0)
 
     def set_tightenings(self, tightenings: list[dict]) -> None:
         cleaned = []
@@ -138,6 +172,16 @@ class PolicyEngine:
                 else base
         return eff
 
+    def effective_cost(self, effect: Effect) -> float | None:
+        floor = self.operation_min_cost.get(effect.operation)
+        if floor is None:
+            return None
+        try:
+            declared = require_finite(effect.cost, "cost", minimum=0.0)
+        except ValidationError:
+            return None
+        return max(declared, floor)
+
     def evaluate(self, principal: Principal, authority: Authority | None,
                  effect: Effect, now: float | None = None) -> PolicyDecision:
         if effect.operation in self.denied_operations:
@@ -148,20 +192,42 @@ class PolicyEngine:
         if eff_risk is None:
             return PolicyDecision(
                 False, "operation has no kernel risk floor (fail closed)")
-        try:
-            cost = require_finite(effect.cost, "cost", minimum=0.0)
-        except ValidationError as e:
-            return PolicyDecision(False, str(e), effective_risk=eff_risk)
+        cost = self.effective_cost(effect)
+        if cost is None:
+            return PolicyDecision(
+                False, "operation has no kernel cost floor or cost "
+                       "is malformed (fail closed, R6 H-01)",
+                effective_risk=eff_risk)
+        # R6 H-02: a target named in parameters must be the
+        # declared, authority-checked resource.
+        for target in parameter_targets(effect.parameters):
+            if effect.resource is None:
+                return PolicyDecision(
+                    False, "parameters name an execution target "
+                           f"{target!r} but no resource is declared; "
+                           "resource=None is an internal operation "
+                           "only (fail closed, R6 H-02)",
+                    effective_risk=eff_risk, effective_cost=cost)
+            if target != effect.resource and not target.startswith(
+                    effect.resource.rstrip("/") + "/"):
+                return PolicyDecision(
+                    False, f"parameter target {target!r} is outside "
+                           f"declared resource {effect.resource!r} "
+                           "(fail closed, R6 H-02)",
+                    effective_risk=eff_risk, effective_cost=cost)
         if authority is None:
             return PolicyDecision(False, "no authority presented (fail closed)",
-                                  effective_risk=eff_risk)
+                                  effective_risk=eff_risk,
+                                  effective_cost=cost)
         if authority.principal_id != principal.principal_id:
             return PolicyDecision(False, "authority does not belong to principal",
-                                  effective_risk=eff_risk)
+                                  effective_risk=eff_risk,
+                                  effective_cost=cost)
         ok, why = authority.covers(effect.operation, effect.resource, eff_risk,
                                    cost, now=now)
         if not ok:
-            return PolicyDecision(False, why, effective_risk=eff_risk)
+            return PolicyDecision(False, why, effective_risk=eff_risk,
+                                  effective_cost=cost)
         tightened = any(t["operation"] in (None, effect.operation)
                         and t["require_approval"] for t in self.tightenings)
         relax = self._relax_for(effect.operation)
@@ -173,4 +239,5 @@ class PolicyEngine:
                  or RISK_LEVELS[eff_risk] >= RISK_LEVELS[self.approval_risk_threshold]
                  or cost > self.max_cost_without_approval)
         distinct = RISK_LEVELS[eff_risk] >= RISK_LEVELS[self.distinct_human_threshold]
-        return PolicyDecision(True, "policy satisfied", needs, distinct, eff_risk)
+        return PolicyDecision(True, "policy satisfied", needs, distinct,
+                              eff_risk, cost)

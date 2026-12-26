@@ -61,6 +61,10 @@ def reconstruct_latest_bytes(candidate_weights: dict,
     newline. Verified against weights_manifest hashes in remediate();
     refuses to write anything that does not match (M-10)."""
     latest = dict(candidate_weights)
+    # R6 M-17: candidate files now carry decision_threshold in
+    # sorted position; historical latest appended it at the end.
+    latest.pop("decision_threshold", None)
+    latest.pop("promoted_from", None)
     latest["decision_threshold"] = decision_threshold
     latest["promoted_from"] = LATEST_CANDIDATE
     return json.dumps(latest, indent=1, ensure_ascii=False).encode()

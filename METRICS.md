@@ -3,15 +3,20 @@
 ## مقاس فعليًا (هذه الآلة، in-process، محوّل وهمي mock)
 الـbenchmark كله على محوّل وهمي داخل العملية نفسها (`scripts/benchmark.py`)؛
 لا يقيس محوّلًا شبكيًا ولا حملًا حقيقيًا ولا SLA (M-18).
+**تحفظ M-14:** الـbenchmark يبني `Kernel()` **ذاكريًا بلا حالة دائمة**،
+فأرقام الزمن/الإنتاجية أدناه تخص مسارًا **غير رسمي** لا مسار `serve`
+الدائم في SQLite، وهو أبطأ بمرتبة: قياس المدقق المستقل على المسار
+الدائم (3000 طلب، آلة المدقق) p95 ‏**3.78ms** — هذا قياس مدقق لا
+قياسنا، ويُذكر لتصحيح الانطباع لا كرقم أداء معتمد منا.
 | مقياس | قيمة | عيّنة/حدود |
 |---|---|---|
 | زمن بوابة p95 | 0.216 ms (متوسط 0.193، max 2.422) | n=2000، mock محلي؛ **ليس** عند 10k نشط |
 | إنتاجية بوابة | 3856 عملية/ث | نفس العيّنة، عملية واحدة |
 | تبديل غلاف (تحوّر) | متوسط 0.603 ms، max 0.827 ms | n=18 تبديل سياق محلي |
 | سياقات مدعومة | <!-- docnum:contexts -->6<!-- /docnum --> | الهدف ≥10 **غير محقق** (M-18)؛ الموجود فعلًا في `shell.py:DEFAULT_CONTEXTS`: lab/company/hospital/factory/state/home |
-| اختبارات | <!-- docnum:tests -->362<!-- /docnum --> | unittest discovery؛ العدد مولّد بـ`scripts/update_doc_numbers.py` لا يدوي |
-| تغطية كود | <!-- docnum:coverage_pct -->79<!-- /docnum -->% | coverage src+training، <!-- docnum:statements -->7225<!-- /docnum --> عبارة؛ تُحدَّث بـ`--run-coverage` |
-| سلامة تدقيق بعد الحمل | audit_ok=true، 2001 قيد | نفس benchmark |
+| اختبارات | <!-- docnum:tests -->393<!-- /docnum --> | unittest discovery؛ العدد مولّد بـ`scripts/update_doc_numbers.py` لا يدوي |
+| تغطية كود | <!-- docnum:coverage_pct -->79<!-- /docnum -->% | coverage src+training، <!-- docnum:statements -->7470<!-- /docnum --> عبارة؛ تُحدَّث بـ`--run-coverage` |
+| سلامة تدقيق بعد الحمل | audit_ok=true، **4004 قيود** | benchmark الحالي n=2000، أُعيد تشغيله 2026-12-26 وقيس `audit_entries: 4004` (L-09؛ الرقم الأقدم 2001 متقادم) |
 
 إعادة القياس: `PYTHONPATH=src .venv/bin/python scripts/benchmark.py 2000`
 أرقام الاختبارات/التغطية أعلاه مولّدة آليًا من الشجرة

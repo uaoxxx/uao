@@ -99,7 +99,8 @@ _POST_PATHS = {
     "/api/grant", "/api/authority", "/api/capabilities/discover",
     "/api/capabilities/mature", "/api/approvals", "/api/reconcile",
     "/api/adapter-bindings", "/api/learning/outcome",
-    "/api/learning/propose", "/api/shell/mutate",
+    "/api/learning/propose", "/api/learning/apply",
+    "/api/shell/mutate",
 }
 
 
@@ -151,7 +152,9 @@ def _effect_from(row, principal_id: str) -> Effect:
 
 def make_server(kernel: Kernel, token_hash_hex: str,
                 host: str | None = None, port: int | None = None,
-                web_dir: str | None = None):
+                web_dir: str | None = None,
+                expected_genesis_public_key_hex: str | None = None,
+                allow_first_comer_genesis: bool = False):
     if (not isinstance(token_hash_hex, str) or len(token_hash_hex) != 64
             or any(c not in "0123456789abcdef"
                    for c in token_hash_hex.lower())):
@@ -163,6 +166,14 @@ def make_server(kernel: Kernel, token_hash_hex: str,
         port = int(os.environ.get("UAOXXX_PORT", "0"))
     index_html = _resolve_web_index(web_dir)
     submitter = SignedSubmitter(kernel)
+    _refused_window = {"start": 0.0, "count": 0, "suppressed": 0}
+
+    def _min_failures(req: dict) -> int:
+        v = req.get("min_failures", 3)
+        if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+            raise ValueError(
+                "min_failures must be a positive integer (R6 M-08)")
+        return v
 
     def dispatch(path: str, req: dict) -> tuple[int, dict]:
         """Signed official-path endpoints; kernel verifies all."""
@@ -184,6 +195,25 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                              "reason": "genesis already complete for "
                                        "this deployment; genesis is "
                                        "one-time (C-04/C-05)"}
+            expected = (expected_genesis_public_key_hex or
+                        os.environ.get(
+                            "UAOXXX_GENESIS_PUBLIC_KEY_HEX") or "")
+            if expected:
+                if (principal.public_key_ed25519 or "").lower() != \
+                        expected.strip().lower():
+                    raise ValueError(
+                        "genesis principal key does not match the "
+                        "operator-configured genesis public key; "
+                        "first-comer genesis refused (R6 M-02)")
+            elif not allow_first_comer_genesis and \
+                    os.environ.get(
+                        "UAOXXX_ALLOW_FIRST_COMER_GENESIS") != "1":
+                raise ValueError(
+                    "genesis requires operator-configured "
+                    "UAOXXX_GENESIS_PUBLIC_KEY_HEX (or explicit "
+                    "UAOXXX_ALLOW_FIRST_COMER_GENESIS=1); a transport "
+                    "token alone must not choose the root admin "
+                    "(R6 M-02)")
             if not principal.public_key_ed25519 or \
                     not verify_ed25519(
                         principal.public_key_ed25519,
@@ -296,22 +326,40 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                 # itself is evidence.  In durable mode audit.on_append
                 # persists it.  The refusal then propagates to the
                 # handler, which answers 403 denied.
+                # R6 H-03: the audit actor is ALWAYS "api" -- the
+                # claimed principal is unauthenticated caller text
+                # and is recorded only as a claim.  Refusal entries
+                # are rate-limited (20/min) so a token holder
+                # cannot inflate the chain without bound.
                 payload = row.get("payload") \
                     if isinstance(row, dict) else None
                 verification = row.get("verification") \
                     if isinstance(row, dict) else None
-                actor = verification.get("principal_id") \
+                claimed = verification.get("principal_id") \
                     if isinstance(verification, dict) else None
-                kernel.audit.append(
-                    "reconcile_refused",
-                    actor if isinstance(actor, str) and actor else "api",
-                    {"effect": str(req.get("effect_id"))[:128],
-                     "claimed_resolution":
-                         str(req.get("resolution"))[:64],
-                     "evidence_resolution": str(
-                         payload.get("resolution"))[:64]
-                     if isinstance(payload, dict) else None,
-                     "reason": str(e)[:512]})
+                now = time.time()
+                if now - _refused_window["start"] >= 60:
+                    _refused_window.update(start=now, count=0)
+                if _refused_window["count"] < 20:
+                    _refused_window["count"] += 1
+                    kernel.audit.append(
+                        "reconcile_refused", "api",
+                        {"effect": str(req.get("effect_id"))[:128],
+                         "claimed_actor": str(claimed)[:128]
+                         if claimed is not None else None,
+                         "claimed_resolution":
+                             str(req.get("resolution"))[:64],
+                         "evidence_resolution": str(
+                             payload.get("resolution"))[:64]
+                         if isinstance(payload, dict) else None,
+                         "reason": str(e)[:256],
+                         "suppressed_refusals":
+                             _refused_window["suppressed"]})
+                    # R6 M-03: durable before answering, so
+                    # SIGTERM cannot lose the refusal entry.
+                    kernel.persist_now()
+                else:
+                    _refused_window["suppressed"] += 1
                 raise
             return 200, result
         if path == "/api/adapter-bindings":
@@ -335,8 +383,16 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             result = kernel.propose_evolution_signed(
                 principal, req.get("signature_hex"), req.get("nonce"),
                 req.get("issued_at"),
-                min_failures=int(req.get("min_failures", 3)))
+                min_failures=_min_failures(req))
             return 200, {"status": "proposed", **result}
+        if path == "/api/learning/apply":
+            principal = kernel.principals.get(req.get("principal_id"))
+            if principal is None:
+                raise ValueError("principal is not registered")
+            result = kernel.apply_evolution_signed(
+                req["step_id"], principal, req.get("signature_hex"),
+                req.get("nonce"), req.get("issued_at"))
+            return 200, {"status": "applied", **result}
         if path == "/api/shell/mutate":
             principal = kernel.principals.get(req.get("principal_id"))
             if principal is None:
@@ -347,16 +403,29 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             return 200, {"status": "mutated", **result}
         return 404, {"error": "not found"}
 
+    _auth_failures: dict[str, list[float]] = {}
+
     class Handler(BaseHTTPRequestHandler):
+        timeout = 10  # R6 M-04: idle sockets die, threads recycle
         def log_message(self, *a):
             pass
 
         def _auth_ok(self) -> bool:
-            h = self.headers.get("Authorization", "")
-            if not h.startswith("Bearer ") or not h[7:]:
+            ip = self.client_address[0] if self.client_address else "?"
+            now = time.time()
+            fails = [t for t in _auth_failures.get(ip, [])
+                     if now - t < 60]
+            _auth_failures[ip] = fails
+            if len(fails) >= 20:  # R6 L-03: guessing throttle
                 return False
-            digest = hashlib.sha256(h[7:].encode()).hexdigest()
-            return hmac.compare_digest(digest, token_hash_hex.lower())
+            h = self.headers.get("Authorization", "")
+            ok = h.startswith("Bearer ") and bool(h[7:]) and \
+                hmac.compare_digest(
+                    hashlib.sha256(h[7:].encode()).hexdigest(),
+                    token_hash_hex.lower())
+            if not ok:
+                fails.append(now)
+            return ok
 
         def _send(self, code, body: bytes, content_type: str):
             try:
@@ -386,7 +455,13 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             if path == "/api/status":
                 if not self._auth_ok():
                     return self._unauthorized()
-                return self._json(200, kernel.status())
+                st = kernel.status()
+                # R6 I-11: absolute anchor paths stay server-side.
+                for k in ("anchor_key_file", "anchor_hwm_path",
+                          "state_path", "anchor_path"):
+                    if st.get(k):
+                        st[k] = os.path.basename(str(st[k]))
+                return self._json(200, st)
             if path == "/api/audit/verify":
                 if not self._auth_ok():
                     return self._unauthorized()
@@ -430,10 +505,10 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             except (UaoxxxError, ValueError, KeyError, TypeError) as e:
                 return self._json(403, {"status": "denied",
                                         "reason": str(e)})
-            except Exception as e:  # fail closed, never crash handler
+            except Exception:  # fail closed, never crash handler
                 return self._json(500, {
                     "status": "error",
-                    "reason": f"internal error (fail closed): {e}"})
+                    "reason": "internal error (fail closed)"})
             return self._json(code, result)
 
     server = _APIServer((host, port), Handler)
@@ -450,6 +525,30 @@ class _APIServer(ThreadingHTTPServer):
     """
     daemon_threads = True
     request_queue_size = 128
+    max_threads = 64
+
+    def __init__(self, *a, **kw):
+        import threading
+        self._slots = threading.BoundedSemaphore(self.max_threads)
+        super().__init__(*a, **kw)
+
+    def process_request(self, request, client_address):
+        # R6 M-04: bounded handler threads; excess connections are
+        # closed immediately instead of spawning unbounded threads.
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 def token_hash(token: str) -> str:

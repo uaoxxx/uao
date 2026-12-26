@@ -23,7 +23,8 @@ from uaoxxx.shell import DEFAULT_CONTEXTS, MockAdapter
 from uaoxxx.store import AuditStore
 
 COMPANY = DEFAULT_CONTEXTS[1]  # adapters company/http/webhook; ops echo/approve/pay
-HISTORY = [{"marginal": i % 4 == 0, "decision": "accept"} for i in range(40)]
+HISTORY = [{"decision": "accept", "context": "echo",
+            "approval_present": i % 4 != 0} for i in range(40)]
 
 def make_kernel(context=None, budget=1000.0, max_calls=1000):
     k = Kernel()
@@ -484,7 +485,9 @@ class TestContextInboxAudit(unittest.TestCase):
         self.assertEqual(r.status, "denied")
         self.assertIn("capability", r.reason)
         # Q-01/Q-02: signed, audited maturation by attested bob.
-        mature_capability(k, bob_key, bob, "cap-echo", test_evidence=run_capability_check(k, "cap-echo"))
+        # R6 H-02: resource-less coverage needs the explicit
+        # internal:<op> marker in the signed maturation scope.
+        mature_capability(k, bob_key, bob, "cap-echo", resources=["internal:echo"], test_evidence=run_capability_check(k, "cap-echo", ["internal:echo"]))
         e2 = effect(capability_id="cap-echo")
         r = k.gateway.submit(alice, auth, e2, "mock",
                              signature_hex=sign(alice_key, e2, deployment_id=k.deployment_id))
@@ -696,7 +699,7 @@ class TestLearningHardening(unittest.TestCase):
         r = k.learning.observe("operation", "obs", "tighten guard",
                                "L1", "tighten")
         result = k.learning.replay_engine.replay(
-            r, [{"marginal": True, "decision": "accept"}] * 20)
+            r, [{"decision": "accept", "context": "echo"}] * 20)
         self.assertEqual(result["change_rate"], 1.0)
         self.assertFalse(result["passed"])
         with self.assertRaises(LearningError):

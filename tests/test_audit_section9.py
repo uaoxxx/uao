@@ -326,6 +326,7 @@ class TestN05InboxMandatory(unittest.TestCase):
         # but NO inbox capability: must deny (previously executed).
         k.policy.known_operations.add("archive")
         k.policy.operation_min_risk["archive"] = "R1"
+        k.policy.operation_min_cost["archive"] = 1.0  # R6 H-01
         k.shell.context = ContextPack(
             "company", "company", ["mock"], ["echo", "archive"])
         aauth = grant_authority(k, k._admin_key, "alice", ["archive"],
@@ -337,7 +338,7 @@ class TestN05InboxMandatory(unittest.TestCase):
         self.assertIn("capability", r.reason)
         # Mature it through the inbox (distinct attested human approves).
         k.inbox.discover(Capability("cap-archive", "archive", "R1"), alice)
-        mature_capability(k, bob_key, bob, "cap-archive", test_evidence=run_capability_check(k, "cap-archive"))
+        mature_capability(k, bob_key, bob, "cap-archive", resources=["internal:archive"], test_evidence=run_capability_check(k, "cap-archive", ["internal:archive"]))
         e2 = effect("archive")
         r = k.gateway.submit(alice, aauth, e2, "mock",
                              signature_hex=sign_request(alice_key, e2, "mock", deployment_id=k.deployment_id))

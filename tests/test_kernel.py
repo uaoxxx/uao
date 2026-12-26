@@ -50,8 +50,17 @@ class TestCategories(unittest.TestCase):
     def test_bad_pubkey_rejected(self):
         with self.assertRaises(ValidationError): Principal("x", "agent", None, "zz")
     def test_no_privileged_user_kind(self):
+        # R6 L-10: assert, don't just construct -- every kind is a
+        # plain Principal with no privilege field, and privileged
+        # kind names are refused.
         for kind in ("human", "machine", "institution", "state", "agent", "service"):
-            Principal("p", kind, "h1" if kind == "human" else None)
+            p = Principal("p", kind, "h1" if kind == "human" else None)
+            self.assertEqual(p.kind, kind)
+            self.assertFalse(hasattr(p, "is_admin"))
+            self.assertFalse(hasattr(p, "privileges"))
+        for kind in ("admin", "root", "superuser", "owner"):
+            with self.assertRaises(ValidationError):
+                Principal("p", kind)
 
 class TestCrypto(unittest.TestCase):
     def test_ed25519_real_verify(self):

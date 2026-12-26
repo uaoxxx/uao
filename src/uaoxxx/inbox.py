@@ -10,13 +10,23 @@ NOT activation for dangerous operations (P-05): an operation whose
 kernel risk floor is R2/R3 (pay/transfer/delete/purge/execute/...)
 is seeded only as ``proposed`` and must mature through every stage
 below -- including approval by a distinct attested human -- before
-the gateway will execute it.  Only R0/R1 built-ins seed as
+the gateway will execute it.  That approval is cryptographic
+(Q-01): ``Kernel.mature_capability`` requires the approver's
+Ed25519 signature over the full maturation message; passing the
+approver's public Principal object is not approval.  There is no
+public unaudited activation path (Q-02): ``advance`` refuses and
+only the kernel's audited maturation walks stages via ``_advance``.
+The ``tested`` stage requires shaped test evidence from the caller
+(Q-03); the kernel validates its shape/digest, not the honesty of
+an external test run.  Only R0/R1 built-ins seed as
 activated, and only with an explicitly restricted resource scope;
 a ``"*"`` scope is refused at seed time (fail closed).  No fake
 human approval is claimed for any seed: history records exactly
 what happened.
 """
 from __future__ import annotations
+import math
+import re
 import time
 from dataclasses import dataclass, field
 from .categories import Capability, Principal, RISK_LEVELS
@@ -117,6 +127,22 @@ class CapabilityInbox:
         return item
     def advance(self, capability_id: str, to_stage: str, actor: Principal,
                 evidence: dict | None = None) -> InboxItem:
+        """Refused (Q-02): no public unaudited stage advancement.
+
+        Maturation goes through ``Kernel.mature_capability``, which
+        requires the attested human approver's Ed25519 signature
+        (Q-01) and writes the audit record.  Directly advancing --
+        e.g. with the approver's public Principal object fetched
+        from the registry -- activates nothing."""
+        raise InboxError(
+            "direct inbox.advance refused (Q-02): maturation requires "
+            "Kernel.mature_capability with the attested human "
+            "approver's signature and an audit record")
+
+    def _advance(self, capability_id: str, to_stage: str, actor: Principal,
+                 evidence: dict | None = None) -> InboxItem:
+        """Internal stage walk; only Kernel.mature_capability calls
+        this, after signature verification and with auditing."""
         item = self.get(capability_id)
         if to_stage not in STAGES:
             raise InboxError(f"unknown stage {to_stage!r}")
@@ -124,8 +150,7 @@ class CapabilityInbox:
         if to_stage != expected:
             raise InboxError(f"stage skip forbidden: {item.stage} -> {to_stage} (expected {expected})")
         if to_stage == "tested":
-            if not evidence or evidence.get("passed") is not True:
-                raise InboxError("tested stage requires passing test evidence")
+            validate_test_evidence(evidence)
             item.test_evidence = evidence
         if to_stage == "approved":
             if actor.kind != "human" or not actor.human_identity_id:
@@ -157,3 +182,35 @@ class CapabilityInbox:
                 if i.stage == "activated"]
     def __len__(self) -> int:
         return len(self._items)
+
+
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+
+def validate_test_evidence(evidence) -> dict:
+    """Q-03: shaped caller evidence for the ``tested`` stage.
+
+    Requires passed=True, a non-empty test_id, a sha256 hex digest
+    of the test result/log, and a finite recorded_at timestamp.
+    The kernel checks shape and digest format only; it cannot prove
+    an external test actually ran -- that honesty limit is explicit
+    in STATUS/ARCHITECTURE.  No default evidence is ever invented."""
+    if not isinstance(evidence, dict):
+        raise InboxError(
+            "tested stage requires caller test evidence (Q-03); "
+            "no default passed:True is accepted")
+    if evidence.get("passed") is not True:
+        raise InboxError("test evidence must record passed=True (Q-03)")
+    test_id = evidence.get("test_id")
+    if not isinstance(test_id, str) or not test_id.strip():
+        raise InboxError("test evidence requires a test_id (Q-03)")
+    digest = evidence.get("result_sha256")
+    if not isinstance(digest, str) or not _SHA256_HEX.match(digest):
+        raise InboxError(
+            "test evidence requires result_sha256 (64 hex) (Q-03)")
+    recorded_at = evidence.get("recorded_at")
+    if not isinstance(recorded_at, (int, float)) or \
+            isinstance(recorded_at, bool) or \
+            not math.isfinite(recorded_at):
+        raise InboxError(
+            "test evidence requires finite recorded_at (Q-03)")
+    return evidence

@@ -43,14 +43,14 @@ import threading, time, uuid
 from dataclasses import dataclass
 from .approvals import ApprovalStore
 from .audit import AuditChain, ExternalAnchor
-from .categories import (Authority, Effect, Evidence, Principal,
-                         request_signing_message)
+from .categories import (RISK_LEVELS, Authority, Effect, Evidence,
+                         Principal, request_signing_message)
 from .crypto import verify_ed25519
 from .delegation import DelegationAuthority
 from .errors import CapacityError, UnknownOutcomeError, ValidationError
 from .inbox import CapabilityInbox
 from .learning import KernelLearning
-from .policy import PolicyEngine
+from .policy import OPERATION_MIN_RISK, PolicyEngine
 from .shell import Adapter, Shell
 from .unknown import Reconciler
 
@@ -262,6 +262,18 @@ class ToolGateway:
                 if item.capability.operation != effect.operation:
                     return False
                 if effect.resource is None:
+                    # Q-01 note: a resource-less effect is covered
+                    # only by an activated capability for this exact
+                    # operation, and for R2+ operations only when
+                    # the approved scope explicitly includes the
+                    # internal:<op> marker -- a capability matured
+                    # for resource r1 does not silently cover a
+                    # resource-less pay/transfer/delete.
+                    floor = OPERATION_MIN_RISK.get(effect.operation)
+                    if floor is not None and \
+                            RISK_LEVELS[floor] >= RISK_LEVELS["R2"]:
+                        return (f"internal:{effect.operation}"
+                                in item.capability.resources)
                     return True
                 return ("*" in item.capability.resources
                         or effect.resource in item.capability.resources)

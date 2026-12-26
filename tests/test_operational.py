@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from uaoxxx.audit import AuditChain
 from uaoxxx.categories import Effect, Evidence, Principal
-from uaoxxx.client import ActorKey, enroll_principal, grant_authority
+from uaoxxx.client import ActorKey, enroll_principal, grant_authority, mature_capability
 from uaoxxx.kernel import Kernel
 from uaoxxx.shell import MockAdapter
 from uaoxxx.store import AuditStore
@@ -60,7 +60,7 @@ def small_kernel():
     bob_key = ActorKey()
     bob = enroll_principal(kernel, admin_key, Principal(
         "bob", "human", "human-bob", bob_key.public_key_hex))
-    kernel.mature_capability("internal:pay", bob, resources=["r1"])
+    mature_capability(kernel, bob_key, bob, "internal:pay", resources=["r1"])
     return kernel, recorder, actor, authority
 
 

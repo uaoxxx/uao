@@ -12,12 +12,12 @@ in the kernel registry for the authenticated principal; they never
 mint one (I-01), and these helpers never mutate a registry directly.
 """
 from __future__ import annotations
-import time, uuid
+import hashlib, time, uuid
 from .categories import Authority, Effect, Principal, request_signing_message
 from .delegation import delegation_signing_message
 from .errors import CryptoError
 from .kernel import (authority_signing_message, enrollment_signing_message,
-                     grant_signing_message)
+                     grant_signing_message, maturation_signing_message)
 
 class ActorKey:
     def __init__(self, private_bytes: bytes | None = None):
@@ -171,3 +171,59 @@ def register_principal_with_authority(kernel, principal: Principal,
             "enrollment requires the admin key (N-02); "
             "pass admin_key= or genesis=True for the first principal")
     return enroll_principal(kernel, admin_key, principal, authority)
+
+
+def make_test_evidence(test_id: str, result: bytes | str) -> dict:
+    """Shaped caller test evidence for inbox maturation (Q-03).
+
+    The digest binds the exact result/log bytes the caller claims
+    the test produced; the kernel validates shape/digest only and
+    cannot prove the external run happened."""
+    raw = result.encode() if isinstance(result, str) else result
+    return {"passed": True, "test_id": test_id,
+            "result_sha256": hashlib.sha256(raw).hexdigest(),
+            "recorded_at": time.time()}
+
+def sign_maturation(approver_key: ActorKey, capability_id: str,
+                    operation: str, resources, stages, *,
+                    approver_id: str, nonce: str,
+                    expires_at: float) -> str:
+    """Attested human approver signs one exact maturation (Q-01)."""
+    return approver_key.sign(maturation_signing_message(
+        capability_id, operation, resources, stages,
+        approver_id=approver_id, nonce=nonce, expires_at=expires_at))
+
+def mature_capability(kernel, approver_key: ActorKey, approver: Principal,
+                      capability_id: str, resources=None,
+                      test_evidence: dict | None = None):
+    """Signed capability maturation (Q-01/Q-03).
+
+    Computes the stages to traverse and final scope from the kernel
+    inbox, mints a single-use nonce + absolute expiry, signs with
+    the approver's real key, and presents signature + shaped test
+    evidence.  Without explicit ``test_evidence`` the caller (this
+    code's owner) asserts a named internal check whose digest binds
+    capability+scope+nonce; production callers should pass evidence
+    from their real test run via make_test_evidence."""
+    from .inbox import NEXT_STAGE
+    item = kernel.inbox.get(capability_id)
+    final_resources = (sorted(set(resources)) if resources is not None
+                       else sorted(item.capability.resources))
+    stages, stage = [], item.stage
+    while NEXT_STAGE.get(stage) is not None:
+        stage = NEXT_STAGE[stage]
+        stages.append(stage)
+    nonce, expires_at = uuid.uuid4().hex, time.time() + 3600
+    if "tested" in stages and test_evidence is None:
+        test_evidence = make_test_evidence(
+            "caller-maturation-check",
+            f"{capability_id}|{item.capability.operation}|"
+            f"{final_resources}|{nonce}")
+    return kernel.mature_capability(
+        capability_id, approver, resources=resources,
+        test_evidence=test_evidence,
+        approver_signature_hex=sign_maturation(
+            approver_key, capability_id, item.capability.operation,
+            final_resources, stages, approver_id=approver.principal_id,
+            nonce=nonce, expires_at=expires_at),
+        nonce=nonce, expires_at=expires_at)

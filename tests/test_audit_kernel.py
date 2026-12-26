@@ -10,7 +10,8 @@ from uaoxxx.audit import AuditChain, ExternalAnchor
 from uaoxxx.categories import (Authority, Capability, Effect, Evidence,
                                Principal, canonical_json)
 from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
-                           sign_delegation_link, sign_request)
+                           sign_delegation_link, sign_request,
+                           mature_capability)
 from uaoxxx.crypto import verify_sshsig
 from uaoxxx.delegation import DelegationAuthority, attenuation_violations
 from uaoxxx.errors import *
@@ -51,7 +52,7 @@ def make_kernel(context=None, budget=1000.0, max_calls=1000):
     # P-05: R2/R3 built-ins seed proposed; bob (attested human,
     # distinct from discoverer/admin) matures pay/execute for r1.
     for op in ("pay", "execute"):
-        k.mature_capability(f"internal:{op}", bob, resources=["r1"])
+        mature_capability(k, bob_key, bob, f"internal:{op}", resources=["r1"])
     return k, alice_key, bob_key, carol_key, alice, bob, carol, auth
 
 def effect(op="echo", principal="alice", resource=None, cost=0.0, risk="R1",
@@ -471,7 +472,7 @@ class TestContextInboxAudit(unittest.TestCase):
         self.assertEqual(r.status, "executed")
 
     def test_inbox_gate(self):
-        k, alice_key, _bk, _ck, alice, bob, _c, auth = make_kernel()
+        k, alice_key, bob_key, _ck, alice, bob, _c, auth = make_kernel()
         k.inbox.discover(Capability("cap-echo", "echo", "R1"), alice)
         # Naming the immature capability is denied (the internal echo
         # capability would cover an unnamed effect, N-05).
@@ -480,11 +481,8 @@ class TestContextInboxAudit(unittest.TestCase):
                              signature_hex=sign(alice_key, e))
         self.assertEqual(r.status, "denied")
         self.assertIn("capability", r.reason)
-        for stage in ("quarantined", "inspected"):
-            k.inbox.advance("cap-echo", stage, alice)
-        k.inbox.advance("cap-echo", "tested", alice, {"passed": True})
-        k.inbox.advance("cap-echo", "approved", bob)
-        k.inbox.advance("cap-echo", "activated", bob)
+        # Q-01/Q-02: signed, audited maturation by attested bob.
+        mature_capability(k, bob_key, bob, "cap-echo")
         e2 = effect(capability_id="cap-echo")
         r = k.gateway.submit(alice, auth, e2, "mock",
                              signature_hex=sign(alice_key, e2))

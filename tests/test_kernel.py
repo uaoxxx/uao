@@ -2,7 +2,8 @@ import os, sys, time, unittest, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Authority, Capability, Effect, Evidence, Principal, canonical_json
 from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
-                           sign_request)
+                           sign_request,
+                           mature_capability, make_test_evidence)
 from uaoxxx.crypto import verify_ed25519, verify_sshsig
 from uaoxxx.delegation import DelegationAuthority, attenuation_violations
 from uaoxxx.errors import *
@@ -26,10 +27,10 @@ def make_kernel():
     k._bob_key = bob_key
     k.shell.context = ContextPack("company", "company", ["mock", "company"], ["echo", "read", "pay"])
     auth = grant_authority(k, admin_key, "alice", ["echo", "pay", "read"], resources=["r1"], risk_ceiling="R3")
-    k.mature_capability("internal:pay", bob, resources=["r1"])  # P-05
+    mature_capability(k, bob_key, bob, "internal:pay", resources=["r1"])  # P-05/Q-01
     # P-05: echo seeds activated only for internal:echo; bob re-scopes
     # it to r1 explicitly (recorded), as a deployment would.
-    k.mature_capability("internal:echo", bob, resources=["r1"])
+    mature_capability(k, bob_key, bob, "internal:echo", resources=["r1"])
     return k, key, alice, bob, auth
 
 def approve_signed(k, e, alice, bob):
@@ -213,17 +214,17 @@ class TestInbox(unittest.TestCase):
         cap = Capability("cap1", "echo", "R1")
         k.inbox.discover(cap, alice)
         with self.assertRaises(InboxError):
-            k.inbox.advance("cap1", "tested", alice, {"passed": True})
-        k.inbox.advance("cap1", "quarantined", alice)
-        k.inbox.advance("cap1", "inspected", alice)
+            k.inbox._advance("cap1", "tested", alice, make_test_evidence("cap1-test", "ok"))
+        k.inbox._advance("cap1", "quarantined", alice)
+        k.inbox._advance("cap1", "inspected", alice)
         with self.assertRaises(InboxError):
-            k.inbox.advance("cap1", "tested", alice, {"passed": False})
-        k.inbox.advance("cap1", "tested", alice, {"passed": True})
+            k.inbox._advance("cap1", "tested", alice, {"passed": False, "test_id": "t", "result_sha256": "0"*64, "recorded_at": 1.0})
+        k.inbox._advance("cap1", "tested", alice, make_test_evidence("cap1-test", "ok"))
         alice_human = Principal("alice-h", "human", "human-alice")
         with self.assertRaises(InboxError):
-            k.inbox.advance("cap1", "approved", alice_human)
-        k.inbox.advance("cap1", "approved", bob)
-        k.inbox.advance("cap1", "activated", bob)
+            k.inbox._advance("cap1", "approved", alice_human)
+        k.inbox._advance("cap1", "approved", bob)
+        k.inbox._advance("cap1", "activated", bob)
         self.assertTrue(k.inbox.is_active("cap1"))
 
 if __name__ == "__main__":

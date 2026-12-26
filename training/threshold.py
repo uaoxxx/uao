@@ -135,7 +135,7 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
         kernel, f"{prefix}-approver", f"{prefix}-human-approver",
         resources=resources)
     onboard_operations(kernel, new_ops, resources=resources,
-                       approver=approver)
+                       approver=approver, approver_key=approver_key)
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
     for i in range(24):

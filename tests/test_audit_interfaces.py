@@ -12,7 +12,8 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Authority, Effect, Principal, canonical_json
 from uaoxxx.client import (ActorKey, enroll_principal,
-                           register_principal_with_authority, sign_request)
+                           register_principal_with_authority, sign_request,
+                           mature_capability)
 from uaoxxx.errors import MutationError, UnknownOutcomeError
 from uaoxxx.ipc import (KernelClient, KernelServer, SignedSubmitter,
                         build_signed_request)
@@ -49,7 +50,7 @@ def make_kernel(ops=("echo",), ceiling="R1", with_authority=True):
     for op in ops:
         item = k.inbox._items.get(f"internal:{op}")
         if item is not None and item.stage == "proposed":
-            k.mature_capability(f"internal:{op}", bob,
+            mature_capability(k, bob_key, bob, f"internal:{op}",
                                 resources=["r1"])
     return k, key, p, auth
 

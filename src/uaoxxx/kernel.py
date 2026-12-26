@@ -40,11 +40,24 @@ an explicit ``--ephemeral`` opt-in with a warning.  A programmatic
 ``Kernel()`` without ``state_path`` remains in-memory and
 ``status()`` says so (``durable_state: False``).
 
-Capability inbox (N-05/P-05): built-in R2/R3 operations seed only
-as ``proposed`` and must mature through the inbox with a distinct
-attested human approver (``mature_capability``) before executing;
-only R0/R1 built-ins seed activated, with restricted resource
-scope.  Runtime-onboarded operations mature the same way.
+Capability inbox (N-05/P-05/Q-01..Q-03): built-in R2/R3 operations
+seed only as ``proposed`` and must mature through the inbox before
+executing; only R0/R1 built-ins seed activated, with restricted
+resource scope.  Maturation approval is cryptographic: the distinct
+attested human approver (never the genesis admin) signs the full
+maturation message (capability, operation, exact resources, stages,
+single-use nonce, expiry) with their registered Ed25519 key, and
+the ``tested`` stage requires shaped caller test evidence.  Passing
+the approver's public Principal object approves nothing, there is
+no public unaudited ``inbox.advance`` path, and every maturation
+and refusal is audited with the signature digest.
+
+Declared limits (Q-05/Q-06): the trust model has one root -- a
+genesis admin who enrolls a requester and a sock-puppet human can
+still complete an R3 flow; approver independence is only as real
+as the separation of key holders, an owner decision.  Read-only
+registry views and private-by-convention internals stop accidents,
+not in-process code: Python internals are not a security boundary.
 
 Registries (P-06): ``principals``/``authorities`` are read-only
 views (MappingProxyType) over private registries; direct writes
@@ -137,6 +150,26 @@ def default_state_path() -> str:
         os.path.expanduser("~"), ".local", "state")
     return os.path.join(base, "uaoxxx", "gateway-state.sqlite3")
 
+def maturation_signing_message(capability_id: str, operation: str,
+                               resources, stages, *,
+                               approver_id: str, nonce: str,
+                               expires_at: float) -> bytes:
+    """Bytes the attested human approver signs to mature a capability
+    (Q-01): exact capability/operation/resource scope, the stages
+    being traversed, a single-use nonce and an absolute expiry.
+    A captured signature cannot be replayed or re-scoped."""
+    if not nonce:
+        raise ValidationError("maturation requires a nonce (Q-01)")
+    if expires_at is None:
+        raise ValidationError(
+            "maturation requires absolute expires_at (Q-01)")
+    return canonical_json({
+        "mature_capability": {
+            "capability_id": capability_id, "operation": operation,
+            "resources": sorted(resources), "stages": list(stages),
+            "approver_id": approver_id, "nonce": nonce,
+            "expires_at": expires_at}})
+
 class Kernel:
     abi = KERNEL_ABI
     def __init__(self, operations=DEFAULT_OPERATIONS,
@@ -158,6 +191,7 @@ class Kernel:
         # Consumed grant nonces (P-01); durable copy lives in the
         # state store when configured.
         self._consumed_grant_nonces: set[str] = set()
+        self._consumed_maturation_nonces: set[str] = set()
         self.policy = PolicyEngine(known_operations=set(operations))
         self.approvals = ApprovalStore()
         self.audit = AuditChain()
@@ -440,58 +474,107 @@ class Kernel:
 
     def mature_capability(self, capability_id: str, approver: Principal,
                           resources=None,
-                          test_evidence: dict | None = None):
-        """Mature a proposed/discovered capability to activated (P-05).
+                          test_evidence: dict | None = None,
+                          approver_signature_hex: str | None = None,
+                          nonce: str | None = None,
+                          expires_at: float | None = None):
+        """Mature a proposed/discovered capability to activated.
 
-        Walks every inbox stage; the approver must be a registered,
-        attested human distinct from the discoverer and not the
-        genesis admin (P-02 role separation).  ``resources``, when
-        given, sets the exact resource scope the approver is
-        activating (recorded in history and audit) -- activation
-        never silently widens to "*"."""
+        Q-01: the approver must be a registered, attested human,
+        distinct from the discoverer, never the genesis admin, AND
+        must sign the full maturation message (capability, operation,
+        exact resources, stages traversed, single-use nonce, absolute
+        expiry) with their registered Ed25519 key.  Passing the
+        approver's public Principal object -- fetchable by anyone
+        from the registry -- approves nothing and is refused +
+        audited.  Q-03: traversing ``tested`` requires shaped caller
+        test evidence; no default passed:True exists.  ``resources``
+        sets the exact scope being approved; never "*".  Re-scoping
+        an already-activated capability (stages=[]) is signed and
+        audited the same way."""
+        from .inbox import NEXT_STAGE, validate_test_evidence
+        from .errors import InboxError
         item = self.inbox.get(capability_id)
+        def refuse(why):
+            self.audit.append(
+                "capability_maturation_refused", approver.principal_id,
+                {"capability_id": capability_id,
+                 "operation": item.capability.operation,
+                 "approver_id": approver.principal_id, "why": why})
+            raise ValidationError(why)
         registered = self._principals.get(approver.principal_id)
         if registered is None or registered != approver:
-            raise ValidationError(
-                "capability approver is not the registered principal")
+            refuse("capability approver is not the registered principal")
         if approver.principal_id == self.admin_principal_id:
-            raise ValidationError(
-                "genesis admin cannot approve capability maturation "
-                "(P-02 role separation)")
+            refuse("genesis admin cannot approve capability maturation "
+                   "(P-02/Q-04 role separation)")
         if approver.kind != "human" or not approver.human_identity_id or \
                 self._attested_human_ids.get(approver.principal_id) != \
                 approver.human_identity_id:
-            raise ValidationError(
-                "capability maturation requires an attested human "
-                "approver (P-05)")
+            refuse("capability maturation requires an attested human "
+                   "approver (P-05/Q-04)")
+        if resources is not None and "*" in resources:
+            refuse("capability activation scope '*' refused (P-05); "
+                   "declare the exact resources")
+        final_resources = (sorted(set(resources)) if resources is not None
+                           else sorted(item.capability.resources))
+        stages = []
+        stage = item.stage
+        while NEXT_STAGE.get(stage) is not None:
+            stage = NEXT_STAGE[stage]
+            stages.append(stage)
+        if not approver.public_key_ed25519:
+            refuse("capability approver has no registered key; signed "
+                   "maturation approval impossible (Q-01)")
+        if not approver_signature_hex or not nonce or expires_at is None:
+            refuse("capability maturation requires the approver's "
+                   "Ed25519 signature, nonce and expires_at (Q-01); "
+                   "the public Principal object is not approval")
+        if expires_at <= time.time():
+            refuse("maturation approval expired (Q-01)")
+        if "tested" in stages:
+            try:
+                validate_test_evidence(test_evidence)
+            except InboxError as e:
+                refuse(str(e))
+        message = maturation_signing_message(
+            capability_id, item.capability.operation, final_resources,
+            stages, approver_id=approver.principal_id, nonce=nonce,
+            expires_at=expires_at)
+        if not verify_ed25519(approver.public_key_ed25519, message,
+                              approver_signature_hex):
+            refuse("maturation signature invalid for approver (Q-01)")
+        sig_hash = hashlib.sha256(
+            bytes.fromhex(approver_signature_hex)).hexdigest()
+        if nonce in self._consumed_maturation_nonces or (
+                self.state_store is not None and not
+                self.state_store.consume_maturation_nonce(
+                    nonce, capability_id, sig_hash, time.time())):
+            refuse("maturation nonce already consumed; signature "
+                   "replay refused (Q-01)")
+        self._consumed_maturation_nonces.add(nonce)
         if resources is not None:
-            if "*" in resources:
-                raise ValidationError(
-                    "capability activation scope '*' refused (P-05); "
-                    "declare the exact resources")
-            # Capability is frozen; scope is set once here, at
-            # approval, and recorded in history/audit below.
             object.__setattr__(item.capability, "resources",
-                               tuple(sorted(set(resources))))
+                               tuple(final_resources))
             item.history.append({
                 "stage": item.stage, "by": approver.principal_id,
                 "at": time.time(),
                 "note": f"activation resource scope set to "
-                        f"{sorted(set(resources))}"})
-        evidence = test_evidence or {"passed": True,
-                                     "note": "mature_capability caller "
-                                             "supplied no evidence; "
-                                             "default recorded"}
-        from .inbox import NEXT_STAGE
+                        f"{final_resources} (signed, Q-01)"})
         while NEXT_STAGE.get(item.stage) is not None:
             nxt = NEXT_STAGE[item.stage]
-            self.inbox.advance(capability_id, nxt, approver,
-                               evidence if nxt == "tested" else None)
+            self.inbox._advance(capability_id, nxt, approver,
+                                test_evidence if nxt == "tested" else None)
         self.audit.append("capability_matured", approver.principal_id,
                           {"capability_id": capability_id,
                            "operation": item.capability.operation,
                            "resources": list(item.capability.resources),
-                           "approver_human_id": approver.human_identity_id})
+                           "stages": stages,
+                           "approver_human_id": approver.human_identity_id,
+                           "maturation_nonce": nonce,
+                           "signature_sha256": sig_hash,
+                           "test_evidence": test_evidence
+                           if "tested" in stages else None})
         return item
 
     def authorities_for(self, principal_id: str) -> list[Authority]:

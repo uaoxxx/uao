@@ -145,6 +145,10 @@ class GatewayStateStore:
             "nonce TEXT PRIMARY KEY, authority_id TEXT NOT NULL,"
             " signature_sha256 TEXT NOT NULL, consumed_at REAL NOT NULL)")
         self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS consumed_maturation_nonces ("
+            "nonce TEXT PRIMARY KEY, capability_id TEXT NOT NULL,"
+            " signature_sha256 TEXT NOT NULL, consumed_at REAL NOT NULL)")
+        self.conn.execute(
             "CREATE TABLE IF NOT EXISTS authority_usage ("
             "authority_id TEXT PRIMARY KEY, calls INTEGER NOT NULL,"
             " spent REAL NOT NULL)")
@@ -162,6 +166,21 @@ class GatewayStateStore:
                 self.conn.execute(
                     "INSERT INTO consumed_grant_nonces VALUES (?, ?, ?, ?)",
                     (nonce, authority_id, signature_sha256, now))
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    def consume_maturation_nonce(self, nonce: str, capability_id: str,
+                                 signature_sha256: str, now: float) -> bool:
+        """Atomically consume a maturation nonce once (Q-01), so a
+        captured approver signature cannot re-mature/re-scope a
+        capability, including after restart on the same state file."""
+        try:
+            with self.conn:
+                self.conn.execute(
+                    "INSERT INTO consumed_maturation_nonces "
+                    "VALUES (?, ?, ?, ?)",
+                    (nonce, capability_id, signature_sha256, now))
             return True
         except sqlite3.IntegrityError:
             return False

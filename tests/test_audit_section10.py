@@ -20,7 +20,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from uaoxxx.approvals import approval_signing_message
 from uaoxxx.categories import Authority, Capability, Effect, Principal
 from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
-                           sign_grant, sign_request)
+                           sign_grant, sign_request,
+                           mature_capability)
 from uaoxxx.errors import InboxError, ValidationError
 from uaoxxx.kernel import Kernel, default_state_path
 from uaoxxx.shell import ContextPack
@@ -51,7 +52,7 @@ def make_kernel(state_path=None, mature=True):
         resources=["r1"], budget=1000.0, max_calls=1000, risk_ceiling="R3")
     if mature:
         for op in ("pay", "execute"):
-            k.mature_capability(f"internal:{op}", bob, resources=["r1"])
+            mature_capability(k, bob_key, bob, f"internal:{op}", resources=["r1"])
     return k, admin_key, alice_key, bob_key, admin, alice, bob, auth
 
 
@@ -215,7 +216,7 @@ class TestP03GrantAuditTrail(unittest.TestCase):
         auth2 = Authority(uuid.uuid4().hex, "alice", frozenset({"read"}),
                           frozenset(), time.time() + 3600, 10.0, 1, 10,
                           "R1")
-        from uaoxxx.client import sign_authority
+        from uaoxxx.client import sign_authority, mature_capability
         k.register_authority(
             auth2, admin_signature_hex=sign_authority(admin_key, auth2))
         self.assertIn("authority_registered",
@@ -301,7 +302,7 @@ class TestP05InboxSeeding(unittest.TestCase):
         with self.assertRaises(ValidationError):
             k.mature_capability("internal:pay", bob, resources=["*"])
         # Attested bob matures with exact scope; pay now executes.
-        k.mature_capability("internal:pay", bob, resources=["r1"])
+        mature_capability(k, bob_key, bob, "internal:pay", resources=["r1"])
         e2 = effect("pay", resource="r1", cost=5, risk="R3")
         ap2 = approve(k, e2, alice, bob, bob_key)
         r = k.gateway.submit(

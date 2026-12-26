@@ -83,7 +83,7 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
     onboard_operations(kernel, NEW_OPERATIONS,
                        {"archive": "R1", "dispatch": "R2",
                         "calibrate": "R1", "revoke": "R3"},
-                       resources=SHIFT_RESOURCES, approver=approver)
+                       resources=SHIFT_RESOURCES, approver=approver, approver_key=approver_key)
     principals, keys = [], {}
     kinds = ["human", "machine", "institution", "agent", "service", "state"]
     for i in range(24):

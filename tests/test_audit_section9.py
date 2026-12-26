@@ -22,7 +22,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from uaoxxx.approvals import approval_signing_message
 from uaoxxx.categories import Authority, Capability, Effect, Principal
 from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
-                           sign_delegation_link, sign_request)
+                           sign_delegation_link, sign_request,
+                           mature_capability)
 from uaoxxx.errors import ApprovalError, ValidationError
 from uaoxxx.kernel import Kernel
 from uaoxxx.shell import ContextPack
@@ -54,7 +55,7 @@ def make_kernel(state_path=None, context=COMPANY):
         k, admin_key, "alice", ["echo", "read", "write", "pay", "execute"],
         resources=["r1"], budget=1000.0, max_calls=1000, risk_ceiling="R3")
     for op in ("pay", "execute"):  # P-05 maturation by attested bob
-        k.mature_capability(f"internal:{op}", bob, resources=["r1"])
+        mature_capability(k, bob_key, bob, f"internal:{op}", resources=["r1"])
     return k, alice_key, bob_key, mallory_key, alice, bob, mallory, auth
 
 
@@ -240,7 +241,7 @@ class TestN03DurableState(unittest.TestCase):
             auth2 = Authority(auth.authority_id, "alice", auth.operations,
                               auth.resources, auth.expires_at, auth.budget,
                               auth.max_depth, auth.max_calls, "R3")
-            from uaoxxx.client import sign_authority
+            from uaoxxx.client import sign_authority, mature_capability
             k2.register_authority(
                 auth2, admin_signature_hex=sign_authority(k._admin_key, auth2))
             # Replay of the exact same signed request: denied.
@@ -336,11 +337,7 @@ class TestN05InboxMandatory(unittest.TestCase):
         self.assertIn("capability", r.reason)
         # Mature it through the inbox (distinct attested human approves).
         k.inbox.discover(Capability("cap-archive", "archive", "R1"), alice)
-        for stage in ("quarantined", "inspected"):
-            k.inbox.advance("cap-archive", stage, alice)
-        k.inbox.advance("cap-archive", "tested", alice, {"passed": True})
-        k.inbox.advance("cap-archive", "approved", bob)
-        k.inbox.advance("cap-archive", "activated", bob)
+        mature_capability(k, bob_key, bob, "cap-archive")
         e2 = effect("archive")
         r = k.gateway.submit(alice, aauth, e2, "mock",
                              signature_hex=sign_request(alice_key, e2, "mock"))

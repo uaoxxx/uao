@@ -15,7 +15,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import (Authority, Effect, Evidence, Principal,  # noqa: E402
                                canonical_json, request_signing_message)
 from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,  # noqa: E402
-                           sign_delegation_link, sign_request)
+                           mature_capability, sign_delegation_link,
+                           sign_request)
 from uaoxxx.inbox import Capability  # noqa: E402
 from uaoxxx.kernel import Kernel  # noqa: E402
 from uaoxxx.shell import DEFAULT_CONTEXTS, ContextPack, MockAdapter  # noqa: E402
@@ -100,14 +101,15 @@ def kernel_known_operations(kernel) -> set:
     return known
 
 def onboard_operations(kernel, operations, floors: dict | None = None,
-                       resources=None, approver=None):
+                       resources=None, approver=None, approver_key=None):
     """Register scenario operations the way a deployment would:
     known_operations plus a risk floor each (default R1, or the given
     floor) plus an inbox capability with an explicitly restricted
     resource scope (P-05: never "*").  R2/R3-floor operations seed
     proposed and are matured here only when an attested human
-    approver is supplied; without one they stay proposed and the
-    gateway denies them, exactly as in production."""
+    approver AND their real signing key are supplied (Q-01 signed
+    maturation); without both they stay proposed and the gateway
+    denies them, exactly as in production."""
     scope = [r for r in (resources or []) if r]
     for op in operations:
         kernel.policy.known_operations.add(op)
@@ -118,9 +120,14 @@ def onboard_operations(kernel, operations, floors: dict | None = None,
             f"internal:{op}", op, floor,
             resources=frozenset(scope or [f"internal:{op}"])))
         item = kernel.inbox._items[f"internal:{op}"]
-        if approver is not None and item.stage != "activated":
-            kernel.mature_capability(f"internal:{op}", approver,
-                                     resources=scope or [f"internal:{op}"])
+        if approver is not None and approver_key is not None and \
+                item.stage != "activated":
+            # internal:<op> in signed scope explicitly approves
+            # resource-less effects for this operation (Q-01 note).
+            mature_capability(kernel, approver_key, approver,
+                              f"internal:{op}",
+                              resources=(scope or []) +
+                              [f"internal:{op}"])
     return kernel
 
 def setup_trust_root(kernel, approver_id="approver-1",
@@ -140,8 +147,12 @@ def setup_trust_root(kernel, approver_id="approver-1",
         public_key_ed25519=approver_key.public_key_hex))
     scope = [r for r in (resources if resources is not None
                          else RESOURCES) if r]
-    for cap_id in list(kernel.inbox._items):
-        kernel.mature_capability(cap_id, approver, resources=scope)
+    for cap_id, item in list(kernel.inbox._items.items()):
+        # Signed scope includes internal:<op>: resource-less effects
+        # for that exact operation are explicitly approved (Q-01).
+        mature_capability(kernel, approver_key, approver, cap_id,
+                          resources=scope +
+                          [f"internal:{item.capability.operation}"])
     return admin_key, approver, approver_key
 
 def extract_decisive_features(kernel, principal, authority, effect,

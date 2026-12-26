@@ -9,9 +9,11 @@ per-module temporary directory:
   marks live under <tmp>/config/uaoxxx, never ~/.config/uaoxxx)
 - ``XDG_STATE_HOME``  -> <tmp>/state   (default durable state path)
 - ``UAOXXX_ANCHOR_KEY_FILE`` / ``UAOXXX_STATE_PATH`` /
-  ``UAOXXX_DEPLOYMENT_ID`` / migration opt-ins are removed, so a
-  developer/CI environment cannot leak a real key, state file or
-  deployment identity into the suite.
+  ``UAOXXX_DEPLOYMENT_ID`` / migration opt-ins / kernel-lock
+  variables (``UAOXXX_KERNEL_LOCK``, ``UAOXXX_SKIP_KERNEL_LOCK``,
+  ``UAOXXX_PINNED_KERNEL_KEY_HEX``) are removed, so a
+  developer/CI environment cannot leak a real key, state file,
+  deployment identity, or a lock bypass/pin into the suite.
 
 Without this, one suite run wrote 37 ``anchor-hwm-*.json`` files
 plus ``anchor.key`` into the real ``~/.config/uaoxxx`` and the
@@ -28,7 +30,8 @@ import tempfile
 _KEYS = ("XDG_CONFIG_HOME", "XDG_STATE_HOME",
          "UAOXXX_ANCHOR_KEY_FILE", "UAOXXX_STATE_PATH",
          "UAOXXX_DEPLOYMENT_ID", "UAOXXX_HWM_MIGRATE",
-         "UAOXXX_ANCHOR_MIGRATE_UNSIGNED")
+         "UAOXXX_ANCHOR_MIGRATE_UNSIGNED", "UAOXXX_KERNEL_LOCK",
+         "UAOXXX_SKIP_KERNEL_LOCK", "UAOXXX_PINNED_KERNEL_KEY_HEX")
 
 _saved = None
 _tmp = None

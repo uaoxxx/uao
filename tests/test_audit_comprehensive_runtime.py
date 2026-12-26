@@ -42,7 +42,7 @@ from uaoxxx.errors import (AuditError, MutationError,
 from uaoxxx.ipc import SignedSubmitter, build_signed_request
 from uaoxxx.kernel import Kernel, adapter_binding_signing_message, \
     official_kernel
-from uaoxxx.kernel_lock import write_lock
+from uaoxxx.kernel_lock import canonical_lock_bytes, write_lock
 from uaoxxx.learning import learning_signing_message
 from uaoxxx.models import load_model_bundle
 from uaoxxx.shell import ContextPack, MockAdapter
@@ -51,6 +51,18 @@ from uaoxxx.store import GatewayStateStore
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 COMPANY = ContextPack("company", "company", ["company", "mock"],
                       ["echo", "read", "write", "pay", "execute"])
+
+
+def sign_lock_with_temp_key(lock_path, lock):
+    """Sign a tmp lock with a temporary key created in the test
+    (never the owner's); returns the pinned_hex to pass explicitly."""
+    key = ActorKey()
+    sig = {"alg": "ed25519", "public_key_hex": key.public_key_hex,
+           "signature_hex": key.sign(canonical_lock_bytes(lock)),
+           "kernel_fingerprint": lock["kernel_fingerprint"]}
+    with open(lock_path + ".sig", "w") as f:
+        json.dump(sig, f, indent=2, sort_keys=True)
+    return key.public_key_hex
 
 
 def make_kernel(state_path=None, model_dir=None, mature_pay=False,
@@ -326,10 +338,12 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
     def test_fresh_serve_to_executed_effect_via_interface_only(self):
         with tempfile.TemporaryDirectory() as d:
             lock_path = os.path.join(d, "kernel.lock")
-            write_lock(lock_path)
+            pinned = sign_lock_with_temp_key(
+                lock_path, write_lock(lock_path))
             state = os.path.join(d, "state.db")
-            kernel = official_kernel(state_path=state,
-                                     kernel_lock_path=lock_path)
+            kernel = official_kernel(
+                state_path=state, kernel_lock_path=lock_path,
+                pinned_kernel_lock_key_hex=pinned)
             srv = make_server(kernel, token_hash("tok"),
                               host="127.0.0.1", port=0)
             port = srv.server_address[1]
@@ -433,8 +447,9 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
                 srv.server_close()
                 kernel.close()
             # Restart: no re-bootstrap needed, state restored.
-            kernel2 = official_kernel(state_path=state,
-                                      kernel_lock_path=lock_path)
+            kernel2 = official_kernel(
+                state_path=state, kernel_lock_path=lock_path,
+                pinned_kernel_lock_key_hex=pinned)
             self.assertEqual(kernel2.status()["principals"], 3)
             self.assertTrue(kernel2.status()["bootstrap_complete"])
             kernel2.close()
@@ -649,13 +664,29 @@ class TestH02KernelLockBoot(unittest.TestCase):
                                 kernel_lock_path=lock_path,
                                 skip_kernel_lock=True)
             self.assertFalse(k.status()["kernel_lock_verified"])
+            self.assertFalse(
+                k.status()["kernel_lock_signature_verified"])
+            self.assertTrue(k.status()["kernel_lock_skipped"])
             self.assertIn("kernel_lock_warning", k.status())
             k.close()
+            # A fingerprint-correct but UNSIGNED lock now refuses
+            # official boot too (owner signature required).
             good = os.path.join(d, "good.lock")
-            write_lock(good)
-            k = official_kernel(state_path=os.path.join(d, "s2.db"),
+            good_lock = write_lock(good)
+            with self.assertRaises(MutationError):
+                official_kernel(state_path=os.path.join(d, "s2.db"),
                                 kernel_lock_path=good)
+            pinned = sign_lock_with_temp_key(good, good_lock)
+            k = official_kernel(
+                state_path=os.path.join(d, "s2.db"),
+                kernel_lock_path=good,
+                pinned_kernel_lock_key_hex=pinned)
             self.assertTrue(k.status()["kernel_lock_verified"])
+            self.assertTrue(
+                k.status()["kernel_lock_signature_verified"])
+            self.assertEqual(k.status()["kernel_lock_key_source"],
+                             "arg")
+            self.assertFalse(k.status()["kernel_lock_skipped"])
             k.close()
 
 

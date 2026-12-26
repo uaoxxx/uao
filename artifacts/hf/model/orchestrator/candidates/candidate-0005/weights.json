@@ -1,7 +1,7 @@
 {
   "bias": -8.59688572462099,
   "context_adapter": {},
-  "decision_threshold": 0.22,
+  "decision_threshold": 0.42,
   "features": [
     "risk",
     "budget_ratio",

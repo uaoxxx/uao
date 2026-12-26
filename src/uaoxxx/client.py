@@ -13,7 +13,8 @@ mint one (I-01), and these helpers never mutate a registry directly.
 """
 from __future__ import annotations
 import hashlib, json, time, uuid
-from .categories import Authority, Effect, Principal, request_signing_message
+from .categories import (Authority, Effect, Principal,
+                         canonical_json, request_signing_message)
 from .delegation import delegation_signing_message
 from .errors import CryptoError
 from .kernel import (authority_signing_message, enrollment_signing_message,
@@ -227,16 +228,23 @@ def _dry_run_capability(kernel, cap, scope, floor) -> dict:
         distinct_human_threshold=kernel.policy.distinct_human_threshold,
         max_cost_without_approval=(
             kernel.policy.max_cost_without_approval),
-        operation_min_risk=dict(kernel.policy.operation_min_risk))
+        operation_min_risk=dict(kernel.policy.operation_min_risk),
+        operation_min_cost=dict(
+            getattr(kernel.policy, "operation_min_cost", {})))
+    policy.operation_min_cost.setdefault(cap.operation, 1.0)
     policy.set_tightenings(list(kernel.policy.tightenings))
     inbox = CapabilityInbox()
     inbox.known_floors = policy.operation_min_risk
     inbox.attested_human_ids = {"dry-alice": "human-dry-alice",
                                 "dry-bob": "human-dry-bob"}
+    # R6 H-02: an empty scope is an internal-only capability; the
+    # dry-run copy carries the explicit internal:<op> marker that
+    # resource-less coverage now requires at every risk level.
+    dry_scope = scope or [f"internal:{cap.operation}"]
     try:
         item = inbox.seed_internal(Capability(
             cap.capability_id, cap.operation, cap.risk,
-            tuple(scope), "dry-run simulation copy (S-02)"))
+            tuple(dry_scope), "dry-run simulation copy (S-02)"))
     except Exception as e:
         raise ValueError(
             f"capability dry-run cannot seed {cap.capability_id}: {e}")
@@ -255,7 +263,7 @@ def _dry_run_capability(kernel, cap, scope, floor) -> dict:
     principals = {alice.principal_id: alice, bob.principal_id: bob}
     authority = Authority(
         "dry-authority", alice.principal_id, frozenset({cap.operation}),
-        frozenset(scope), time.time() + 3600, 1000.0, 3, 100,
+        frozenset(dry_scope), time.time() + 3600, 1000.0, 3, 100,
         risk_ceiling=cap.risk)
     approvals = ApprovalStore()
     approvals.principals = principals
@@ -603,3 +611,18 @@ def build_shell_mutate_payload(key: ActorKey, principal: Principal,
                 context_name, principal_id=principal.principal_id,
                 deployment_id=deployment_id, nonce=nonce,
                 issued_at=issued_at))}
+
+
+def build_apply_evolution_payload(key: ActorKey, principal: Principal,
+                                  step_id: str, record_id: str,
+                                  deployment_id: str | None) -> dict:
+    """R6 H-04: attested-human signed evolution activation."""
+    nonce, issued_at = uuid.uuid4().hex, time.time()
+    msg = canonical_json({
+        "deployment_id": deployment_id,
+        "apply_evolution": {"principal_id": principal.principal_id,
+                            "step_id": step_id, "record_id": record_id},
+        "nonce": nonce, "issued_at": issued_at})
+    return {"step_id": step_id, "principal_id": principal.principal_id,
+            "nonce": nonce, "issued_at": issued_at,
+            "signature_hex": key.sign(msg)}

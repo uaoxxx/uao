@@ -8,6 +8,7 @@
     "model": -0.747969411853231,
     "tool": -0.8765225575185784
   },
+  "decision_threshold": 0.5,
   "features": [
     "risk",
     "capability_maturity",

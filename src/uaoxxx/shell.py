@@ -109,7 +109,9 @@ def _post_json_once(url: str, payload: dict, timeout: float,
 class HttpAdapter(Adapter):
     """Real HTTP via stdlib; only to an explicitly configured base URL.
 
-    POSTs {operation, parameters, idempotency_key} to ``base_url + /execute``
+    POSTs {operation, resource, parameters, idempotency_key} to
+    ``base_url + /execute`` (R6 H-02: the authority-checked resource
+    travels with the request; parameters may not name another target)
     exactly once. See module docstring for outcome classification (H-01).
     """
     name = "http"
@@ -120,7 +122,8 @@ class HttpAdapter(Adapter):
     def execute(self, effect: Effect) -> dict:
         return _post_json_once(
             self._endpoint(),
-            {"operation": effect.operation, "parameters": effect.parameters,
+            {"operation": effect.operation, "resource": effect.resource,
+             "parameters": effect.parameters,
              "idempotency_key": effect.idempotency_key},
             timeout=self.timeout,
             headers={"Idempotency-Key": effect.idempotency_key})
@@ -133,7 +136,11 @@ class WebhookAdapter(HttpAdapter):
         return self.base_url
 
 class McpAdapter(MockAdapter):
-    """MCP-shaped local adapter (tools/call envelope); no live MCP server claimed."""
+    """MCP-shaped local mock (tools/call envelope only).
+
+    R6 L-13: this does NOT implement the Model Context Protocol and
+    talks to no MCP server; the name is kept for adapter-name
+    compatibility and must not be read as an MCP integration."""
     name = "mcp"
     def execute(self, effect: Effect) -> dict:
         result = super().execute(effect)

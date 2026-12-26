@@ -1,5 +1,5 @@
 {
-  "bundle_sha256": "cf83373dd5fa042023311487053b386234896ea48fcdd9f7120926093135cfa8",
+  "bundle_sha256": "35c0f67fe9bd0e2f31efa3044297e3e49ab9cd4a8e2565dd8fa384e4acfe44cb",
   "candidate": null,
   "covers": "every file under artifacts/hf/model and artifacts/hf/dataset except this file itself; paths relative to artifacts/hf",
   "files": {
@@ -14,11 +14,11 @@
     "dataset/train.jsonl": "244111087c18fb30a3209f9cf7612021121716baae49a7f167f7db7302d566fc",
     "dataset/validation6_threshold.jsonl": "7a21ba7f9a86863f6dd563a31346dfad92e0900bc40fab647dff547b48ff8315",
     "dataset/validation_threshold.jsonl": "2c5dd3a1cca685388970817244734cf7892df6309ffa04b70d834b1005649e9d",
-    "model/README.md": "acadaf5a66344c80189af3c69cc62c95fc9d7ecaad6bff051cc7d2f5f84226a8",
+    "model/README.md": "08b6f7477fe3ad96fe3a5231809752f891bce38a893db7592f5c2866b142991b",
     "model/domestic_model/candidates/candidate-0001/weights.json": "294edf220fd7c1830ea033e363d28001dbdcb2ab446943c7dc25d61d1a023d31",
     "model/domestic_model/candidates/candidate-0002/weights.json": "ffb54a091725924afcef0188204d997cbe43a390dfff0d1ebd7c661dcf7b44c8",
     "model/domestic_model/candidates/candidate-0003/weights.json": "5aa5a101cd51dc414f593cd90859b86433d01c663445258273b79868fc2fcfe6",
-    "model/domestic_model/candidates/candidate-0004/weights.json": "924b0aefcb939d31a9e8b1d84d5484f794125d058159d0eb09a5251d4d906051",
+    "model/domestic_model/candidates/candidate-0004/weights.json": "897d4cf9e37eb60acecd2fcae06677376f816c4412296470b6597b39503785fe",
     "model/domestic_model/candidates/candidate-0005/weights.json": "ab39c061d8f2dbc7971933499e5676cdb5d51dfbd247cdf0948cd1301917219f",
     "model/domestic_model/candidates/candidate-0006/weights.json": "918a933bc071671b52d4db6a4f73b0002c0daa6927e2852f256488e8402386a3",
     "model/manifests/anchor_proof.json": "9530fd795e90dc9472b3a61ff093e1a0472a19a5f2fc336822c9f78820ef399f",
@@ -34,23 +34,23 @@
     "model/manifests/threshold6_report.json": "aa1e41e5b337dbb8c46c187af1970194bd73462e3d5e749f48fd064feb85debc",
     "model/manifests/threshold_report.json": "01ca73c23e798004d16291979ac48731336e0093b14fda41ec788cf34b6fdf42",
     "model/manifests/training_report.json": "71ac60cff525a32c55ac4977d67783f965496140e999a50f9697ee57e533d2cc",
-    "model/manifests/weights_manifest.json": "cab4ca1c9cc0e0b9b84cf187c4bb8876ee1f3e094b83a181f2b64e3d421bf3b3",
+    "model/manifests/weights_manifest.json": "d88b4b82d23f7448115284d5002b8f52f439d361306410f461220079924a9529",
     "model/orchestrator/candidates/candidate-0001/weights.json": "9c2e733d4febe9d98efb8c11736d59283e321998fdc87389e856dd2de5879973",
     "model/orchestrator/candidates/candidate-0002/weights.json": "18f90df0b74d03a54f6fde487cb5a6c5bbfa1d5cab5179d75c8954ab815189b7",
     "model/orchestrator/candidates/candidate-0003/weights.json": "994cb17b9d2b02240658ca5895975a72691fd40ce5ad6ccf94489d89015a7f5b",
-    "model/orchestrator/candidates/candidate-0004/weights.json": "f5c46f7ee53f71f837fab29759ad272407b5c973f71991dd9c0e6677f755bc69",
-    "model/orchestrator/candidates/candidate-0005/weights.json": "f76bafca44ccc04c24f6e3858c85d7ba9b508ce84cc30445ec6f00790d72af56",
+    "model/orchestrator/candidates/candidate-0004/weights.json": "be000c19bd94837e0e92deb734d1ad175b69f876fe0ab16fb9d0947f9db39261",
+    "model/orchestrator/candidates/candidate-0005/weights.json": "cb1fbccfa3efb2297de67ddc1f419ed373f11729237fb5ed42340fd04e02691b",
     "model/orchestrator/candidates/candidate-0006/weights.json": "60fb7d5251ec51184a9fa79462a6227af59bdd63c034834b5f319976d0029e93"
   },
-  "generated_at": "2026-12-26T08:12:12Z",
+  "generated_at": "2026-12-26T14:07:41Z",
   "latest_candidate": null,
   "latest_status": "none_approved",
   "layout": "published_flat",
   "newest_candidate": "candidate-0006",
-  "note": "re-signed after cycles 4-6 re-measurement and the latest decision (owner directive 2026-12-26 sections 1-2), before any HF upload",
+  "note": "re-signed 2026-12-26 after audit R6 M-17/M-09/H-05 correction: evaluated cycle-6 margin decision_thresholds written into candidate-0004 (orchestrator 0.26, domestic 0.5) and candidate-0005 (orchestrator 0.42) weights.json (weights/biases unchanged), model card corrected (zero-weight projection disclosure, code-pinned verification key); historical signed records untouched; no latest/ -- no bundle passed the promotion gate (see manifests/promotion.json). Upload to HF is a separate owner/parent step.",
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "5f1bd6bdd07744fee27021d7d966ef262bf62b5e19c530d21bbe44465e1e90e6e4e9a8b4d548f868f37573f53ec8d46a87a5e3117e7e3a460e0a960d6f5d3606"
+    "signature_hex": "487526b0ef87cbaeabb4a0c40c7bb65e8dd28c3ff6db6195dd79163ead6eb8baa758d7243bd7c44bbc1daaccf5f3e18e0f89b53d621e482ed852be84a60cb102"
   }
 }

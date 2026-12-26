@@ -113,6 +113,10 @@ def onboard_operations(kernel, operations, floors: dict | None = None,
         floor = (floors or {}).get(op, "R1")
         if hasattr(kernel.policy, "operation_min_risk"):
             kernel.policy.operation_min_risk.setdefault(op, floor)
+        if hasattr(kernel.policy, "operation_min_cost"):
+            # R6 H-01: registering an operation means giving it a
+            # kernel cost floor too, else policy fails closed.
+            kernel.policy.operation_min_cost.setdefault(op, 1.0)
         kernel.inbox.seed_internal(Capability(
             f"internal:{op}", op, floor,
             resources=frozenset(scope or [f"internal:{op}"])))

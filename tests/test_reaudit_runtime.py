@@ -97,7 +97,8 @@ class TestNR1SingleWriter(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             state = os.path.join(d, "s.db")
             env = dict(os.environ, PYTHONPATH="src:.",
-                       UAOXXX_API_TOKEN="tok")
+                       UAOXXX_ALLOW_FIRST_COMER_GENESIS="1",
+                       UAOXXX_API_TOKEN="tok-tok-tok-tok-tok")
             proc = subprocess.Popen(
                 [sys.executable, "-m", "uaoxxx.cli", "serve",
                  "--port", "0", "--state-path", state,
@@ -124,7 +125,7 @@ class TestNR1SingleWriter(unittest.TestCase):
                         f"http://127.0.0.1:{port}{path}",
                         method=method,
                         data=json.dumps(body).encode() if body else None,
-                        headers={"Authorization": "Bearer tok",
+                        headers={"Authorization": "Bearer tok-tok-tok-tok-tok",
                                  "Content-Type": "application/json"})
                     try:
                         with urllib.request.urlopen(req, timeout=10) as r:
@@ -300,10 +301,12 @@ class TestNR5IncrementalPerf(unittest.TestCase):
                                          signature_hex=sig)
                     times.append((time.perf_counter() - t) * 1000)
                     self.assertEqual(r.status, "executed", r.reason)
-                first = statistics.mean(times[:100])
-                last = statistics.mean(times[-100:])
+                first = statistics.median(times[:100])
+                last = statistics.median(times[-100:])
                 # Flat, not linear-in-history (was 1.8 -> 59.8ms).
-                self.assertLess(last, max(3 * first, first + 5.0),
+                # R6 L-08: median + generous bound; the regression
+                # this guards is 30x growth, not machine noise.
+                self.assertLess(last, max(5 * first, first + 10.0),
                                 f"first100={first:.2f}ms "
                                 f"last100={last:.2f}ms")
                 self.assertLessEqual(len(k.learning.decisions), 1000)

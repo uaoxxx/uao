@@ -94,13 +94,22 @@ def sign(message: bytes, key_path: str | None = None,
             "signature_hex": key.sign(message).hex()}
 
 
-# H-07: the training public key is pinned in the repo at this path
-# (public key only). Verification of published artifacts is bound to
-# the pinned key, so substituting weights+key+signature together no
-# longer yields a "valid" bundle under the project's own tools. The
-# pin itself must be reviewed/committed out-of-band; a pin that an
-# attacker can rewrite in the same commit as the weights is only as
-# strong as the repo's review/branch protection (documented gap).
+# Audit R6 H-05: the training public key pin is a CODE CONSTANT here,
+# identical to src/uaoxxx/models.py PINNED_MODEL_PUBLIC_KEY_HEX (the
+# runtime pin), so the external verifier and the runtime share one
+# trust root. It must NEVER be read from inside the bundle under
+# verification: manifests/pinned_public_key.json travels with the
+# weights, so whoever can write the bundle could substitute
+# weights+key+signatures together and pass a bundle-sourced pin
+# (reproduced by the R6 auditor). The bundle pin file is now only a
+# consistency check: if present it must equal this constant, and a
+# difference fails verification. Rotating the key is a code change
+# here AND in src/uaoxxx/models.py, reviewed as such.
+PINNED_TRAINING_PUBLIC_KEY_HEX = (
+    "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c")
+
+# Kept for locating the bundle's own pin file (consistency check only,
+# never a trust root -- see above).
 PINNED_PUBLIC_KEY_RELPATH = os.path.join(
     "artifacts", "hf", "model", "manifests", "pinned_public_key.json")
 
@@ -110,9 +119,12 @@ def pinned_public_key_path(root: str | None = None) -> str:
 
 def load_pinned_public_key(path: str | None = None,
                            root: str | None = None) -> str | None:
-    """Pinned public key hex from the repo, or None if no pin exists.
+    """Public key hex declared by a pin FILE, or None if absent.
     Accepts the pinned_public_key.json shape ({public_key_hex: ...})
-    or a bare hex string file."""
+    or a bare hex string file. CONSISTENCY CHECK ONLY (R6 H-05): a
+    pin file inside a bundle is attacker-writable with the bundle, so
+    its value must be compared against PINNED_TRAINING_PUBLIC_KEY_HEX
+    and never used as the verification trust root itself."""
     path = path or pinned_public_key_path(root)
     if not os.path.exists(path):
         return None

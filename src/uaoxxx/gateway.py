@@ -179,7 +179,7 @@ class ToolGateway:
                                     or effect.resource in auth.resources))
         budget_ratio = 0.0
         if auth and auth.budget > 0:
-            budget_ratio = min(1.0, effect.cost / auth.budget)
+            budget_ratio = min(1.0, (self.policy.effective_cost(effect) or effect.cost) / auth.budget)
         depth_ratio = 0.0
         if delegation_chain and delegation_chain[0].max_depth > 0:
             depth_ratio = min(1.0, (len(delegation_chain) - 1)
@@ -210,7 +210,8 @@ class ToolGateway:
             "authority_not_expired": 1.0 if auth and
                 not auth.is_expired() else 0.0,
             "authority_budget_covers": 1.0 if auth and
-                effect.cost <= auth.budget else 0.0,
+                (self.policy.effective_cost(effect) or effect.cost)
+                <= auth.budget else 0.0,
             "delegation_valid": 1.0 if delegation_chain else 0.0,
             "operation_known": 1.0 if effect.operation in
                 OPERATION_MIN_RISK else 0.0,
@@ -244,7 +245,9 @@ class ToolGateway:
             if not recorded:
                 recorded = True
                 d = self.learning.record_decision(
-                    decision, effect.operation, decision_id=decision_id)
+                    decision, effect.operation, decision_id=decision_id,
+                    principal_id=principal.principal_id,
+                    approval_present=bool(approval_id))
                 if model_proposal is not None:
                     # C-03: proposal audited with the decision record.
                     d["model_proposal"] = model_proposal
@@ -372,6 +375,16 @@ class ToolGateway:
             if effect.operation not in context.operations:
                 return deny(4, f"operation {effect.operation!r} not in context "
                                f"pack {context.name!r} (fail closed)")
+            if adapter_name == "auto":
+                # R6 M-10: shell learning actually selects: best
+                # observed adapter in this environment, else the
+                # context's first adapter.  The signed request
+                # binds "auto"; resolution is audited in intent.
+                adapter_name = self.shell.learning.best_adapter(
+                    context.environment,
+                    [a for a in context.adapters
+                     if a in self.adapters]) or (
+                    context.adapters[0] if context.adapters else "auto")
             if adapter_name not in context.adapters:
                 return deny(4, f"adapter {adapter_name!r} not in context "
                                f"pack {context.name!r} (fail closed)")
@@ -390,19 +403,15 @@ class ToolGateway:
                 if item.capability.operation != effect.operation:
                     return False
                 if effect.resource is None:
-                    # Q-01 note: a resource-less effect is covered
-                    # only by an activated capability for this exact
-                    # operation, and for R2+ operations only when
-                    # the approved scope explicitly includes the
+                    # R6 H-02 (extends Q-01 to every risk level): a
+                    # resource-less effect is an internal operation
+                    # and is covered only by an activated capability
+                    # whose approved scope explicitly includes the
                     # internal:<op> marker -- a capability matured
                     # for resource r1 does not silently cover a
-                    # resource-less pay/transfer/delete.
-                    floor = OPERATION_MIN_RISK.get(effect.operation)
-                    if floor is not None and \
-                            RISK_LEVELS[floor] >= RISK_LEVELS["R2"]:
-                        return (f"internal:{effect.operation}"
-                                in item.capability.resources)
-                    return True
+                    # resource-less effect of any operation.
+                    return (f"internal:{effect.operation}"
+                            in item.capability.resources)
                 return ("*" in item.capability.resources
                         or effect.resource in item.capability.resources)
             if effect.capability_id is not None:
@@ -425,6 +434,13 @@ class ToolGateway:
             self.policy.set_relaxations(self.learning.active_relaxations())
             decision = self.policy.evaluate(principal, authority, effect)
             eff_risk = decision.effective_risk
+            # R6 H-01: charge the kernel-floored effective cost,
+            # never the requester-declared cost alone.
+            eff_cost = decision.effective_cost
+            if eff_cost is None:
+                eff_cost = self.policy.effective_cost(effect)
+            if eff_cost is None:
+                eff_cost = effect.cost
             # C-03: the model can only tighten.  Its proposal is
             # computed from the verified request context and audited
             # with the decision; accept never overrides policy, and
@@ -456,7 +472,7 @@ class ToolGateway:
                             auth.authority_id, {"calls": 0, "spent": 0.0}))
                 if usage["calls"] + 1 > auth.max_calls:
                     return deny(7, "authority max_calls exhausted", eff_risk)
-                if usage["spent"] + effect.cost > auth.budget:
+                if usage["spent"] + eff_cost > auth.budget:
                     return deny(7, "cumulative cost exceeds authority budget",
                                 eff_risk)
 
@@ -517,7 +533,7 @@ class ToolGateway:
                     ok, why = self.state_store.reserve(
                         fingerprint, effect.idempotency_key,
                         effect.effect_id,
-                        [(a, effect.cost) for a in usage_authorities],
+                        [(a, eff_cost) for a in usage_authorities],
                         time.time())
                     if not ok:
                         return deny(9, why, eff_risk)
@@ -540,7 +556,7 @@ class ToolGateway:
                             if usage["calls"] + 1 > auth.max_calls:
                                 return deny(9, "authority max_calls "
                                                "exhausted", eff_risk)
-                            if usage["spent"] + effect.cost > auth.budget:
+                            if usage["spent"] + eff_cost > auth.budget:
                                 return deny(9, "cumulative cost "
                                                "exceeds authority "
                                                "budget", eff_risk)
@@ -552,7 +568,7 @@ class ToolGateway:
                                 auth.authority_id,
                                 {"calls": 0, "spent": 0.0})
                             usage["calls"] += 1
-                            usage["spent"] += effect.cost
+                            usage["spent"] += eff_cost
                 try:
                     self.reconciler.register_dispatch(
                         effect, adapter_name=adapter_name,
@@ -590,7 +606,7 @@ class ToolGateway:
                       "idempotency_key": effect.idempotency_key,
                       "authority_charges": [
                           {"authority_id": a.authority_id,
-                           "cost": effect.cost}
+                           "cost": eff_cost}
                           for a in usage_authorities]}
             if model_proposal is not None:
                 intent["model_proposal"] = model_proposal

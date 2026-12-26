@@ -33,6 +33,7 @@ from training.kernel_scenarios import (collect_kernel_outcomes,
 from training.models import SAFE_SIGNS, make_orchestrator
 from training.operational import (OperationalRecorder, SaltMissing,
                                   extract_records)
+from training.signing import public_key_hex
 from training.pipeline import (ManifestConflict, PromotionRefused,
                                promote_to_latest, run_cycle, verify_anchor_proof,
                                verify_bundle, write_cycle_artifacts)
@@ -225,7 +226,7 @@ class TestBundleManifestsPromotionAnchor(TmpKeyMixin, unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_weights_in_signed_bundle_and_verify(self):
-        check = verify_bundle(self.tmp.name, 1)
+        check = verify_bundle(self.tmp.name, 1, pinned_public_key_hex=public_key_hex(self.key))
         self.assertTrue(check["passed"], check)
         self.assertTrue(check["signature_valid"])
         bundle = self.result["bundle"]
@@ -248,13 +249,13 @@ class TestBundleManifestsPromotionAnchor(TmpKeyMixin, unittest.TestCase):
         try:
             with open(path, "wb") as f:
                 f.write(original.replace(b"0.", b"9.", 1))
-            check = verify_bundle(self.tmp.name, 1)
+            check = verify_bundle(self.tmp.name, 1, pinned_public_key_hex=public_key_hex(self.key))
             self.assertFalse(check["passed"])
             self.assertTrue(check["file_mismatches"])
         finally:
             with open(path, "wb") as f:
                 f.write(original)
-        self.assertTrue(verify_bundle(self.tmp.name, 1)["passed"])
+        self.assertTrue(verify_bundle(self.tmp.name, 1, pinned_public_key_hex=public_key_hex(self.key))["passed"])
 
     def test_per_cycle_manifests_preserved_no_overwrite(self):
         cycle_dir = os.path.join(self.tmp.name, "model", "manifests",

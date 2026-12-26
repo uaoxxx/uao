@@ -221,6 +221,11 @@ def _serve(args) -> int:
               "unset or empty; refusing to serve without authentication "
               "(token is never taken from argv)", file=sys.stderr)
         return 2
+    if len(token) < 16:
+        print("error: API token is shorter than 16 characters; "
+              "refusing to serve with a guessable transport token "
+              "(R6 L-03)", file=sys.stderr)
+        return 2
     from .api import make_server, token_hash
     from .shell import register_shell_adapters
     kernel = _kernel(args)
@@ -236,6 +241,12 @@ def _serve(args) -> int:
     port = args.port if args.port is not None else int(os.environ.get("UAOXXX_PORT", "8765"))
     srv = make_server(kernel, token_hash(token), host=host, port=port)
     print(f"serving on http://{host}:{srv.server_address[1]}", file=sys.stderr)
+    # R6 M-03: docker stop / systemctl stop send SIGTERM; shut
+    # down gracefully so kernel.close() persists final state.
+    import signal, threading
+    def _stop(signum, frame):
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+    signal.signal(signal.SIGTERM, _stop)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -360,6 +360,10 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
 
                 admin_key, alice_key, bob_key = \
                     ActorKey(), ActorKey(), ActorKey()
+                os.environ["UAOXXX_GENESIS_PUBLIC_KEY_HEX"] = \
+                    admin_key.public_key_hex
+                self.addCleanup(os.environ.pop,
+                                "UAOXXX_GENESIS_PUBLIC_KEY_HEX", None)
                 admin = Principal("root-admin", "service", "human-root",
                                   admin_key.public_key_hex)
                 alice = Principal("alice", "agent", "human-alice",
@@ -768,7 +772,7 @@ class TestMediumLowItems(unittest.TestCase):
         tighten = k.learning.observe(
             "error", "echo abuse", "require approval for echo",
             "L1", "tighten", operation="echo", require_approval=True)
-        k.learning.replay_engine.replay(tighten, [{"marginal": False}])
+        k.learning.replay_engine.replay(tighten, [{"decision": "accept", "context": "read"}])
         k.learning.activate(tighten.record_id)
         r = submit_echo(k, alice, auth, alice_key)
         self.assertEqual(r.status, "denied")
@@ -777,7 +781,7 @@ class TestMediumLowItems(unittest.TestCase):
             "approval", "echo guard too strict", "relax echo guard",
             "L1", "relax_derived_guard", operation="echo",
             require_approval=False)
-        k.learning.replay_engine.replay(relax, [{"marginal": False}])
+        k.learning.replay_engine.replay(relax, [{"decision": "accept", "context": "read"}])
         k.learning.human_approve(
             relax.record_id, bob,
             signature_hex=bob_key.sign(

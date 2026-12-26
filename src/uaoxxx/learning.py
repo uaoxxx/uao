@@ -29,7 +29,7 @@ import threading, time, uuid
 from dataclasses import dataclass, field
 from .categories import (Principal, RISK_LEVELS, canonical_json,
                          require_finite)
-from .crypto import verify_ed25519
+from .crypto import openssh_ed25519_line, verify_ed25519, verify_sshsig
 from .errors import LearningError, ValidationError
 
 LEVELS = {"L0", "L1", "L2"}
@@ -127,10 +127,26 @@ class ShadowReplay:
         for h in history:
             if not isinstance(h, dict):
                 raise LearningError("shadow replay history entries must be dicts")
-            # Deterministic model: tightening flips marginal accepts to rejects;
-            # relaxing flips marginal rejects to accepts. 'marginal' is explicit
-            # in history so replay is auditable, not a black box.
-            if h.get("marginal") and record.action in ("tighten", "relax_derived_guard"):
+            # R6 M-07: re-evaluate each recorded decision under the
+            # proposed change instead of counting a caller-supplied
+            # 'marginal' flag (ignored now).  A tighten scoped to an
+            # operation flips recorded accepts of that operation
+            # that carried no approval (they would now require
+            # one); a relax flips recorded rejects of that
+            # operation that were refused for missing approval.
+            # Unscoped records match every operation.  Entries
+            # without a decision/context cannot flip.
+            op = h.get("context") or h.get("operation")
+            if record.operation is not None and op != record.operation:
+                continue
+            if record.action == "tighten" and \
+                    h.get("decision") == "accept" and \
+                    not h.get("approval_present"):
+                changed += 1
+            elif record.action == "relax_derived_guard" and \
+                    h.get("decision") == "reject" and \
+                    h.get("approval_required") and \
+                    not h.get("approval_present"):
                 changed += 1
         rate = changed / len(history)
         passed = len(history) >= self.min_samples and rate <= threshold
@@ -198,7 +214,9 @@ class KernelLearning:
         return r
     # --- decision accuracy from later outcomes only (K-13) ---
     def record_decision(self, decision: str, context: str = "",
-                        decision_id: str | None = None) -> dict:
+                        decision_id: str | None = None,
+                        principal_id: str | None = None,
+                        approval_present: bool = False) -> dict:
         if decision not in ("accept", "reject"):
             raise LearningError(f"unknown decision {decision!r}")
         did = decision_id or uuid.uuid4().hex
@@ -209,6 +227,8 @@ class KernelLearning:
                 self._prune_decisions()
             d = {"decision_id": did, "decision": decision,
                  "context": context, "at": time.time(),
+                 "principal_id": principal_id,
+                 "approval_present": bool(approval_present),
                  "outcome": None, "correct": None}
             self.decisions[did] = d
             self._dirty_decision_ids.add(did)
@@ -272,7 +292,8 @@ class KernelLearning:
         return sum(o["correct"] for o in self.outcomes) / len(self.outcomes)
     # --- human approval with real signatures (K-15) ---
     def human_approve(self, record_id: str, approver: Principal,
-                      signature_hex: str | None = None) -> LearningRecord:
+                      signature_hex: str | None = None,
+                      sshsig_armored: str | None = None) -> LearningRecord:
         r = self._get(record_id)
         self.safety.check(r)
         if approver.kind != "human" or not approver.human_identity_id:
@@ -289,19 +310,37 @@ class KernelLearning:
         if approver.human_identity_id in r.human_signatures:
             raise LearningError("same human cannot sign twice")
         needs_signature = r.action == "relax_derived_guard"
-        if needs_signature or signature_hex is not None:
+        if needs_signature or signature_hex is not None or \
+                sshsig_armored is not None:
             if not approver.public_key_ed25519:
                 raise LearningError(
                     "relax approval requires a key-holding human approver")
             msg = learning_signing_message(r, approver.principal_id)
-            if not signature_hex or not verify_ed25519(
-                    approver.public_key_ed25519, msg, signature_hex):
-                raise LearningError("learning approval signature missing or invalid")
-            r.human_signature_proofs.append({
-                "human_identity_id": approver.human_identity_id,
-                "principal_id": approver.principal_id,
-                "public_key_ed25519": approver.public_key_ed25519,
-                "signature_hex": signature_hex})
+            if sshsig_armored is not None:
+                # R6 L-12: SSHSIG is wired into the decision path:
+                # a real ssh-keygen -Y signature over the same
+                # learning message, namespace-bound.
+                if not verify_sshsig(
+                        openssh_ed25519_line(
+                            approver.public_key_ed25519),
+                        "uaoxxx-learning", msg, sshsig_armored,
+                        identity=approver.principal_id):
+                    raise LearningError(
+                        "learning approval SSHSIG missing or invalid")
+                r.human_signature_proofs.append({
+                    "human_identity_id": approver.human_identity_id,
+                    "principal_id": approver.principal_id,
+                    "public_key_ed25519": approver.public_key_ed25519,
+                    "sshsig_armored": sshsig_armored})
+            else:
+                if not signature_hex or not verify_ed25519(
+                        approver.public_key_ed25519, msg, signature_hex):
+                    raise LearningError("learning approval signature missing or invalid")
+                r.human_signature_proofs.append({
+                    "human_identity_id": approver.human_identity_id,
+                    "principal_id": approver.principal_id,
+                    "public_key_ed25519": approver.public_key_ed25519,
+                    "signature_hex": signature_hex})
         r.human_signatures.append(approver.human_identity_id)
         self._dirty_record_ids.add(record_id)
         return r
@@ -313,7 +352,8 @@ class KernelLearning:
             hid = proof.get("human_identity_id")
             pub, sig = proof.get("public_key_ed25519"), proof.get("signature_hex")
             pid = proof.get("principal_id")
-            if not hid or not pub or not sig or not pid:
+            if not hid or not pub or not pid or \
+                    not (sig or proof.get("sshsig_armored")):
                 continue
             if self.principals is not None:
                 registered = self.principals.get(pid)
@@ -321,7 +361,13 @@ class KernelLearning:
                         or registered.human_identity_id != hid \
                         or registered.public_key_ed25519 != pub:
                     continue
-            if verify_ed25519(pub, learning_signing_message(r, pid), sig):
+            if sig and verify_ed25519(
+                    pub, learning_signing_message(r, pid), sig):
+                signers.add(hid)
+            elif proof.get("sshsig_armored") and verify_sshsig(
+                    openssh_ed25519_line(pub), "uaoxxx-learning",
+                    learning_signing_message(r, pid),
+                    proof["sshsig_armored"], identity=pid):
                 signers.add(hid)
         return signers
     def activate(self, record_id: str) -> LearningRecord:

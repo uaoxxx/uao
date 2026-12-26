@@ -9,7 +9,8 @@ from uaoxxx.kernel_lock import kernel_fingerprint, write_lock, verify_lock
 from uaoxxx.learning import learning_signing_message
 from uaoxxx.shell import ContextPack, DEFAULT_CONTEXTS, Shell, mutation_signing_payload
 
-HISTORY = [{"marginal": i % 4 == 0, "decision": "accept"} for i in range(40)]
+HISTORY = [{"decision": "accept", "context": "echo",
+            "approval_present": i % 4 != 0} for i in range(40)]
 
 class TestLearningEvolutionMutationCycle(unittest.TestCase):
     def test_full_learning_cycle_tighten(self):

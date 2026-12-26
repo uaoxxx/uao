@@ -113,13 +113,34 @@ class EvolutionEngine:
         self.steps: list[EvolutionStep] = []
     def propose_from_failures(self, min_failures: int = 3) -> EvolutionStep | None:
         """Close a gap: repeated incorrect decisions become a tightening proposal.
-        Only decisions with a later outcome can be known incorrect (K-13)."""
+        Only decisions with a later outcome can be known incorrect (K-13).
+
+        R6 M-08: min_failures must be >= 1 (0/negative manufactured
+        proposals with no failures).  R6 M-06: the proposal is
+        scoped to the operation with the most failures, never
+        operation=None (which tightened every operation).  R6 L-01:
+        an identical still-open proposal is not duplicated."""
+        if isinstance(min_failures, bool) or \
+                not isinstance(min_failures, int) or min_failures < 1:
+            raise LearningError(
+                "min_failures must be a positive integer (R6 M-08)")
         wrong = [o for o in self.learning.outcomes if not o["correct"]]
         if len(wrong) < min_failures:
             return None
+        from collections import Counter
+        failing_op = Counter(
+            o.get("context") or "" for o in wrong).most_common(1)[0][0]
+        for step in self.steps:
+            rec = self.learning.records.get(step.record_id)
+            if step.status == "proposed" and rec is not None and \
+                    rec.status in ("candidate", "shadow_replayed") and \
+                    rec.action == "tighten" and \
+                    rec.operation == (failing_op or None):
+                return None  # L-01: already proposed, still open
         r = self.learning.observe(
             "error", f"{len(wrong)} incorrect decisions observed",
-            "tighten derived guard for the failing context", "L1", "tighten")
+            "tighten derived guard for the failing context", "L1",
+            "tighten", operation=failing_op or None)
         step = EvolutionStep(uuid.uuid4().hex, "close_gap",
                              "tighten guard after repeated failures", r.record_id)
         self.steps.append(step)

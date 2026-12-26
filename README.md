@@ -27,6 +27,13 @@ bash release-check.sh
 # a push will preserve that.)
 UAOXXX_API_TOKEN=<token> PYTHONPATH=src .venv/bin/python -m uaoxxx.cli serve --port 8765
 # token via environment only, never argv
+# قبل أول إقلاع (genesis): عيّن مفتاح genesis admin العام
+# (Ed25519 hex) الذي سيوقّع POST /api/bootstrap/genesis؛
+# بدونه يُرفض genesis بـ403 (لا genesis لأول قادم ولا
+# تجاوز بمتغير بيئة — N-08/N-15):
+UAOXXX_GENESIS_PUBLIC_KEY_HEX=<genesis-admin-public-key-hex> \
+  UAOXXX_API_TOKEN=<redacted> \
+  PYTHONPATH=src .venv/bin/python -m uaoxxx.cli serve --port 8765
 # واجهة عربي/إنجليزي على http://127.0.0.1:8765
 ```
 

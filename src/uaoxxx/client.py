@@ -444,6 +444,9 @@ def mature_capability(kernel, approver_key: ActorKey, approver: Principal,
 # -- Official bootstrap/API payload builders (C-04) -------------------
 # Private keys stay client-side; these build the signed JSON payloads
 # the HTTP API endpoints accept.  Documented flow for a fresh serve:
+#   0. Operator sets UAOXXX_GENESIS_PUBLIC_KEY_HEX in the server
+#      environment to the genesis admin's Ed25519 public key (hex);
+#      genesis is refused without it (N-08; no env override, N-15)
 #   1. GET  /api/status                 (deployment_id, bootstrap)
 #   2. POST /api/bootstrap/genesis      build_genesis_payload(...)
 #   3. POST /api/enroll                 build_enroll_payload(...)

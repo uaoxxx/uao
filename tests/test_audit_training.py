@@ -316,7 +316,8 @@ class TestBundleManifestsPromotionAnchor(TmpKeyMixin, unittest.TestCase):
              "candidate": "candidate-0001",
              "waiver_note": "owner: no reviewer needed at these stages"},
             "candidate-0001", out_root=self.tmp.name,
-            signing_key_path=self.key)
+            signing_key_path=self.key,
+            pinned_public_key_hex=public_key_hex(self.key))
         for role in ("orchestrator", "domestic_model"):
             latest = os.path.join(self.tmp.name, "model", role, "latest",
                                   "weights.json")
@@ -339,7 +340,8 @@ class TestBundleManifestsPromotionAnchor(TmpKeyMixin, unittest.TestCase):
                 {"reviewer": "svvvuy", "decision": "approved",
                  "candidate": "candidate-7777"},
                 "candidate-7777", out_root=self.tmp.name,
-                signing_key_path=self.key)
+                signing_key_path=self.key,
+                pinned_public_key_hex=public_key_hex(self.key))
 
 
 class TestUploadDryRunDefault(TmpKeyMixin, unittest.TestCase):
@@ -380,7 +382,8 @@ class TestUploadDryRunDefault(TmpKeyMixin, unittest.TestCase):
         promote_to_latest(
             {"reviewer": "svvvuy", "decision": "approved",
              "candidate": "candidate-0001"},
-            "candidate-0001", out_root=out, signing_key_path=key)
+            "candidate-0001", out_root=out, signing_key_path=key,
+            pinned_public_key_hex=public_key_hex(key))
         buf = io.StringIO()
         with redirect_stdout(buf):
             self.assertEqual(upload_hf.main([], root=tmp.name), 0)

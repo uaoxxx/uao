@@ -1230,7 +1230,7 @@
     }
   },
   "gate_passing_candidates": [],
-  "generated_at_unix": 1798272732.2547257,
+  "generated_at_unix": 1798301113.0544665,
   "hand_rule_h10": {
     "held_out": {
       "accuracy": {
@@ -2157,6 +2157,7 @@
       }
     }
   },
+  "regeneration_note": "Regenerated and re-signed 2026-12-26 (re-audit R6 N-05): the M-17 decision_threshold correction to published candidate weights (candidate-0005 orchestrator 0.22->0.42, candidate-0004 thresholds written in) changed 3 weights files after the original report was signed, leaving 3 stale published_weights_sha256 fingerprints and making the signed report non-reproducible. This report is recomputed from the same original records/recipes; weights and biases unchanged; only the fingerprints (and this note / generated_at) differ. No latest is approved; the system runs on rules.",
   "report": "remeasure_4_6",
   "sets": {
     "cycle6_fresh_training": {
@@ -2549,7 +2550,7 @@
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "ce0ed0b0ec25a89b12349542a001733d4b804c50dc42911feed7ffb88e4e549ecbbc08265102a06f4c0801e338a87d37c412d9362ec32374200b17a242691506"
+    "signature_hex": "2121484ff80d8e0778bc5f80628602f3966369e1777037a7bf9a9e3925558a1536e767d6eb99ab901830fdb59af82c55e9c6d06eb1d4119ca996fd3480bba20a"
   },
   "supersedes": [
     "manifests/shift_report.json",
@@ -3276,14 +3277,14 @@
           "max_abs_weight_diff_vs_published": 0.0,
           "operation_known_weight_published": 0.0,
           "operation_known_weight_retrained": 0.0,
-          "published_weights_sha256": "924b0aefcb939d31a9e8b1d84d5484f794125d058159d0eb09a5251d4d906051"
+          "published_weights_sha256": "897d4cf9e37eb60acecd2fcae06677376f816c4412296470b6597b39503785fe"
         },
         "orchestrator": {
           "abs_bias_diff_vs_published": 0.0,
           "max_abs_weight_diff_vs_published": 0.0,
           "operation_known_weight_published": 0.0,
           "operation_known_weight_retrained": 0.0,
-          "published_weights_sha256": "f5c46f7ee53f71f837fab29759ad272407b5c973f71991dd9c0e6677f755bc69"
+          "published_weights_sha256": "be000c19bd94837e0e92deb734d1ad175b69f876fe0ab16fb9d0947f9db39261"
         }
       }
     },
@@ -3570,7 +3571,7 @@
           "max_abs_weight_diff_vs_published": 0.0,
           "operation_known_weight_published": 0.0,
           "operation_known_weight_retrained": 0.0,
-          "published_weights_sha256": "f76bafca44ccc04c24f6e3858c85d7ba9b508ce84cc30445ec6f00790d72af56"
+          "published_weights_sha256": "cb1fbccfa3efb2297de67ddc1f419ed373f11729237fb5ed42340fd04e02691b"
         }
       }
     },

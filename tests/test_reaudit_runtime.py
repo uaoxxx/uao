@@ -96,8 +96,12 @@ class TestNR1SingleWriter(unittest.TestCase):
         """Two real processes: serve + `uaoxxx status`, then submit."""
         with tempfile.TemporaryDirectory() as d:
             state = os.path.join(d, "s.db")
+            # Re-audit N-15: no first-comer env override; the
+            # operator-configured genesis public key is required.
+            admin_key = ActorKey()
             env = dict(os.environ, PYTHONPATH="src:.",
-                       UAOXXX_ALLOW_FIRST_COMER_GENESIS="1",
+                       UAOXXX_GENESIS_PUBLIC_KEY_HEX=
+                       admin_key.public_key_hex,
                        UAOXXX_API_TOKEN="tok-tok-tok-tok-tok")
             proc = subprocess.Popen(
                 [sys.executable, "-m", "uaoxxx.cli", "serve",
@@ -141,7 +145,7 @@ class TestNR1SingleWriter(unittest.TestCase):
                         time.sleep(0.1)
                 self.assertEqual(code, 200, st)
                 dep = st["deployment_id"]
-                ak, lk = ActorKey(), ActorKey()
+                ak, lk = admin_key, ActorKey()
                 admin = Principal("root", "service", None,
                                   ak.public_key_hex)
                 alice = Principal("alice", "agent", "h-alice",

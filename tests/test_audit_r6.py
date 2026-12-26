@@ -116,10 +116,14 @@ class TestLearningEvolution(unittest.TestCase):
 
     def test_h04_signed_activation_changes_policy(self):
         k, ak, bk, _ck, alice, bob, _c, auth = make_kernel()
-        # Seed recorded decisions: mostly read accepts (replay
-        # samples), plus failing echo decisions labelled by bob.
+        # Seed recorded decisions: echo accepts WITH approval
+        # (relevant replay samples that a tighten does not flip),
+        # plus failing echo decisions labelled by bob.  Re-audit
+        # N-03: the previous version seeded 12 unrelated "read"
+        # decisions to dilute the change rate from 1.0 to 0.2 --
+        # exactly the gate defect; relevant samples must be echo.
         for _ in range(12):
-            k.learning.record_decision("accept", "read",
+            k.learning.record_decision("accept", "echo",
                                        principal_id="alice",
                                        approval_present=True)
         for _ in range(3):

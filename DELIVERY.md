@@ -4,8 +4,8 @@
 - قراءة الحزمتين كاملتين (73 ملفًا)؛ مدقق v2: 50/50، مدقق v3: 179/179.
 - توليف وتصميم: 9 وثائق في docs/ (ROADMAP/GAPS/CONTRADICTIONS/LEARNING_AND_EVOLUTION
   + ARCHITECTURE/DESIGN_KERNEL/DESIGN_SHELL/DESIGN_LEARNING/DESIGN_METRICS).
-- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->23<!-- /docnum --> وحدة، <!-- docnum:src_lines -->10080<!-- /docnum --> سطر Python (`src/uaoxxx/`).
-- الاختبارات: <!-- docnum:tests -->393<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->79<!-- /docnum -->% (src+training، <!-- docnum:statements -->7470<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
+- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->23<!-- /docnum --> وحدة، <!-- docnum:src_lines -->10450<!-- /docnum --> سطر Python (`src/uaoxxx/`).
+- الاختبارات: <!-- docnum:tests -->412<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->80<!-- /docnum -->% (src+training، <!-- docnum:statements -->7734<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
 - تدقيق عدائي خارجي: 108 عيوب + قسم 9 (11) + قسم 10 (7، عاليان) + قسم 11 (6) وقسم 12 (6) وقسم 13 (4، منخفضة/معلوماتية: معرّف نشر محفوظ للمسارات الرسمية، محاكاة dry-run لدليل النضوج) عولجت محليًا باختبارات عدائية؛ Q-05/Q-06/R-06 واشتقاق معرّف النشر البرمجي حدود معلنة لا إصلاح. انظر docs/AUDIT_REMEDIATION.md. لا ادعاء مطلق بضمانات مركزية — إعادة فحص مستقلة بعد القسم 13 لم تحدث. أرقام دورات 4–6 ملوثة (T-05) وتحتاج إعادة قياس.
 - وثائق جذر: README/STATUS/SECURITY/METRICS/LEARNING/OWNER_QUESTIONS/PROGRESS/
   MILESTONES/CHANGELOG + pyproject.toml + kernel.lock + release-check.sh
@@ -47,7 +47,10 @@ v1.0.0 الصادق يمرّ بالإنتاج والتدقيق الخارجي، 
 بعد التدقيق الشامل (2026-12-26، C-01..L-16): المسار الرسمي كما شُغِّل
 وقت التدقيق لم يحقق هدفه؛ عولج محليًا باختبارات (تزامن آمن، حالة
 أمنية وتدقيق دائمان مع مرساة قرص، bootstrap موقّع عبر API حتى
-التنفيذ، أوزان latest اقتراحًا مدقّقًا بعد تحقق manifest/pin).
+التنفيذ — ويشترط قبل أول إقلاع تعيين المشغّل
+`UAOXXX_GENESIS_PUBLIC_KEY_HEX` (مفتاح genesis admin العام)، وإلا
+رُفض genesis؛ لا تجاوز بمتغير بيئة (N-08/N-15) — أوزان latest
+اقتراحًا مدقّقًا بعد تحقق manifest/pin).
 `latest` تاريخيًا على أرقام ملوّثة وبلا توقيع أصلي — موثّق بسجل
 موقّع بأثر رجعي لا يمحو التاريخ. التفاصيل وقرارات المالك في
 `docs/AUDIT_REMEDIATION.md`؛ الحكم لإعادة فحص مستقلة.

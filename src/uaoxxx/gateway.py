@@ -240,6 +240,10 @@ class ToolGateway:
         decision_id = uuid.uuid4().hex
         recorded = False
         model_proposal: dict | None = None
+        # Re-audit N-04: whether approval was required, once policy
+        # has decided; stored on the decision row so relax replay
+        # can flip rejects that were refused for missing approval.
+        approval_required_known = False
         def record(decision: str) -> None:
             nonlocal recorded
             if not recorded:
@@ -247,7 +251,8 @@ class ToolGateway:
                 d = self.learning.record_decision(
                     decision, effect.operation, decision_id=decision_id,
                     principal_id=principal.principal_id,
-                    approval_present=bool(approval_id))
+                    approval_present=bool(approval_id),
+                    approval_required=approval_required_known)
                 if model_proposal is not None:
                     # C-03: proposal audited with the decision record.
                     d["model_proposal"] = model_proposal
@@ -458,6 +463,7 @@ class ToolGateway:
                               and model_proposal.get("proposal")
                               == "reject")
             requires_approval = decision.requires_approval or model_gate
+            approval_required_known = requires_approval
             requires_distinct_human = \
                 decision.requires_distinct_human or model_gate
 

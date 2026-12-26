@@ -83,6 +83,9 @@ import hashlib
 import hmac
 import json
 import os
+import selectors
+import socket
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -153,8 +156,7 @@ def _effect_from(row, principal_id: str) -> Effect:
 def make_server(kernel: Kernel, token_hash_hex: str,
                 host: str | None = None, port: int | None = None,
                 web_dir: str | None = None,
-                expected_genesis_public_key_hex: str | None = None,
-                allow_first_comer_genesis: bool = False):
+                expected_genesis_public_key_hex: str | None = None):
     if (not isinstance(token_hash_hex, str) or len(token_hash_hex) != 64
             or any(c not in "0123456789abcdef"
                    for c in token_hash_hex.lower())):
@@ -166,7 +168,6 @@ def make_server(kernel: Kernel, token_hash_hex: str,
         port = int(os.environ.get("UAOXXX_PORT", "0"))
     index_html = _resolve_web_index(web_dir)
     submitter = SignedSubmitter(kernel)
-    _refused_window = {"start": 0.0, "count": 0, "suppressed": 0}
 
     def _min_failures(req: dict) -> int:
         v = req.get("min_failures", 3)
@@ -195,25 +196,28 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                              "reason": "genesis already complete for "
                                        "this deployment; genesis is "
                                        "one-time (C-04/C-05)"}
+            # R6 M-02 / re-audit N-08+N-15: the operator MUST
+            # configure UAOXXX_GENESIS_PUBLIC_KEY_HEX (the genesis
+            # admin's Ed25519 public key, hex) before first boot --
+            # documented in README/SECURITY/compose.  There is no
+            # environment override back to first-comer genesis:
+            # whoever controls the process environment must not be
+            # able to re-open root-admin selection.
             expected = (expected_genesis_public_key_hex or
                         os.environ.get(
                             "UAOXXX_GENESIS_PUBLIC_KEY_HEX") or "")
-            if expected:
-                if (principal.public_key_ed25519 or "").lower() != \
-                        expected.strip().lower():
-                    raise ValueError(
-                        "genesis principal key does not match the "
-                        "operator-configured genesis public key; "
-                        "first-comer genesis refused (R6 M-02)")
-            elif not allow_first_comer_genesis and \
-                    os.environ.get(
-                        "UAOXXX_ALLOW_FIRST_COMER_GENESIS") != "1":
+            if not expected.strip():
                 raise ValueError(
                     "genesis requires operator-configured "
-                    "UAOXXX_GENESIS_PUBLIC_KEY_HEX (or explicit "
-                    "UAOXXX_ALLOW_FIRST_COMER_GENESIS=1); a transport "
+                    "UAOXXX_GENESIS_PUBLIC_KEY_HEX; a transport "
                     "token alone must not choose the root admin "
                     "(R6 M-02)")
+            if (principal.public_key_ed25519 or "").lower() != \
+                    expected.strip().lower():
+                raise ValueError(
+                    "genesis principal key does not match the "
+                    "operator-configured genesis public key; "
+                    "first-comer genesis refused (R6 M-02)")
             if not principal.public_key_ed25519 or \
                     not verify_ed25519(
                         principal.public_key_ed25519,
@@ -328,38 +332,35 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                 # handler, which answers 403 denied.
                 # R6 H-03: the audit actor is ALWAYS "api" -- the
                 # claimed principal is unauthenticated caller text
-                # and is recorded only as a claim.  Refusal entries
-                # are rate-limited (20/min) so a token holder
-                # cannot inflate the chain without bound.
+                # and is recorded only as a claim.
+                # Re-audit N-07: EVERY refusal is appended and
+                # persisted.  The previous global 20/min window
+                # silently dropped 30 of 50 refusal entries, so a
+                # token holder could fill the window with junk and
+                # erase evidence of real refused reconciles in the
+                # same minute.  Chain growth by an authenticated
+                # token holder is itself audited activity; it is
+                # not a reason to drop evidence.
                 payload = row.get("payload") \
                     if isinstance(row, dict) else None
                 verification = row.get("verification") \
                     if isinstance(row, dict) else None
                 claimed = verification.get("principal_id") \
                     if isinstance(verification, dict) else None
-                now = time.time()
-                if now - _refused_window["start"] >= 60:
-                    _refused_window.update(start=now, count=0)
-                if _refused_window["count"] < 20:
-                    _refused_window["count"] += 1
-                    kernel.audit.append(
-                        "reconcile_refused", "api",
-                        {"effect": str(req.get("effect_id"))[:128],
-                         "claimed_actor": str(claimed)[:128]
-                         if claimed is not None else None,
-                         "claimed_resolution":
-                             str(req.get("resolution"))[:64],
-                         "evidence_resolution": str(
-                             payload.get("resolution"))[:64]
-                         if isinstance(payload, dict) else None,
-                         "reason": str(e)[:256],
-                         "suppressed_refusals":
-                             _refused_window["suppressed"]})
-                    # R6 M-03: durable before answering, so
-                    # SIGTERM cannot lose the refusal entry.
-                    kernel.persist_now()
-                else:
-                    _refused_window["suppressed"] += 1
+                kernel.audit.append(
+                    "reconcile_refused", "api",
+                    {"effect": str(req.get("effect_id"))[:128],
+                     "claimed_actor": str(claimed)[:128]
+                     if claimed is not None else None,
+                     "claimed_resolution":
+                         str(req.get("resolution"))[:64],
+                     "evidence_resolution": str(
+                         payload.get("resolution"))[:64]
+                     if isinstance(payload, dict) else None,
+                     "reason": str(e)[:256]})
+                # R6 M-03: durable before answering, so SIGTERM
+                # cannot lose the refusal entry.
+                kernel.persist_now()
                 raise
             return 200, result
         if path == "/api/adapter-bindings":
@@ -406,26 +407,55 @@ def make_server(kernel: Kernel, token_hash_hex: str,
     _auth_failures: dict[str, list[float]] = {}
 
     class Handler(BaseHTTPRequestHandler):
-        timeout = 10  # R6 M-04: idle sockets die, threads recycle
+        # Headers are already complete before a handler thread is
+        # allocated (see _APIServer header gate, re-audit N-01);
+        # this per-read timeout bounds a trickling request BODY
+        # (only reachable with a valid token: auth is checked
+        # before the body is read) and a stalled response.
+        timeout = 5
         def log_message(self, *a):
             pass
 
         def _auth_ok(self) -> bool:
-            ip = self.client_address[0] if self.client_address else "?"
-            now = time.time()
-            fails = [t for t in _auth_failures.get(ip, [])
-                     if now - t < 60]
-            _auth_failures[ip] = fails
-            if len(fails) >= 20:  # R6 L-03: guessing throttle
-                return False
+            # Re-audit N-06: the correct token is checked FIRST
+            # and always passes.  The previous order returned
+            # False once 20 failures from an address were recorded
+            # -- including failures from requests with no
+            # Authorization header at all -- so 20 unauthenticated
+            # requests locked the legitimate token holder out
+            # (trivially, behind NAT/reverse proxy where everyone
+            # shares one address).  Now only presented-but-wrong
+            # bearer tokens count as guessing failures, missing
+            # headers do not count, and failure history can never
+            # block a correct token.  Wrong tokens still get 401
+            # (the throttle's observable effect is the recorded
+            # failure count, exposed for operators via
+            # server.auth_failure_count; a >=16-char random token
+            # is not guessable at any rate this endpoint allows).
             h = self.headers.get("Authorization", "")
-            ok = h.startswith("Bearer ") and bool(h[7:]) and \
-                hmac.compare_digest(
-                    hashlib.sha256(h[7:].encode()).hexdigest(),
-                    token_hash_hex.lower())
-            if not ok:
+            if h.startswith("Bearer ") and h[7:] and \
+                    hmac.compare_digest(
+                        hashlib.sha256(h[7:].encode()).hexdigest(),
+                        token_hash_hex.lower()):
+                return True
+            if h.startswith("Bearer ") and h[7:]:
+                ip = self.client_address[0] \
+                    if self.client_address else "?"
+                now = time.time()
+                fails = [t for t in _auth_failures.get(ip, [])
+                         if now - t < 60]
                 fails.append(now)
-            return ok
+                _auth_failures[ip] = fails
+                if len(_auth_failures) > 1024:
+                    # Bound memory: drop addresses whose failures
+                    # have all aged out, then oldest-inserted.
+                    for stale in [k for k, v in
+                                  list(_auth_failures.items())
+                                  if not v or now - v[-1] >= 60]:
+                        del _auth_failures[stale]
+                    while len(_auth_failures) > 1024:
+                        del _auth_failures[next(iter(_auth_failures))]
+            return False
 
         def _send(self, code, body: bytes, content_type: str):
             try:
@@ -512,37 +542,87 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             return self._json(code, result)
 
     server = _APIServer((host, port), Handler)
+    server.auth_failure_count = lambda: sum(
+        len(v) for v in _auth_failures.values())
     return server
 
 
 class _APIServer(ThreadingHTTPServer):
-    """N-R7 (re-audit 2026-12-26): the stdlib default listen backlog
-    (request_queue_size=5) reset connections under ~30 concurrent
-    clients (2-6 ConnectionResetError per run).  The backlog must be
-    a class attribute -- listen() runs inside the constructor, so
-    setting it on the instance afterwards would change nothing.
-    daemon_threads so a stuck handler thread cannot block shutdown.
+    """Threading HTTP server with a non-blocking header gate.
+
+    N-R7: the stdlib default listen backlog (request_queue_size=5)
+    reset connections under ~30 concurrent clients; the backlog is
+    a class attribute because listen() runs in the constructor.
+    daemon_threads so a stuck handler cannot block shutdown.
+
+    Re-audit N-01 (regression from R6 M-04): a bare 64-thread cap
+    with a per-read timeout let 64 unauthenticated slow-trickle
+    connections (one header line every <10s, forever) exhaust every
+    handler thread and refuse the legitimate token holder -- worse
+    than the unbounded version, which answered under 400 sockets.
+    The fix separates pre-auth from post-auth resources:
+
+    * Accepted sockets first enter a single-threaded selector gate.
+      No handler thread is allocated until the complete request
+      headers have arrived (peeked with MSG_PEEK, never consumed,
+      so the handler still parses the untouched byte stream).
+    * The gate holds up to ``max_pending_headers`` sockets (1024)
+      with NO thread per socket, a total header deadline of
+      ``header_deadline_seconds`` from accept (not per-read, so
+      trickling does not extend it), and a header size cap.
+      Slow/incomplete connections die at the deadline; they never
+      occupy a worker.
+    * Only complete-header requests consume one of ``max_threads``
+      worker slots.  A legitimate request therefore succeeds while
+      hundreds of tricklers are pending: its headers complete
+      immediately and it is dispatched ahead of them.  Complete
+      requests that arrive while all workers are busy queue in the
+      gate (bounded, with their own deadline) instead of being
+      closed outright.
+    * Unauthenticated complete requests are answered 401 by the
+      handler without reading a body, so they recycle workers
+      immediately; a trickling body is only reachable with a valid
+      token and is bounded by Handler.timeout per read.
     """
     daemon_threads = True
-    request_queue_size = 128
+    request_queue_size = 512
     max_threads = 64
+    max_pending_headers = 1024
+    max_header_bytes = 16384
+    header_deadline_seconds = 10.0
+    ready_deadline_seconds = 30.0
 
     def __init__(self, *a, **kw):
-        import threading
         self._slots = threading.BoundedSemaphore(self.max_threads)
+        self._gate_lock = threading.Lock()
+        self._selector = selectors.DefaultSelector()
+        self._pending: dict[int, tuple] = {}  # fd -> (sock, addr, deadline)
+        self._ready: list[tuple] = []         # (sock, addr, deadline)
+        self._gate_stop = threading.Event()
         super().__init__(*a, **kw)
+        self._gate_thread = threading.Thread(
+            target=self._gate_loop, name="uaoxxx-header-gate",
+            daemon=True)
+        self._gate_thread.start()
 
+    # -- accept path: register with the gate, never block ---------
     def process_request(self, request, client_address):
-        # R6 M-04: bounded handler threads; excess connections are
-        # closed immediately instead of spawning unbounded threads.
-        if not self._slots.acquire(blocking=False):
+        with self._gate_lock:
+            full = len(self._pending) + len(self._ready) \
+                >= self.max_pending_headers
+            if not full:
+                try:
+                    request.setblocking(False)
+                    self._selector.register(
+                        request, selectors.EVENT_READ)
+                    self._pending[request.fileno()] = (
+                        request, client_address,
+                        time.monotonic()
+                        + self.header_deadline_seconds)
+                except (OSError, ValueError):
+                    full = True
+        if full:
             self.shutdown_request(request)
-            return
-        try:
-            super().process_request(request, client_address)
-        except Exception:
-            self._slots.release()
-            raise
 
     def process_request_thread(self, request, client_address):
         try:
@@ -550,6 +630,112 @@ class _APIServer(ThreadingHTTPServer):
         finally:
             self._slots.release()
 
+    # -- gate thread ------------------------------------------------
+    def _gate_loop(self):
+        while not self._gate_stop.is_set():
+            try:
+                events = self._selector.select(timeout=0.05)
+            except (OSError, ValueError):
+                break
+            now = time.monotonic()
+            for key, _mask in events:
+                self._gate_readable(key.fileobj, now)
+            self._gate_expire(now)
+            self._gate_dispatch(now)
+
+    def _gate_close(self, sock):
+        with self._gate_lock:
+            self._pending.pop(sock.fileno(), None)
+            try:
+                self._selector.unregister(sock)
+            except (KeyError, ValueError, OSError):
+                pass
+        self.shutdown_request(sock)
+
+    def _gate_readable(self, sock, now):
+        with self._gate_lock:
+            entry = self._pending.get(sock.fileno())
+        if entry is None:
+            return
+        try:
+            data = sock.recv(self.max_header_bytes + 1,
+                             socket.MSG_PEEK)
+        except (BlockingIOError, InterruptedError):
+            return
+        except OSError:
+            self._gate_close(sock)
+            return
+        if not data:
+            self._gate_close(sock)  # peer went away pre-headers
+            return
+        if b"\r\n\r\n" in data or b"\n\n" in data:
+            with self._gate_lock:
+                self._pending.pop(sock.fileno(), None)
+                try:
+                    self._selector.unregister(sock)
+                except (KeyError, ValueError, OSError):
+                    pass
+                self._ready.append(
+                    (sock, entry[1],
+                     now + self.ready_deadline_seconds))
+        elif len(data) > self.max_header_bytes:
+            self._gate_close(sock)  # headers over cap: refuse
+
+    def _gate_expire(self, now):
+        with self._gate_lock:
+            expired = [sock for sock, _addr, deadline
+                       in self._pending.values() if now > deadline]
+            ready_expired = [item for item in self._ready
+                             if now > item[2]]
+            self._ready = [item for item in self._ready
+                           if now <= item[2]]
+        for sock in expired:
+            self._gate_close(sock)
+        for sock, _addr, _deadline in ready_expired:
+            self.shutdown_request(sock)
+
+    def _gate_dispatch(self, now):
+        while True:
+            with self._gate_lock:
+                if not self._ready:
+                    return
+                sock, addr, _deadline = self._ready[0]
+                if not self._slots.acquire(blocking=False):
+                    return  # workers busy; queue, do not close
+                self._ready.pop(0)
+            try:
+                sock.setblocking(True)
+                # ThreadingMixIn.process_request spawns the worker
+                # thread running process_request_thread (which
+                # releases the slot).  Bypass our own override.
+                ThreadingHTTPServer.process_request(
+                    self, sock, addr)
+            except Exception:
+                self._slots.release()
+                self.shutdown_request(sock)
+
+    def pending_header_count(self) -> int:
+        with self._gate_lock:
+            return len(self._pending) + len(self._ready)
+
+    def server_close(self):
+        self._gate_stop.set()
+        gate = getattr(self, "_gate_thread", None)
+        if gate is not None and gate.is_alive():
+            gate.join(timeout=2)
+        with self._gate_lock:
+            pending = [sock for sock, _a, _d
+                       in self._pending.values()]
+            ready = [sock for sock, _a, _d in self._ready]
+            self._pending.clear()
+            self._ready.clear()
+        for sock in pending + ready:
+            self.shutdown_request(sock)
+        try:
+            self._selector.close()
+        except Exception:
+            pass
+        super().server_close()
 
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()

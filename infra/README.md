@@ -32,3 +32,14 @@ state directory (M-13).
 
 Local substitutes actually exercised: SQLite (stdlib) audit persistence
 test, mock provider matching the adapter contract, Unix-socket IPC.
+
+## First boot (genesis) — required operator configuration
+
+Before the first `serve` against a fresh state volume, the operator
+MUST set `UAOXXX_GENESIS_PUBLIC_KEY_HEX` to the genesis admin's
+Ed25519 public key (hex). `POST /api/bootstrap/genesis` is refused
+(403) without it or with a different key: a transport token alone
+must not choose the root admin, and there is no environment
+override back to first-comer genesis (re-audit N-08/N-15). In
+compose this is `${UAOXXX_GENESIS_PUBLIC_KEY_HEX:?...}` so
+`docker compose up` fails loudly until it is set.

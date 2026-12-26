@@ -772,7 +772,11 @@ class TestMediumLowItems(unittest.TestCase):
         tighten = k.learning.observe(
             "error", "echo abuse", "require approval for echo",
             "L1", "tighten", operation="echo", require_approval=True)
-        k.learning.replay_engine.replay(tighten, [{"decision": "accept", "context": "read"}])
+        # Re-audit N-03: replay samples must be RELEVANT (echo);
+        # the old single "read" sample passed by dilution.
+        k.learning.replay_engine.replay(tighten, [
+            {"decision": "accept", "context": "echo",
+             "approval_present": True}] * 3)
         k.learning.activate(tighten.record_id)
         r = submit_echo(k, alice, auth, alice_key)
         self.assertEqual(r.status, "denied")
@@ -781,7 +785,13 @@ class TestMediumLowItems(unittest.TestCase):
             "approval", "echo guard too strict", "relax echo guard",
             "L1", "relax_derived_guard", operation="echo",
             require_approval=False)
-        k.learning.replay_engine.replay(relax, [{"decision": "accept", "context": "read"}])
+        k.learning.replay_engine.replay(relax, [
+            {"decision": "reject", "context": "echo",
+             "approval_required": True, "approval_present": False},
+            {"decision": "accept", "context": "echo",
+             "approval_present": True},
+            {"decision": "accept", "context": "echo",
+             "approval_present": True}])
         k.learning.human_approve(
             relax.record_id, bob,
             signature_hex=bob_key.sign(

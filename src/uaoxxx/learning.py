@@ -124,6 +124,7 @@ class ShadowReplay:
         if not 0.0 <= threshold <= 1.0:
             raise LearningError("max_change_rate must be within [0, 1]")
         changed = 0
+        relevant = 0
         for h in history:
             if not isinstance(h, dict):
                 raise LearningError("shadow replay history entries must be dicts")
@@ -133,12 +134,21 @@ class ShadowReplay:
             # operation flips recorded accepts of that operation
             # that carried no approval (they would now require
             # one); a relax flips recorded rejects of that
-            # operation that were refused for missing approval.
+            # operation that were refused for missing approval
+            # (record_decision stores approval_required, re-audit
+            # N-04 -- the relax branch was dead without it).
             # Unscoped records match every operation.  Entries
             # without a decision/context cannot flip.
+            # Re-audit N-03: the denominator is the RELEVANT
+            # decisions only (same operation, or all when
+            # unscoped).  Dividing by every operation's decisions
+            # let unrelated traffic dilute a 100% change on the
+            # target operation to 0.2 and pass the gate; min_samples
+            # likewise counts relevant decisions only.
             op = h.get("context") or h.get("operation")
             if record.operation is not None and op != record.operation:
                 continue
+            relevant += 1
             if record.action == "tighten" and \
                     h.get("decision") == "accept" and \
                     not h.get("approval_present"):
@@ -148,9 +158,13 @@ class ShadowReplay:
                     h.get("approval_required") and \
                     not h.get("approval_present"):
                 changed += 1
-        rate = changed / len(history)
-        passed = len(history) >= self.min_samples and rate <= threshold
-        result = {"record_id": record.record_id, "samples": len(history),
+        rate = changed / relevant if relevant else 0.0
+        passed = relevant >= self.min_samples and relevant > 0 \
+            and rate <= threshold
+        result = {"record_id": record.record_id, "samples": relevant,
+                  "relevant_samples": relevant,
+                  "total_history": len(history),
+                  "operation": record.operation,
                   "decisions_changed": changed,
                   "change_rate": rate, "max_change_rate": threshold,
                   "passed": passed, "at": time.time()}
@@ -216,7 +230,8 @@ class KernelLearning:
     def record_decision(self, decision: str, context: str = "",
                         decision_id: str | None = None,
                         principal_id: str | None = None,
-                        approval_present: bool = False) -> dict:
+                        approval_present: bool = False,
+                        approval_required: bool = False) -> dict:
         if decision not in ("accept", "reject"):
             raise LearningError(f"unknown decision {decision!r}")
         did = decision_id or uuid.uuid4().hex
@@ -229,6 +244,10 @@ class KernelLearning:
                  "context": context, "at": time.time(),
                  "principal_id": principal_id,
                  "approval_present": bool(approval_present),
+                 # Re-audit N-04: without this field the relax
+                 # branch of ShadowReplay could never flip a
+                 # recorded decision (it read a field nobody wrote).
+                 "approval_required": bool(approval_required),
                  "outcome": None, "correct": None}
             self.decisions[did] = d
             self._dirty_decision_ids.add(did)

@@ -2270,10 +2270,30 @@ class Kernel:
                     nonce=nonce, issued_at=issued_at),
                 signature_hex):
             raise ValidationError("outcome signature invalid")
+        # R6 M-05 / re-audit N-09: ground truth must come from an
+        # attested human distinct from the requester.  Any other
+        # registered principal (e.g. another agent) labelling
+        # outcomes could manufacture evolution proposals; a legacy
+        # decision row without principal_id cannot prove
+        # distinctness and is refused too (fail closed).
+        if principal.kind != "human" or \
+                not principal.human_identity_id or \
+                self._attested_human_ids.get(principal.principal_id) \
+                != principal.human_identity_id:
+            raise ValidationError(
+                "later-outcome ground truth requires an attested "
+                "human labeller; agents/services may not label "
+                "decision outcomes (R6 M-05/N-09)")
         decision_row = self.learning.decisions.get(decision_id)
-        if decision_row is not None and \
-                decision_row.get("principal_id") == \
-                principal.principal_id:
+        if decision_row is None:
+            raise ValidationError(
+                "later outcome for unknown decision (fail closed)")
+        if not decision_row.get("principal_id"):
+            raise ValidationError(
+                "decision row carries no requester principal_id; "
+                "labeller distinctness cannot be proven, labelling "
+                "refused (R6 M-05/N-09)")
+        if decision_row.get("principal_id") == principal.principal_id:
             raise ValidationError(
                 "requester may not label its own decision outcome; "
                 "ground truth must come from another principal "

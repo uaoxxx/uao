@@ -1,9 +1,14 @@
+---
+license: other
+license_name: proprietary
+---
+
 # uaoxxx/model
 
 Orchestrator + domestic-model weights (propose/rank only; the kernel
 decides and is never trained). Data is kernel-generated scripted
-scenarios, not production traffic. No license is claimed here;
-licensing is an owner decision that has not been made.
+scenarios, not production traffic. License: proprietary, all rights reserved (owner decision
+2026-12-26); access grants no license to use, copy, or distribute.
 
 ## Status (corrected, comprehensive audit H-04/H-05/H-06/H-10)
 

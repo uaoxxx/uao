@@ -21,7 +21,7 @@ Regenerates, from the local published tree (artifacts/hf) exactly:
 * model/manifests/audit_remediation_report.json -- measured numbers
   for every item, including what cannot be fixed historically;
 * corrected model/dataset READMEs (H-06/L-09; latest is
-  candidate-0004, no license is claimed);
+  candidate-0004; proprietary license, all rights reserved);
 * model/manifests/published_bundle_signature.json -- signed files map
   over the whole local published tree so verify_bundle works on the
   flat HF layout (H-08).
@@ -299,15 +299,21 @@ def remediate(hf_root: str | None = None,
         _write(os.path.join(model_dir, role, "latest", "promotion.json"),
                promotion)
 
-    # --- READMEs (H-06/L-09; no license claim) ---
+    # --- READMEs (H-06/L-09; proprietary license, owner 2026-12-26) ---
     dom_shift6 = hand_vs_latest["shift6_evaluation"]["domestic_model"]
     hand_shift6 = hand_vs_latest["shift6_evaluation"]["hand_rule"]
-    model_readme = f"""# uaoxxx/model
+    model_readme = f"""---
+license: other
+license_name: proprietary
+---
+
+# uaoxxx/model
 
 Orchestrator + domestic-model weights (propose/rank only; the kernel
 decides and is never trained). Data is kernel-generated scripted
-scenarios, not production traffic. No license is claimed here;
-licensing is an owner decision that has not been made.
+scenarios, not production traffic. License: proprietary, all
+rights reserved (owner decision 2026-12-26); access grants no license
+to use, copy, or distribute.
 
 ## Status (corrected, comprehensive audit H-04/H-05/H-06/H-10)
 
@@ -357,12 +363,18 @@ licensing is an owner decision that has not been made.
 
     file_rows = "\n".join(
         f"| `{f['file']}` | {f['records']} |" for f in digest["files"])
-    dataset_readme = f"""# uaoxxx/dataset
+    dataset_readme = f"""---
+license: other
+license_name: proprietary
+---
+
+# uaoxxx/dataset
 
 Kernel-generated scripted scenarios from several cycles (mixed
 training / validation / evaluation files -- not cycle-4 data only),
-not production data. No license is claimed here; licensing is an
-owner decision that has not been made.
+not production data. License: proprietary, all rights reserved
+(owner decision 2026-12-26); access grants no license to use, copy,
+or distribute.
 
 | file | records |
 |---|---|

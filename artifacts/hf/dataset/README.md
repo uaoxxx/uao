@@ -1,9 +1,14 @@
+---
+license: other
+license_name: proprietary
+---
+
 # uaoxxx/dataset
 
 Kernel-generated scripted scenarios from several cycles (mixed
 training / validation / evaluation files -- not cycle-4 data only),
-not production data. No license is claimed here; licensing is an
-owner decision that has not been made.
+not production data. License: proprietary, all rights reserved (owner decision
+2026-12-26); access grants no license to use, copy, or distribute.
 
 | file | records |
 |---|---|

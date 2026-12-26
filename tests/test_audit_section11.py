@@ -267,5 +267,12 @@ class TestQ05Q06DeclaredLimits(unittest.TestCase):
             self.assertIn("Q-06", doc)
 
 
+# R5-1: isolate config/state (anchor key, high-water marks,
+# default state path) from the real HOME for this module.
+try:
+    from _isolation import setUpModule, tearDownModule  # noqa: F401
+except ImportError:  # run as tests.<module> from repo root
+    from tests._isolation import setUpModule, tearDownModule  # noqa: F401
+
 if __name__ == "__main__":
     unittest.main()

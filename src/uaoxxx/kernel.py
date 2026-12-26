@@ -375,13 +375,38 @@ def _hwm_dir(key_file: str | None) -> str:
     return os.path.dirname(os.path.abspath(default_anchor_key_path()))
 
 
-def _hwm_path(key_file: str | None, deployment_id: str) -> str:
+def _state_fingerprint(state_path: str | None) -> str:
+    """Fingerprint of the REAL state path (R5-2): the mark is keyed
+    by deployment_id AND this, so two deployments that reuse an
+    explicit id at different state paths (or a fresh reinstall at a
+    new path) do not collide, while rollback/deletion at the SAME
+    path still refuses."""
+    real = os.path.realpath(os.path.abspath(state_path)) \
+        if state_path else ""
+    return hashlib.sha256(real.encode()).hexdigest()[:24]
+
+
+def _hwm_path(key_file: str | None, deployment_id: str,
+              state_path: str | None = None) -> str:
+    digest = hashlib.sha256(
+        f"{deployment_id}\0{_state_fingerprint(state_path)}"
+        .encode()).hexdigest()[:24]
+    return os.path.join(_hwm_dir(key_file),
+                        f"anchor-hwm-{digest}.json")
+
+
+def _legacy_hwm_path(key_file: str | None,
+                     deployment_id: str) -> str:
+    """Pre-R5-2 mark location (deployment_id alone).  Adopted once
+    at boot after HMAC + chain verification, then superseded by
+    the path-keyed mark on the next durable save."""
     digest = hashlib.sha256(deployment_id.encode()).hexdigest()[:24]
     return os.path.join(_hwm_dir(key_file),
                         f"anchor-hwm-{digest}.json")
 
 
-def _load_hwm(path: str, key: bytes, deployment_id: str) -> dict:
+def _load_hwm(path: str, key: bytes, deployment_id: str,
+              state_fingerprint: str | None = None) -> dict:
     """Load + HMAC-verify a high-water mark; fail closed."""
     try:
         with open(path, encoding="utf-8") as f:
@@ -398,10 +423,14 @@ def _load_hwm(path: str, key: bytes, deployment_id: str) -> dict:
             or not isinstance(snap.get("head_hash"), str) \
             or not isinstance(snap.get("counter"), int) \
             or isinstance(snap.get("counter"), bool) \
-            or snap["counter"] < 1:
+            or snap["counter"] < 1 \
+            or (state_fingerprint is not None
+                and "state_fingerprint" in snap
+                and snap["state_fingerprint"] != state_fingerprint):
         raise AuditError(
             "anchor high-water mark malformed or for another "
-            "deployment; boot refused (R4-1, fail closed)")
+            "deployment/state path; boot refused (R4-1/R5-2, "
+            "fail closed)")
     mac = snap.get("hmac_sha256")
     body = {k: v for k, v in snap.items() if k != "hmac_sha256"}
     expected = hmac.new(key, canonical_json(body),
@@ -416,15 +445,18 @@ def _load_hwm(path: str, key: bytes, deployment_id: str) -> dict:
 
 
 def _write_hwm(path: str, key: bytes, deployment_id: str,
-               length: int, head_hash: str) -> dict:
+               length: int, head_hash: str,
+               state_fingerprint: str | None = None,
+               prior_counter: int = 0) -> dict:
     """Advance the high-water mark monotonically (R4-1).
 
     Refuses to move it backwards or sideways: a shorter chain, or
     the same length with a different head, than the mark already
     records is a rollback/replacement, never a save."""
-    counter = 1
+    counter = prior_counter + 1
     if os.path.exists(path):
-        prior = _load_hwm(path, key, deployment_id)
+        prior = _load_hwm(path, key, deployment_id,
+                          state_fingerprint)
         if length < prior["length"] or (
                 length == prior["length"]
                 and head_hash != prior["head_hash"]):
@@ -435,6 +467,7 @@ def _write_hwm(path: str, key: bytes, deployment_id: str,
         counter = prior["counter"] + 1
     body = {"deployment_id": deployment_id, "length": length,
             "head_hash": head_hash, "counter": counter,
+            "state_fingerprint": state_fingerprint,
             "updated_at": time.time(), "hwm_auth": "hmac-sha256"}
     snap = dict(body)
     snap["hmac_sha256"] = hmac.new(
@@ -665,6 +698,7 @@ class Kernel:
         self._anchor_key: bytes | None = None
         self._hwm_path: str | None = None
         self._hwm_snapshot: dict | None = None
+        self._hwm_legacy_path: str | None = None
         self._legacy_state = False
         self._consumed_outcome_nonces: set[str] = set()
         # N-R1: read-only kernels (uaoxxx status) never write state,
@@ -942,8 +976,32 @@ class Kernel:
         if self.state_store is None or not self._anchor_key \
                 or not self._deployment_id:
             return
-        path = _hwm_path(self._anchor_key_file, self._deployment_id)
+        fp = _state_fingerprint(self.state_path)
+        path = _hwm_path(self._anchor_key_file, self._deployment_id,
+                         self.state_path)
         self._hwm_path = path
+        legacy = _legacy_hwm_path(self._anchor_key_file,
+                                  self._deployment_id)
+        if not os.path.exists(path) and legacy != path \
+                and os.path.exists(legacy):
+            # Pre-R5-2 mark (deployment_id alone): verify it
+            # against this chain exactly like a current mark, then
+            # adopt it; the next durable save writes the
+            # path-keyed mark and removes the legacy file.  A
+            # rolled-back chain still refuses here.
+            snap = _load_hwm(legacy, self._anchor_key,
+                             self._deployment_id)
+            self._check_chain_against_hwm(chain, snap, path,
+                                          existing_snapshot)
+            self._hwm_snapshot = snap
+            self._hwm_legacy_path = legacy
+            note = ("adopted pre-R5-2 high-water mark "
+                    "(deployment_id-keyed); superseded by the "
+                    "path-keyed mark on next durable save")
+            self._anchor_warning = (
+                f"{self._anchor_warning}; {note}"
+                if self._anchor_warning else note)
+            return
         if not os.path.exists(path):
             migrate = not self.read_only and (
                 os.environ.get("UAOXXX_HWM_MIGRATE") == "1"
@@ -966,20 +1024,55 @@ class Kernel:
                     f"{self._anchor_warning}; {note}"
                     if self._anchor_warning else note)
             return
-        snap = _load_hwm(path, self._anchor_key, self._deployment_id)
+        snap = _load_hwm(path, self._anchor_key,
+                         self._deployment_id, fp)
+        self._check_chain_against_hwm(chain, snap, path,
+                                      existing_snapshot)
+        self._hwm_snapshot = snap
+
+    def _check_chain_against_hwm(self, chain, snap, path,
+                                 existing_snapshot: bool) -> None:
+        """Refuse a chain behind/diverging from the mark (R4-1),
+        distinguishing the cases in the message (R5-2): an empty
+        chain at a marked path is state deletion or an intentional
+        reinstall at the SAME path (owner procedure: explicitly
+        delete the mark file named in the message, a recorded
+        owner decision -- never done silently by the kernel); a
+        shorter/diverging non-empty chain is rollback/replacement.
+        A fresh deployment at a DIFFERENT state path has a
+        different mark and never reaches this refusal."""
         if len(chain.entries) < snap["length"]:
+            if not chain.entries and not existing_snapshot:
+                raise AuditError(
+                    "state is empty/new at this state path but an "
+                    "anchor high-water mark exists for this "
+                    f"deployment at this path (mark length "
+                    f"{snap['length']}): the previous state was "
+                    "deleted, or this is an intentional reinstall "
+                    "at the same path; boot refused (R4-1/R5-2) "
+                    "-- for an intentional reinstall the owner "
+                    "must explicitly delete the mark file "
+                    f"{path!r} (recorded owner decision; see "
+                    "docs/AUDIT_REMEDIATION.md R5-2), otherwise "
+                    "restore the state from backup")
             raise AuditError(
                 f"audit chain length {len(chain.entries)} shorter "
                 f"than anchor high-water mark length "
                 f"{snap['length']} (state rollback to an older "
-                "copy; boot refused, R4-1)")
+                "copy, or state deletion at this path; boot "
+                "refused, R4-1) -- an intentional reinstall at "
+                "the same path requires the owner to explicitly "
+                f"delete the mark file {path!r} (R5-2 procedure)")
         if snap["length"] > 0 and \
                 chain.entries[snap["length"] - 1].entry_hash != \
                 snap["head_hash"]:
             raise AuditError(
                 "audit chain diverges from anchor high-water mark "
-                "head (rollback/replacement; boot refused, R4-1)")
-        self._hwm_snapshot = snap
+                "head (rollback/replacement at this state path; "
+                "boot refused, R4-1) -- an intentional reinstall "
+                "at the same path requires the owner to "
+                f"explicitly delete the mark file {path!r} "
+                "(R5-2 procedure)")
 
     def _snapshot(self) -> dict:
         """Small core security snapshot (N-R5).
@@ -1361,11 +1454,22 @@ class Kernel:
                     if self._hwm_path is None:
                         self._hwm_path = _hwm_path(
                             self._anchor_key_file,
-                            self._deployment_id)
+                            self._deployment_id, self.state_path)
                     self._hwm_snapshot = _write_hwm(
                         self._hwm_path, self._anchor_key,
                         self._deployment_id, len(chain_copy.entries),
-                        chain_copy.head_hash)
+                        chain_copy.head_hash,
+                        _state_fingerprint(self.state_path),
+                        prior_counter=(self._hwm_snapshot or {})
+                        .get("counter", 0)
+                        if self._hwm_legacy_path else 0)
+                    if self._hwm_legacy_path and \
+                            self._hwm_legacy_path != self._hwm_path:
+                        try:
+                            os.unlink(self._hwm_legacy_path)
+                        except OSError:
+                            pass
+                        self._hwm_legacy_path = None
                 with self._persist_cond:
                     if not self._persist_dirty:
                         break

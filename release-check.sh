@@ -19,4 +19,4 @@ echo "demo ok"
 echo "== benchmark smoke (n=200) =="
 "$PY" scripts/benchmark.py 200 >/dev/null
 echo "benchmark ok"
-echo "RELEASE CHECK PASSED (pre-release; v1.0.0 requires external audit + owner license decision)"
+echo "RELEASE CHECK PASSED (pre-release; v1.0.0 requires independent audit + 30 days stability)"

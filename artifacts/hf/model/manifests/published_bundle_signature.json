@@ -1,9 +1,9 @@
 {
-  "bundle_sha256": "02dc402a4f335628955ae0d309e8d74fa9c196ba39740071fc5e90114f867ecb",
+  "bundle_sha256": "68968b80741cca583bab4de452ab5431b445d7dfab7d8049afc9a2ef6ded3c63",
   "candidate": "candidate-0004",
   "covers": "every file under artifacts/hf/model and artifacts/hf/dataset except this file itself; paths relative to artifacts/hf",
   "files": {
-    "dataset/README.md": "4f31340228b2f9acb70bfd6fd521458b7ce59433bcae31549d41e7deb4cabe84",
+    "dataset/README.md": "3eb2c5b44aab2dffc594db033cd704089d3771746df4a4e999f66bb70a121fdd",
     "dataset/cycle6_fresh_training.jsonl": "f10a43d20451b800058c339d7ddec42488d4681f9c2a72f0ed4f2ca38bdd88d4",
     "dataset/dataset_digest.json": "51f322aeb9d21a123963372925e88c9fe1f9c0fc35b8a2dba5fd5c5e527b1744",
     "dataset/held_out.jsonl": "f256aaf19e05c378af68bed04b79e438cc17a4ce7bbec5e4c61a2e7407ee2183",
@@ -14,7 +14,7 @@
     "dataset/train.jsonl": "244111087c18fb30a3209f9cf7612021121716baae49a7f167f7db7302d566fc",
     "dataset/validation6_threshold.jsonl": "7a21ba7f9a86863f6dd563a31346dfad92e0900bc40fab647dff547b48ff8315",
     "dataset/validation_threshold.jsonl": "2c5dd3a1cca685388970817244734cf7892df6309ffa04b70d834b1005649e9d",
-    "model/README.md": "b18626b3d4adb211c0b9bd213456d31e6736f412285dd9bb2afeb3d37cac8bac",
+    "model/README.md": "2b13a389547e73bc9d9765363869e9d40eadbf45d6b6af429b5d541667755aaa",
     "model/domestic_model/candidates/candidate-0001/weights.json": "294edf220fd7c1830ea033e363d28001dbdcb2ab446943c7dc25d61d1a023d31",
     "model/domestic_model/candidates/candidate-0002/weights.json": "ffb54a091725924afcef0188204d997cbe43a390dfff0d1ebd7c661dcf7b44c8",
     "model/domestic_model/candidates/candidate-0003/weights.json": "5aa5a101cd51dc414f593cd90859b86433d01c663445258273b79868fc2fcfe6",
@@ -45,14 +45,14 @@
     "model/orchestrator/latest/promotion.json": "773a0d9c98edea13ea6f3b5862494a950d62874641961f25b7b100d51cf60e92",
     "model/orchestrator/latest/weights.json": "7e753239fc48daeb63bb8726da9f5085101465e5a4b88221c2ecc3426b0b0f3b"
   },
-  "generated_at": "2026-12-26T02:55:46Z",
+  "generated_at": "2026-12-26T05:52:10Z",
   "latest_candidate": "candidate-0004",
   "layout": "published_flat",
   "newest_candidate": "candidate-0006",
-  "note": "Re-signed after reaudit N-R8: model/manifests/dataset_digest.json is now a pointer to the single dataset digest; no weights changed.",
+  "note": "re-signed 2026-12-26 after adding proprietary license frontmatter to model/dataset cards (owner license decision)",
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "a0c9bb057d566b46f67ddf76748205edf4093aa85b8b68b399a768f9075badf55a9dae88321c353e7c25a1998b3da7760743d9e38cd91727018e62685c036109"
+    "signature_hex": "4fb128c5606026f0dfbeb8ec62d4ef9428d31ccb65929edd488924729718838a467d82f1c8ed756669d7bb66eb695c1d5783d6b663f1421a7bd88ee75013c807"
   }
 }

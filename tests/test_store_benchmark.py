@@ -19,5 +19,12 @@ class TestStore(unittest.TestCase):
             with self.assertRaises(Exception): store.load()  # K-21: tamper fails closed at load
             store.close()
 
+# R5-1: isolate config/state (anchor key, high-water marks,
+# default state path) from the real HOME for this module.
+try:
+    from _isolation import setUpModule, tearDownModule  # noqa: F401
+except ImportError:  # run as tests.<module> from repo root
+    from tests._isolation import setUpModule, tearDownModule  # noqa: F401
+
 if __name__ == "__main__":
     unittest.main()

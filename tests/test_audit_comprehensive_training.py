@@ -267,20 +267,24 @@ class TestPublishedArtifacts(unittest.TestCase):
             [{"id": "x", "features": {}, "label": 0}], "cycle9-seed1")
         self.assertNotEqual(a[0]["id"], b[0]["id"])
 
-    def test_readmes_corrected_no_license_claim(self):
+    def test_readmes_corrected_proprietary_license(self):
         with open(os.path.join(MODEL, "README.md")) as f:
             model_readme = f.read()
         self.assertIn("latest/` is **candidate-0004**", model_readme)
         self.assertIn("candidate-0006 is the newest candidate; it is "
                       "**not** latest", model_readme)
-        self.assertIn("No license is claimed", model_readme)
+        self.assertIn("license: other", model_readme)
+        self.assertIn("license_name: proprietary", model_readme)
+        self.assertIn("all rights reserved", model_readme)
         self.assertNotIn("Latest candidate: `candidate-0006`",
                          model_readme)
         with open(os.path.join(DATASET, "README.md")) as f:
             dataset_readme = f.read()
         self.assertIn("not cycle-4 data only", dataset_readme)
         self.assertIn("1200", dataset_readme)
-        self.assertIn("No license is claimed", dataset_readme)
+        self.assertIn("license: other", dataset_readme)
+        self.assertIn("license_name: proprietary", dataset_readme)
+        self.assertIn("all rights reserved", dataset_readme)
 
     def test_upload_message_flat_layout(self):
         message = upload_hf.commit_message(ROOT)
@@ -417,6 +421,13 @@ class TestPromotionGateIntegration(unittest.TestCase):
         self.assertEqual(promo["promotion_gate"]["status"],
                          "not_evaluated")
 
+
+# R5-1: isolate config/state (anchor key, high-water marks,
+# default state path) from the real HOME for this module.
+try:
+    from _isolation import setUpModule, tearDownModule  # noqa: F401
+except ImportError:  # run as tests.<module> from repo root
+    from tests._isolation import setUpModule, tearDownModule  # noqa: F401
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,8 +4,8 @@
 - قراءة الحزمتين كاملتين (73 ملفًا)؛ مدقق v2: 50/50، مدقق v3: 179/179.
 - توليف وتصميم: 9 وثائق في docs/ (ROADMAP/GAPS/CONTRADICTIONS/LEARNING_AND_EVOLUTION
   + ARCHITECTURE/DESIGN_KERNEL/DESIGN_SHELL/DESIGN_LEARNING/DESIGN_METRICS).
-- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->23<!-- /docnum --> وحدة، <!-- docnum:src_lines -->9221<!-- /docnum --> سطر Python (`src/uaoxxx/`).
-- الاختبارات: <!-- docnum:tests -->339<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->81<!-- /docnum -->% (src+training، <!-- docnum:statements -->6786<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
+- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->23<!-- /docnum --> وحدة، <!-- docnum:src_lines -->9325<!-- /docnum --> سطر Python (`src/uaoxxx/`).
+- الاختبارات: <!-- docnum:tests -->343<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->81<!-- /docnum -->% (src+training، <!-- docnum:statements -->6813<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
 - تدقيق عدائي خارجي: 108 عيوب + قسم 9 (11) + قسم 10 (7، عاليان) + قسم 11 (6) وقسم 12 (6) وقسم 13 (4، منخفضة/معلوماتية: معرّف نشر محفوظ للمسارات الرسمية، محاكاة dry-run لدليل النضوج) عولجت محليًا باختبارات عدائية؛ Q-05/Q-06/R-06 واشتقاق معرّف النشر البرمجي حدود معلنة لا إصلاح. انظر docs/AUDIT_REMEDIATION.md. لا ادعاء مطلق بضمانات مركزية — إعادة فحص مستقلة بعد القسم 13 لم تحدث. أرقام دورات 4–6 ملوثة (T-05) وتحتاج إعادة قياس.
 - وثائق جذر: README/STATUS/SECURITY/METRICS/LEARNING/OWNER_QUESTIONS/PROGRESS/
   MILESTONES/CHANGELOG + pyproject.toml + kernel.lock + release-check.sh (يمرّ).
@@ -23,11 +23,11 @@ KMS/HSM وIdP وHA/DR وحاويات/microVM ومزوّد حقيقي (تعريف
 التفاصيل في docs/GAPS.md.
 
 ## 4. الأسئلة المفتوحة
-الترخيص، وسم v1.0.0 مقابل شرط تدقيق v3، وغيرها — OWNER_QUESTIONS.md.
+وسم v1.0.0 مقابل شرط تدقيق v3 وغيرها — OWNER_QUESTIONS.md. (الترخيص حُسم 2026-12-26: مغلق، جميع الحقوق محفوظة.)
 
 ## 5. الإصدار
 0.1.0 ما قبل الإصدار. **لا وسم v1.0.0**: v3 تشترط تدقيقًا خارجيًا أعمى (مرحلة 7)
-قبل الوسم، والترخيص قرار مالك لم يصدر؛ الوسم الآن كان سيكون ادعاءً كاذبًا.
+قبل الوسم و30 يوم استقرار؛ الوسم الآن كان سيكون ادعاءً كاذبًا. الترخيص حُسم مغلقًا (جميع الحقوق محفوظة، `LICENSE`).
 release-check.sh يمرّ، وهو شرط لازم لا كافٍ لـv1.0.0.
 
 ## 6. البنية التحتية
@@ -35,7 +35,7 @@ release-check.sh يمرّ، وهو شرط لازم لا كافٍ لـv1.0.0.
 SQLite، IPC موقّع، API مصادقة، mock provider.
 
 ## 7. التوصيات التالية
-1. قرارا الترخيص والوسم/التدقيق من المالك. 2. تشغيل infra على بيئة فيها docker
+1. قرار الوسم/التدقيق من المالك (الترخيص حُسم مغلقًا). 2. تشغيل infra على بيئة فيها docker
 وقياس HA فعليًا. 3. اختبار حمل 10k وسياقات ≥10 ثم تدقيق خارجي.
 
 ## 8. الحكم النهائي

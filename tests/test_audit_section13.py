@@ -95,12 +95,13 @@ class TestS01PersistedDeploymentId(unittest.TestCase):
     def test_explicit_id_persisted_and_conflict_refused(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "s.db")
-            k = official_kernel(state_path=path, deployment_id="prod-1")
-            self.assertEqual(k.deployment_id, "prod-1")
+            k = official_kernel(state_path=path, deployment_id=f"prod-{uuid.uuid4().hex[:8]}")
+            self.assertTrue(k.deployment_id.startswith("prod-"))
             self.assertEqual(k.deployment_id_source, "explicit")
+            dep = k.deployment_id
             k.close()
             k = official_kernel(state_path=path)
-            self.assertEqual(k.deployment_id, "prod-1")
+            self.assertEqual(k.deployment_id, dep)
             k.close()
             with self.assertRaises(ValueError):
                 official_kernel(state_path=path,
@@ -189,6 +190,13 @@ class TestS03S04EvidenceShape(unittest.TestCase):
         validate_test_evidence(self.evidence(
             "ab" * 32, time.time() - 30 * 24 * 3600))
 
+
+# R5-1: isolate config/state (anchor key, high-water marks,
+# default state path) from the real HOME for this module.
+try:
+    from _isolation import setUpModule, tearDownModule  # noqa: F401
+except ImportError:  # run as tests.<module> from repo root
+    from tests._isolation import setUpModule, tearDownModule  # noqa: F401
 
 if __name__ == "__main__":
     unittest.main()

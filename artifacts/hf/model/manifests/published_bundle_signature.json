@@ -1,9 +1,9 @@
 {
-  "bundle_sha256": "c0f99fbdb649acfbf7aad606df5974edd7a0153f70e3e0eabd8c3a8fb7da718a",
+  "bundle_sha256": "a0056a026695113ec1a7416cda069fe21977b96bf6573408705a4beadc0609f7",
   "candidate": null,
   "covers": "every file under artifacts/hf/model and artifacts/hf/dataset except this file itself; paths relative to artifacts/hf",
   "files": {
-    "dataset/README.md": "3eb2c5b44aab2dffc594db033cd704089d3771746df4a4e999f66bb70a121fdd",
+    "dataset/README.md": "f846083fae91c5d5b7beb3de357e3e4b63ff561515fad3b935f7d7ad657ebd95",
     "dataset/cycle6_fresh_training.jsonl": "f10a43d20451b800058c339d7ddec42488d4681f9c2a72f0ed4f2ca38bdd88d4",
     "dataset/dataset_digest.json": "51f322aeb9d21a123963372925e88c9fe1f9c0fc35b8a2dba5fd5c5e527b1744",
     "dataset/held_out.jsonl": "f256aaf19e05c378af68bed04b79e438cc17a4ce7bbec5e4c61a2e7407ee2183",
@@ -14,7 +14,7 @@
     "dataset/train.jsonl": "244111087c18fb30a3209f9cf7612021121716baae49a7f167f7db7302d566fc",
     "dataset/validation6_threshold.jsonl": "7a21ba7f9a86863f6dd563a31346dfad92e0900bc40fab647dff547b48ff8315",
     "dataset/validation_threshold.jsonl": "2c5dd3a1cca685388970817244734cf7892df6309ffa04b70d834b1005649e9d",
-    "model/README.md": "08b6f7477fe3ad96fe3a5231809752f891bce38a893db7592f5c2866b142991b",
+    "model/README.md": "6423321efe6da77be048067c4e69fc449cefd58cf62cf17219eaddde9efb0cd6",
     "model/domestic_model/candidates/candidate-0001/weights.json": "294edf220fd7c1830ea033e363d28001dbdcb2ab446943c7dc25d61d1a023d31",
     "model/domestic_model/candidates/candidate-0002/weights.json": "ffb54a091725924afcef0188204d997cbe43a390dfff0d1ebd7c661dcf7b44c8",
     "model/domestic_model/candidates/candidate-0003/weights.json": "5aa5a101cd51dc414f593cd90859b86433d01c663445258273b79868fc2fcfe6",
@@ -34,7 +34,7 @@
     "model/manifests/threshold6_report.json": "aa1e41e5b337dbb8c46c187af1970194bd73462e3d5e749f48fd064feb85debc",
     "model/manifests/threshold_report.json": "01ca73c23e798004d16291979ac48731336e0093b14fda41ec788cf34b6fdf42",
     "model/manifests/training_report.json": "71ac60cff525a32c55ac4977d67783f965496140e999a50f9697ee57e533d2cc",
-    "model/manifests/weights_manifest.json": "9b5af36c3cf4945d7b582896aa6bcfff7cd549f5a3040d9e67af8c8900e195bc",
+    "model/manifests/weights_manifest.json": "fb0bae4a715e562b8774ec07249758877a18de3135b219fa2758679167aba9ee",
     "model/orchestrator/candidates/candidate-0001/weights.json": "9c2e733d4febe9d98efb8c11736d59283e321998fdc87389e856dd2de5879973",
     "model/orchestrator/candidates/candidate-0002/weights.json": "18f90df0b74d03a54f6fde487cb5a6c5bbfa1d5cab5179d75c8954ab815189b7",
     "model/orchestrator/candidates/candidate-0003/weights.json": "994cb17b9d2b02240658ca5895975a72691fd40ce5ad6ccf94489d89015a7f5b",
@@ -42,15 +42,15 @@
     "model/orchestrator/candidates/candidate-0005/weights.json": "cb1fbccfa3efb2297de67ddc1f419ed373f11729237fb5ed42340fd04e02691b",
     "model/orchestrator/candidates/candidate-0006/weights.json": "60fb7d5251ec51184a9fa79462a6227af59bdd63c034834b5f319976d0029e93"
   },
-  "generated_at": "2026-12-26T16:05:13Z",
+  "generated_at": "2026-12-26T20:25:29Z",
   "latest_candidate": null,
   "latest_status": "none_approved",
   "layout": "published_flat",
   "newest_candidate": "candidate-0006",
-  "note": "re-signed 2026-12-26 after re-audit N-05 report regeneration; weights/biases unchanged, no latest, system runs on rules; upload to HF is a separate owner/parent step",
+  "note": "audit F-13/F-14/F-15/F-16/F-18: model+dataset cards corrected (domestic no-effect, context-adapter noise/skew, in-training held-out gate checks invalid, re-measurement done with code-regenerated feature not in published files); weights unchanged",
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "d2e6703791be9730849ea93fc048721a8b5c9ab0c815e753e6853093ec92d04f477df4f45acae62130094ae09f754342b95728631a6015a59d43baf975154609"
+    "signature_hex": "bdfb9518a622c2e22c0b24e34c56607b459788cd709ed602ac1c0b395fd6dcb17423254a3b4777e1b5cc2408b71f7bfa5bf5690c609a18a54f6e08ed3636810b"
   }
 }

@@ -159,6 +159,29 @@ RECIPES = {
 }
 HYPERPARAMETERS = {"epochs": 1000, "lr": 1.0, "projected": True}
 
+HELD_OUT_GATE_CHECKS = ("h10_hand_rule_gate_on_held_out",
+                        "promotion_threshold_vs_candidate_0001_on_held_out")
+
+def promotion_gate_decision(checks: dict,
+                            held_out_in_training: bool) -> dict:
+    """F-16: held-out checks computed on a candidate's own training
+    data are INVALID for promotion -- they are reported (the raw
+    numbers stay visible) but cannot count toward passing.  A
+    candidate whose held_out is in-training therefore cannot pass
+    this composite gate at all; it needs a genuinely held-out set.
+    Returns {checks (effective), raw_checks, passed,
+    held_out_checks_valid_for_promotion, invalid_checks}."""
+    raw = dict(checks)
+    invalid = [c for c in HELD_OUT_GATE_CHECKS if c in raw] \
+        if held_out_in_training else []
+    effective = {k: (False if k in invalid else bool(v))
+                 for k, v in raw.items()}
+    return {"checks": effective, "raw_checks": raw,
+            "passed": all(effective.values()),
+            "held_out_checks_valid_for_promotion":
+                not held_out_in_training,
+            "invalid_checks": invalid}
+
 
 def kernel_policy_known_operations(onboarded) -> set:
     """operation_known source of truth: a Kernel configured as the
@@ -566,13 +589,21 @@ def build_report(root: str | None = None) -> tuple[dict, dict]:
             "promotion_threshold_vs_candidate_0001_on_held_out":
                 promotion_threshold_passed,
         }
+        # F-16: in-training held_out checks cannot pass the gate.
+        decision = promotion_gate_decision(
+            checks,
+            held_out_eval[candidate]["held_out_is_in_training"])
         gate[candidate] = {
             "bundle": f"{label}_margin_threshold",
             "decision_thresholds": {
                 role: m.decision_threshold
                 for role, m in models.items()},
-            "checks": checks,
-            "passed": all(checks.values()),
+            "checks": decision["checks"],
+            "raw_checks": decision["raw_checks"],
+            "held_out_checks_valid_for_promotion":
+                decision["held_out_checks_valid_for_promotion"],
+            "invalid_checks": decision["invalid_checks"],
+            "passed": decision["passed"],
             "cycle6_floors": floors,
             "h10_gate_shift6": gate_shift6,
             "h10_gate_held_out": gate_held,

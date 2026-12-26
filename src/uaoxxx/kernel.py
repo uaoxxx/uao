@@ -127,13 +127,16 @@ Kernel lock (H-02): ``official_kernel`` (hence CLI serve/demo/
 status) verifies ``kernel.lock`` at boot and refuses on mismatch,
 then verifies the owner's Ed25519 signature over the lock
 (``kernel.lock.sig``, trusted key pinned in code in
-``kernel_lock.py``; explicit argument, then
-``UAOXXX_PINNED_KERNEL_KEY_HEX``, then the code constant — never a
-key file beside the lock) and refuses on a missing/invalid
-signature: regenerating the lock after tampering no longer boots.
+``kernel_lock.py``; explicit argument for tests, else the code
+constant -- ``UAOXXX_PINNED_KERNEL_KEY_HEX`` may only confirm it,
+a differing value refuses, F-06; never a key file beside the lock)
+and refuses on a missing/invalid signature: regenerating the lock
+after tampering no longer boots, and neither does tampered
+__pycache__ bytecode over an untouched source (F-02).
 The explicit, documented bypass for tests/development only is
-``skip_kernel_lock=True`` / CLI ``--skip-kernel-lock`` /
-``UAOXXX_SKIP_KERNEL_LOCK=1``, announced in ``status()``
+``skip_kernel_lock=True`` / CLI ``--skip-kernel-lock``, announced
+in ``status()``; ``UAOXXX_SKIP_KERNEL_LOCK=1`` in the environment
+refuses official startup (F-07)
 (``kernel_lock_skipped`` + warning; the trusted-key source is
 announced as ``kernel_lock_key_source``: arg/env/code).
 """
@@ -631,18 +634,29 @@ def official_kernel(state_path: str | None = None,
     lock (``kernel.lock.sig`` beside it, or
     ``kernel_lock_sig_path``) is verified immediately after, against
     the trusted key from ``pinned_kernel_lock_key_hex`` (argument,
-    tests with a temporary key), else
-    ``UAOXXX_PINNED_KERNEL_KEY_HEX``, else the code-pinned constant
-    — a missing/invalid signature refuses startup just the same.
-    ``skip_kernel_lock=True`` (or ``UAOXXX_SKIP_KERNEL_LOCK=1``) is
-    the explicit tests/development bypass of both checks and is
-    announced in status.  Published weights load from
+    tests with a temporary key), else the code-pinned constant
+    (``UAOXXX_PINNED_KERNEL_KEY_HEX`` may only confirm that constant;
+    a differing value refuses, F-06) — a missing/invalid signature
+    refuses startup just the same.
+    ``skip_kernel_lock=True`` (CLI ``--skip-kernel-lock``) is the
+    explicit tests/development bypass of both checks and is
+    announced in status; ``UAOXXX_SKIP_KERNEL_LOCK=1`` in the
+    environment REFUSES official startup instead (F-07: the process
+    environment must not silently drop the lock).  Published
+    weights load from
     ``model_dir`` (default: ``UAOXXX_MODEL_DIR`` or the repo
     ``artifacts/hf/model``); pass ``model_dir=""`` to disable and
     run in declared rules mode.
     """
-    skip = skip_kernel_lock or \
-        os.environ.get("UAOXXX_SKIP_KERNEL_LOCK") == "1"
+    if os.environ.get("UAOXXX_SKIP_KERNEL_LOCK") == "1" and \
+            not skip_kernel_lock:
+        raise MutationError(
+            "UAOXXX_SKIP_KERNEL_LOCK=1 is set in the environment; "
+            "official startup refused (F-07) -- the environment "
+            "must not drop kernel.lock verification. Unset it, or "
+            "for tests/development pass the explicit "
+            "--skip-kernel-lock flag / skip_kernel_lock=True.")
+    skip = skip_kernel_lock
     lock_verified: bool | None = None
     signature_verified: bool | None = None
     key_source: str | None = None

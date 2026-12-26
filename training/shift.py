@@ -240,7 +240,7 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
             adapter_stats[adapter_name][0] += 1
         records.append({
             "id": f"shift-{i:04d}", "source": "kernel_generated_shift_outcome",
-            "context": RECORD_CONTEXTS[i % len(RECORD_CONTEXTS)],
+            "context": ctx.environment,  # F-14 actual, not cyclic
             "actor_type": ("human" if principal.kind == "human"
                            else "institution" if principal.kind in ("institution", "state")
                            else "machine"),
@@ -430,7 +430,7 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
             adapter_stats[adapter_name][0] += 1
         records.append({
             "id": f"broad-{i:04d}", "source": "kernel_generated_outcome",
-            "context": CONTEXTS[i % len(CONTEXTS)],
+            "context": ctx.environment,  # F-14 actual, not cyclic
             "actor_type": ("human" if principal.kind == "human"
                            else "institution" if principal.kind in ("institution", "state")
                            else "machine"),

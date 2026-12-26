@@ -774,7 +774,8 @@ class TestLockAndSshsig(unittest.TestCase):
     def test_kernel_files_cover_all_governing_modules(self):
         src = os.path.join(os.path.dirname(__file__), "..", "src", "uaoxxx")
         on_disk = sorted(f for f in os.listdir(src) if f.endswith(".py"))
-        self.assertEqual(sorted(KERNEL_FILES), on_disk)
+        self.assertEqual(sorted(n for n in KERNEL_FILES if n.endswith(".py")), on_disk)
+        self.assertIn("web/index.html", KERNEL_FILES)  # F-35
 
     def test_sshsig_namespace_injection_rejected(self):
         pub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"

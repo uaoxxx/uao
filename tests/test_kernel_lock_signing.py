@@ -127,6 +127,7 @@ class TestKernelLockSigning(unittest.TestCase):
             src = os.path.join(d, "src")
             os.makedirs(src)
             for name in KERNEL_FILES:
+                os.makedirs(os.path.dirname(os.path.join(src, name)), exist_ok=True)
                 with open(os.path.join(src, name), "w") as f:
                     f.write(f"# {name}\n")
             lock_path = os.path.join(d, "kernel.lock")
@@ -206,7 +207,9 @@ class TestKernelLockSigning(unittest.TestCase):
                     {ENV_KERNEL_LOCK_KEY: other.public_key_hex}):
                 with self.assertRaises(MutationError) as ctx:
                     verify_lock_signature(lock_path)
-                self.assertIn("source: env", str(ctx.exception))
+                # F-06: env may only confirm the code pin.
+                self.assertIn("differs from the code-pinned",
+                              str(ctx.exception))
                 with self.assertRaises(MutationError):
                     boot(lock_path)
                 # An explicit argument outranks the env var.
@@ -214,18 +217,17 @@ class TestKernelLockSigning(unittest.TestCase):
                     verify_lock_signature(
                         lock_path, pinned_hex=key.public_key_hex),
                     "arg")
-            # The matching key via env passes and reports "env".
+            # F-06: even the SIGNER's key via env is refused when
+            # it differs from the code pin -- the environment must
+            # not substitute the trust root.  Only an explicit
+            # argument (tests) may pin a temporary key.
             with mock.patch.dict(
                     os.environ,
                     {ENV_KERNEL_LOCK_KEY: key.public_key_hex}):
-                self.assertEqual(verify_lock_signature(lock_path),
-                                 "env")
-                k = boot(lock_path)
-                try:
-                    self.assertEqual(
-                        k.status()["kernel_lock_key_source"], "env")
-                finally:
-                    k.close()
+                with self.assertRaises(MutationError):
+                    verify_lock_signature(lock_path)
+                with self.assertRaises(MutationError):
+                    boot(lock_path)
 
     def test_code_pinned_fallback_and_malformed_keys_refuse(self):
         with tempfile.TemporaryDirectory() as d:
@@ -300,7 +302,7 @@ class TestKernelLockCli(unittest.TestCase):
                 "حتى يوقّعه المالك", err.getvalue())
             self.assertFalse(os.path.exists(path + ".sig"))
 
-    def test_verify_lock_exit_1_unsigned_exit_0_signed_via_env(self):
+    def test_verify_lock_exit_1_unsigned_and_env_substitute(self):
         from uaoxxx.cli import main
         with tempfile.TemporaryDirectory() as d:
             lock_path = os.path.join(d, "kernel.lock")
@@ -313,8 +315,9 @@ class TestKernelLockCli(unittest.TestCase):
             self.assertFalse(body["lock_valid"])
             self.assertTrue(body["fingerprint_valid"])
             self.assertFalse(body["signature_valid"])
-            # Signed by a temporary key; the CLI trusts it only
-            # because the env var pins it explicitly.
+            # Signed by a temporary key: F-06 -- pinning it via the
+            # environment no longer makes the CLI trust it; the env
+            # may only confirm the code-pinned owner key.
             key = ActorKey()
             sign_lock(lock_path, lock, key)
             out = io.StringIO()
@@ -323,12 +326,11 @@ class TestKernelLockCli(unittest.TestCase):
                     {ENV_KERNEL_LOCK_KEY: key.public_key_hex}), \
                     contextlib.redirect_stdout(out):
                 rc = main(["verify-lock", lock_path])
-            self.assertEqual(rc, 0)
+            self.assertEqual(rc, 1)
             body = json.loads(out.getvalue())
-            self.assertTrue(body["lock_valid"])
+            self.assertFalse(body["lock_valid"])
             self.assertTrue(body["fingerprint_valid"])
-            self.assertTrue(body["signature_valid"])
-            self.assertEqual(body["kernel_lock_key_source"], "env")
+            self.assertFalse(body["signature_valid"])
             # Fingerprint failure also exits 1 even with a sig file.
             tampered = dict(lock, kernel_fingerprint="0" * 64)
             with open(lock_path, "w") as f:

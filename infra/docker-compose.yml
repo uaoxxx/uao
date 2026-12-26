@@ -9,6 +9,11 @@ services:
     environment:
       UAOXXX_API_TOKEN: "${UAOXXX_API_TOKEN:?set token}"
       UAOXXX_BIND_HOST: "0.0.0.0"  # inside container only; host port stays loopback below
+      # F-09 explicit acknowledgement: non-loopback plain-HTTP bind
+      # is refused without this; justified here ONLY because the
+      # published host port below is 127.0.0.1. Do not copy this
+      # pair to a host-facing deployment without a TLS proxy.
+      UAOXXX_ALLOW_NON_LOOPBACK_HTTP: "1"
       # P-04/C-02/C-05: durable FULL security state + audit chain
       # on a named volume, so principals/authorities/approvals/
       # inbox/audit survive container restart and a different-key

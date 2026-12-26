@@ -290,7 +290,7 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
         records.append({
             "id": f"{prefix}-{i:04d}",
             "source": f"kernel_generated_{prefix}_outcome",
-            "context": record_contexts[i % len(record_contexts)],
+            "context": ctx.environment,  # F-14 actual, not cyclic
             "actor_type": ("human" if principal.kind == "human"
                            else "institution" if principal.kind in ("institution", "state")
                            else "machine"),

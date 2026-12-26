@@ -534,6 +534,7 @@ class TestCLI(unittest.TestCase):
 class TestShellMutation(unittest.TestCase):
     def _tmp_src(self, d):
         for name in KERNEL_FILES:
+            os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
             with open(os.path.join(d, name), "w") as f:
                 f.write(f"# {name}\n")
 

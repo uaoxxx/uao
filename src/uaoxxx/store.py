@@ -84,7 +84,8 @@ def _connect(path: str, read_only: bool = False) -> sqlite3.Connection:
         conn.execute("PRAGMA query_only=ON")
         return conn
     parent = os.path.dirname(os.path.abspath(path))
-    os.makedirs(parent, exist_ok=True)
+    if not os.path.isdir(parent):
+        os.makedirs(parent, mode=0o700, exist_ok=True)  # F-38
     conn = sqlite3.connect(path, check_same_thread=False,
                            timeout=_BUSY_TIMEOUT_MS / 1000.0,
                            isolation_level=None)
@@ -94,6 +95,14 @@ def _connect(path: str, read_only: bool = False) -> sqlite3.Connection:
     # lose the last transaction (anchor/meta then refuse boot
     # rather than silently accept a truncated chain).
     conn.execute("PRAGMA synchronous=NORMAL")
+    # F-38: WAL sidecars carry state bytes too; keep them 0600
+    # like the database file itself (SQLite creates them with the
+    # process umask).
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            os.chmod(path + suffix, 0o600)
+        except OSError:
+            pass
     return conn
 
 
@@ -214,7 +223,8 @@ def _acquire_writer_lock(path: str):
     live writer already holds it.  Deleting any sidecar file cannot
     release this lock, and a symlink alias locks the same inode."""
     parent = os.path.dirname(os.path.abspath(path))
-    os.makedirs(parent, exist_ok=True)
+    if not os.path.isdir(parent):
+        os.makedirs(parent, mode=0o700, exist_ok=True)  # F-38
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -65,7 +65,12 @@ build_outcome_payload, build_shell_mutate_payload); private keys
 never leave the client.
 
 Bind (O-02): explicit host/port win; else UAOXXX_BIND_HOST /
-UAOXXX_PORT; else 127.0.0.1 and an ephemeral port.
+UAOXXX_PORT; else 127.0.0.1 and an ephemeral port.  A non-loopback
+bind over plain HTTP is REFUSED unless the operator explicitly
+acknowledges it with UAOXXX_ALLOW_NON_LOOPBACK_HTTP=1 (F-09: the
+bearer token would travel in cleartext; the acknowledgement is for
+deployments like the container image, where the host port stays
+loopback or a TLS-terminating proxy fronts the service).
 
 Web UI (L-16): ONE source of truth -- the packaged
 ``uaoxxx/web/index.html`` (pyproject package-data).  An explicit
@@ -172,6 +177,20 @@ def _effect_from(row, principal_id: str) -> Effect:
                   capability_id=row.get("capability_id"))
 
 
+def _is_loopback_host(host) -> bool:
+    """True for loopback bind hosts only (F-09).  Anything else --
+    0.0.0.0, ::, a LAN address, a hostname we cannot prove local --
+    is non-loopback and needs the explicit acknowledgement."""
+    if not isinstance(host, str):
+        return False
+    h = host.strip().lower().strip("[]")
+    if h in ("localhost", "::1"):
+        return True
+    parts = h.split(".")
+    return len(parts) == 4 and parts[0] == "127" and all(
+        p.isdigit() and 0 <= int(p) <= 255 for p in parts)
+
+
 def make_server(kernel: Kernel, token_hash_hex: str,
                 host: str | None = None, port: int | None = None,
                 web_dir: str | None = None,
@@ -183,6 +202,14 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             "token_hash_hex must be a SHA-256 hex digest (fail closed)")
     if host is None:
         host = os.environ.get("UAOXXX_BIND_HOST", "127.0.0.1")
+    if not _is_loopback_host(host) and os.environ.get(
+            "UAOXXX_ALLOW_NON_LOOPBACK_HTTP") != "1":
+        raise ValueError(
+            f"refusing to bind non-loopback host {host!r} over "
+            "plain HTTP (F-09): the API token would travel in "
+            "cleartext. Bind 127.0.0.1 (default), front it with a "
+            "TLS-terminating proxy, or explicitly acknowledge with "
+            "UAOXXX_ALLOW_NON_LOOPBACK_HTTP=1.")
     if port is None:
         port = int(os.environ.get("UAOXXX_PORT", "0"))
     index_html = _resolve_web_index(web_dir)

@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Local micro-benchmark. Measures THIS machine, in-process, mock adapter.
 It does NOT measure 10k concurrent agents, SLA, RPO or RTO — those remain
-unverified targets (see METRICS.md)."""
+unverified targets (see METRICS.md).
+F-23/F-44: the kernel here is NON-DURABLE (Kernel() with no
+state_path, direct gateway.submit, no HTTP/IPC/SQLite) -- these
+numbers do NOT represent the official durable serve path, which is
+slower.  Timing uses time.perf_counter(), not time.time()."""
 import json, os, statistics, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Effect, Principal, canonical_json
@@ -19,15 +23,15 @@ def main(n=2000):
     auth = grant_authority(k, admin_key, "alice", ["echo"], risk_ceiling="R3",
                            max_calls=1_000_000)  # L-07 grant cap
     lat = []
-    start = time.time()
+    start = time.perf_counter()
     for _ in range(n):
         e = Effect(uuid.uuid4().hex, "echo", "alice", None, {}, 0, "R1")
         sig = sign_request(key, e, "mock", deployment_id=k.deployment_id)
-        t0 = time.time()
+        t0 = time.perf_counter()
         r = k.gateway.submit(alice, auth, e, "mock", signature_hex=sig)
-        lat.append((time.time() - t0) * 1000)
+        lat.append((time.perf_counter() - t0) * 1000)
         assert r.status == "executed", r
-    total = time.time() - start
+    total = time.perf_counter() - start
     lat.sort()
     p95 = lat[int(0.95 * (len(lat) - 1))]
     # shell mutation switch time, measured
@@ -37,6 +41,9 @@ def main(n=2000):
         switches.append(m.switch_seconds * 1000)
     print(json.dumps({
         "sample_n": n, "adapter": "mock (in-process)", "machine_local": True,
+        "durable_state": False, "official_path": False,
+        "note": "non-durable in-process kernel; NOT the official "
+                "durable serve path (F-23)",
         "gateway_latency_ms": {"mean": round(statistics.mean(lat), 3),
                                "p50": round(lat[len(lat)//2], 3),
                                "p95": round(p95, 3), "max": round(lat[-1], 3)},

@@ -22,8 +22,9 @@
     "shell.py",
     "store.py",
     "unknown.py",
-    "worker.py"
+    "worker.py",
+    "web/index.html"
   ],
   "kernel_abi": "uaoxxx-kernel-abi/1",
-  "kernel_fingerprint": "0b0eb576c5106180dd54e6f25e675e01050f0ddbc73c68fc7af63cac4b7f05ad"
+  "kernel_fingerprint": "93c1c4a7d525ae6e93823006a3f52e8aaed3b9374244e27621d703d75a9124bd"
 }

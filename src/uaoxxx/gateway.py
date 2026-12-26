@@ -3,7 +3,10 @@
 The gateway evaluates exactly these steps, in this order (M-16: this
 list is the code -- deny audit entries carry the same step numbers):
 
-0. Capacity: bounded concurrent submissions, fail closed.
+0. Capacity / read-only: a read-only kernel (``read_only=True``,
+   set by Kernel for a read-only status boot, N-R1) refuses every
+   submission at step 0 -- audited deny, no reservation, no adapter.
+   Bounded concurrent submissions, fail closed.
 1. Authenticate against the kernel registry (K-01/N-04): the presented
    principal must be *the* registered principal AND hold a registered
    Ed25519 key AND sign the full request.  The genesis admin never
@@ -22,24 +25,35 @@ list is the code -- deny audit entries carry the same step numbers):
 6. Policy at the kernel-floored effective risk (K-02), with active
    tighten learning records applied (K-17) and signed relax records
    cancelling only tighten-added derived guards (M-08).  The loaded
-   published models (when verified, models.py) propose/rank here;
-   the proposal is audited with the decision and never overrides
-   policy -- the kernel decides (C-03).
+   published model (when verified, models.py) proposes here and can
+   only tighten: a ``reject`` proposal (score below threshold) on a
+   request policy would allow forces an additional distinct-human
+   approval at step 8; an ``accept`` proposal never overrides a
+   policy denial.  The kernel decides (C-03/N-R10); this gate is
+   mechanical and is not evidence the model improves decisions.
 7. Cumulative bounds precheck (K-04): max_calls/budget across all
    dispatches under the authority (and delegation ancestors).
-8. Approval validation (K-05/K-06/K-20) WITHOUT consuming it (M-04).
+8. Approval validation (K-05/K-06/K-20) WITHOUT consuming it (M-04),
+   including the model-gate distinct-human approval from step 6.
 9. Atomic reservation: fingerprint + idempotency + cumulative usage
    in one durable transaction (or the in-memory equivalent under
    lock), dispatch registration, and only then approval consumption
    -- a failed reservation never burns a single-use approval, and
    concurrent submissions cannot overspend max_calls (C-01).
-10. Execute exactly once via the shell adapter; ambiguity =>
-    unknown_outcome, never an automatic retry.
+10. Dispatch intent, then execute exactly once: after reservation
+    and BEFORE the adapter runs, a ``dispatch_intent`` audit entry
+    (effect, adapter, decision_id, fingerprint) must be appended and
+    persisted (audit ``on_append`` hook and ``persist_callback``
+    when wired); if that fails the adapter is never called and the
+    request is denied (N-R1: no effect without a durable record).
+    Ambiguity from the adapter => unknown_outcome, never a retry.
 11. Evidence + audit + learning: receipt evidence is *unverified*
-    (A-02), every refusal is audited (K-12), the anchor/persist hook
-    refreshes durable state (C-02), and learning records the
-    *decision* (with the model proposal) only, never a
-    self-fulfilling outcome (K-13).
+    (A-02), every refusal is audited (K-12), and learning records
+    the *decision* (with the model proposal) only, never a
+    self-fulfilling outcome (K-13).  If the adapter succeeded but
+    persisting the ``executed`` entry (or the final persist) fails,
+    the result is unknown_outcome -- never a silent ``executed``
+    whose record may not be durable.
 """
 from __future__ import annotations
 import threading, time, uuid
@@ -68,7 +82,7 @@ class GatewayResult:
     latency_ms: float = 0.0
     decision_id: str | None = None     # pair with a later outcome (K-13)
     effective_risk: str | None = None  # kernel-floored risk (K-02)
-    model_proposal: dict | None = None  # propose-only (C-03)
+    model_proposal: dict | None = None  # tighten-only gate (C-03)
 
 class ToolGateway:
     def __init__(self, policy: PolicyEngine, approvals: ApprovalStore,
@@ -116,12 +130,18 @@ class ToolGateway:
         # is one critical section; execution happens outside it.
         self._reserve_lock = threading.Lock()
         # C-03: verified published weights (models.ModelBundle) or
-        # None/rules mode; wired by Kernel.
+        # None/rules mode; wired by Kernel.  A reject proposal only
+        # tightens (extra distinct-human approval); accept never
+        # overrides policy.
         self.model_bundle = None
         # C-02: kernel persist hook, called when a submission ends so
         # audit/approvals/learning/unknown state are durable before
         # the caller observes the result.
         self.persist_callback = None
+        # N-R1: Kernel sets this on a read-only boot (e.g. `status`
+        # against a live server's state file); submit then denies
+        # at step 0 before any reservation or adapter call.
+        self.read_only = False
         self._consumed_fingerprints: set[str] = set()
         self._consumed_idempotency: dict[str, str] = {}  # key -> fingerprint
         # authority_id -> {"calls": int, "spent": float}  (K-04)
@@ -242,6 +262,12 @@ class ToolGateway:
             record("reject")
             return done("denied", reason, eff_risk=eff_risk)
 
+        if self.read_only:
+            return deny(0, "read-only kernel refuses execution (N-R1)")
+        # Set once the executed entry + final persist have both
+        # succeeded, so the finally-block does not persist again
+        # (a failure there could no longer change the result).
+        final_persist_done = False
         with self._lock:
             at_capacity = self._active >= self.max_active
             if not at_capacity:
@@ -399,9 +425,10 @@ class ToolGateway:
             self.policy.set_relaxations(self.learning.active_relaxations())
             decision = self.policy.evaluate(principal, authority, effect)
             eff_risk = decision.effective_risk
-            # C-03: published models propose/rank only.  The proposal
-            # is computed from the verified request context, audited
-            # with the decision, and never overrides policy.
+            # C-03: the model can only tighten.  Its proposal is
+            # computed from the verified request context and audited
+            # with the decision; accept never overrides policy, and
+            # reject (below) only adds an approval requirement.
             if self.model_bundle is not None:
                 model_proposal = self.model_bundle.propose(
                     self._model_features(
@@ -411,6 +438,12 @@ class ToolGateway:
                     context=context.environment)
             if not decision.allowed:
                 return deny(6, decision.reason, decision.effective_risk)
+            model_gate = bool(model_proposal is not None
+                              and model_proposal.get("proposal")
+                              == "reject")
+            requires_approval = decision.requires_approval or model_gate
+            requires_distinct_human = \
+                decision.requires_distinct_human or model_gate
 
             # Step 7 — cumulative max_calls / budget (K-04), prechecked
             # before any approval is consumed.
@@ -434,8 +467,16 @@ class ToolGateway:
             # usable; concurrent submissions cannot overspend (C-01).
             with self._reserve_lock:
                 approval = None
-                if decision.requires_approval:
+                if requires_approval:
                     if not approval_id:
+                        if model_gate and \
+                                not decision.requires_approval:
+                            return deny(
+                                8, "model gate: model proposal is "
+                                   "reject (score below threshold); "
+                                   "an additional distinct-human "
+                                   "approval is required and none "
+                                   "was presented", eff_risk)
                         return deny(8, "approval required but not "
                                        "presented", eff_risk)
                     try:
@@ -444,21 +485,26 @@ class ToolGateway:
                             effective_risk=eff_risk)
                     except Exception as e:
                         return deny(8, str(e), eff_risk)
-                    if decision.requires_distinct_human and (
+                    if requires_distinct_human and (
                             approval.approver_kind != "human"
                             or not approval.approver_human_id
                             or approval.approver_human_id ==
                             principal.human_identity_id):
-                        return deny(8, "R3 requires an independent "
-                                       "human approver", eff_risk)
+                        return deny(
+                            8, ("model gate requires an independent "
+                                "distinct-human approver"
+                                if model_gate and not
+                                decision.requires_distinct_human else
+                                "R3 requires an independent "
+                                "human approver"), eff_risk)
                     # P-02: approver attested by requester is not
                     # independent of the requester.
-                    if decision.requires_distinct_human and \
+                    if requires_distinct_human and \
                             self.attested_by is not None and \
                             self.attested_by.get(
                                 approval.approver_principal_id) == \
                             principal.principal_id:
-                        return deny(8, "R3 approver was attested by "
+                        return deny(8, "approver was attested by "
                                        "the requester; not "
                                        "independent (P-02)", eff_risk)
                 # Re-check unknown/replay inside the lock (a racing
@@ -522,7 +568,41 @@ class ToolGateway:
                         approval_id, effect, requester=principal,
                         effective_risk=eff_risk)
 
-            # Step 10 — execute once; ambiguity parks in unknown_outcome.
+            # Step 10 — dispatch intent must be durable BEFORE the
+            # adapter runs (N-R1): append + audit on_append hook +
+            # persist_callback.  Any failure (including on_append
+            # raising inside append) means no adapter call.
+            def audit_required(event, detail):
+                self._audit(event, principal.principal_id, detail)
+                if self.anchor is not None and self.last_anchor_error:
+                    raise RuntimeError(
+                        f"audit anchor failed: {self.last_anchor_error}")
+                if self.persist_callback is not None:
+                    self.persist_callback()
+            intent = {"effect": effect.effect_id,
+                      "adapter": adapter_name,
+                      "decision_id": decision_id,
+                      "fingerprint": fingerprint}
+            if model_proposal is not None:
+                intent["model_proposal"] = model_proposal
+            try:
+                audit_required("dispatch_intent", intent)
+            except Exception as e:
+                self.last_anchor_error = \
+                    f"dispatch_intent persist failed: {e}"
+                reason = ("dispatch_intent could not be persisted "
+                          f"before dispatch ({e}); adapter not "
+                          "executed (fail closed, N-R1)")
+                try:
+                    return deny(10, reason, eff_risk)
+                except Exception:
+                    # The deny audit hit the same persistence
+                    # failure; still refuse, never execute.
+                    effect.status = "denied"
+                    record("reject")
+                    return done("denied", reason, eff_risk=eff_risk)
+
+            # Execute exactly once; ambiguity parks in unknown_outcome.
             try:
                 output = adapter.execute(effect)
             except UnknownOutcomeError as e:
@@ -534,8 +614,12 @@ class ToolGateway:
                           "adapter": adapter_name}
                 if model_proposal is not None:
                     detail["model_proposal"] = model_proposal
-                self._audit("unknown_outcome", principal.principal_id,
-                            detail)
+                try:
+                    self._audit("unknown_outcome",
+                                principal.principal_id, detail)
+                except Exception as audit_e:
+                    self.last_anchor_error = \
+                        f"unknown_outcome audit failed: {audit_e}"
                 self.shell.learning.observe(adapter_name, context.environment, False)
                 record("accept")
                 return done("unknown_outcome", str(e), eff_risk=eff_risk)
@@ -543,8 +627,13 @@ class ToolGateway:
                 # fingerprint/usage stay consumed (fail closed, no retry
                 # of the same request); a fresh effect may be submitted.
                 effect.status = "denied"
-                self._audit("adapter_error", principal.principal_id,
-                            {"effect": effect.effect_id, "why": str(e)})
+                try:
+                    self._audit("adapter_error", principal.principal_id,
+                                {"effect": effect.effect_id,
+                                 "why": str(e)})
+                except Exception as audit_e:
+                    self.last_anchor_error = \
+                        f"adapter_error audit failed: {audit_e}"
                 self.shell.learning.observe(adapter_name, context.environment, False)
                 record("reject")
                 return done("denied", f"adapter error: {e}", eff_risk=eff_risk)
@@ -564,20 +653,53 @@ class ToolGateway:
                 detail["model_proposal"] = model_proposal
                 detail["model_kernel_agree"] = (
                     model_proposal["proposal"] == "accept")
-            self._audit("executed", principal.principal_id, detail)
+            try:
+                # The executed record and the final persist are part
+                # of the outcome: if either fails, the caller must
+                # not observe a silent "executed" (N-R1).
+                audit_required("executed", detail)
+            except Exception as e:
+                reason = ("adapter executed but persisting the "
+                          f"executed record failed ({e}); outcome "
+                          "is unknown until reconciled (N-R1)")
+                self.last_anchor_error = \
+                    f"executed persist failed: {e}"
+                self.reconciler.mark_unknown(
+                    effect, reason, adapter_name=adapter_name,
+                    decision_id=decision_id)
+                unknown_detail = {"effect": effect.effect_id,
+                                  "why": reason,
+                                  "decision_id": decision_id,
+                                  "adapter": adapter_name,
+                                  "fingerprint": fingerprint}
+                if model_proposal is not None:
+                    unknown_detail["model_proposal"] = model_proposal
+                try:
+                    audit_required("unknown_outcome", unknown_detail)
+                except Exception as audit_e:
+                    # Best effort only: the result is already
+                    # unknown_outcome; surface the failure.
+                    self.last_anchor_error = (
+                        f"unknown_outcome persist failed: {audit_e}")
+                self.shell.learning.observe(
+                    adapter_name, context.environment, False)
+                record("accept")
+                return done("unknown_outcome", reason, output,
+                            evidence, eff_risk)
+            final_persist_done = True
             record("accept")
             self.shell.learning.observe(adapter_name, context.environment, True)
             return done("executed", "ok", output, evidence, eff_risk)
         finally:
             with self._lock:
                 self._active -= 1
-            if self.persist_callback is not None:
+            if self.persist_callback is not None \
+                    and not final_persist_done:
                 # C-02: durable before the caller sees the result.
-                # A persist failure must not turn an executed effect
-                # into a claimed denial, so it is surfaced via
-                # last_anchor_error/status instead of raised here;
-                # the audit hook already attempted persistence at
-                # append time.
+                # For an executed effect the final persist already
+                # ran above and its failure became unknown_outcome;
+                # here a failure is surfaced via
+                # last_anchor_error/status instead of raised.
                 try:
                     self.persist_callback()
                 except Exception as e:

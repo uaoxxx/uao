@@ -83,7 +83,7 @@ class TestExtractionAndLabels(unittest.TestCase):
         recorder.record_submit(actor, authority, eff4,
                                adapter_name="ambiguous")
         recorder.record_reconciliation(
-            eff4, signed_evidence("ev4", "receipt", "e4", {}, bob_key),
+            eff4, signed_evidence("ev4", "receipt", "e4", {"resolution": "executed"}, bob_key),
             "executed")
         # denied then verified appeal accept -> label 1, source appeal
         recorder.record_submit(actor, authority,

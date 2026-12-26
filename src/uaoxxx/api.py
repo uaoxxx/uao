@@ -39,7 +39,12 @@ reaches a first executed effect through this interface only:
   POST /api/reconcile              {effect_id, resolution, evidence}
                                    evidence signed by an adapter-bound
                                    principal or distinct attested
-                                   human only (H-01)
+                                   human only (H-01); the signed
+                                   evidence payload must carry
+                                   payload["resolution"] == resolution
+                                   (N-R3), and a refused reconcile is
+                                   audited (reconcile_refused), not
+                                   silently swallowed as a bare 403
   POST /api/adapter-bindings       {adapter, principal_id,
                                    admin_signature_hex} (H-01)
   POST /api/learning/outcome       {decision_id, outcome,
@@ -275,13 +280,39 @@ def make_server(kernel: Kernel, token_hash_hex: str,
         if path == "/api/reconcile":
             from .categories import Evidence
             row = req.get("evidence") or {}
-            evidence = Evidence(
-                row["evidence_id"], row["kind"], row["subject_id"],
-                row.get("payload", {}),
-                created_at=row.get("created_at", time.time()),
-                verified=True, verification=row.get("verification"))
-            result = kernel.reconcile_unknown(
-                req["effect_id"], evidence, req["resolution"])
+            try:
+                evidence = Evidence(
+                    row["evidence_id"], row["kind"], row["subject_id"],
+                    row.get("payload", {}),
+                    created_at=row.get("created_at", time.time()),
+                    verified=True,
+                    verification=row.get("verification"))
+                result = kernel.reconcile_unknown(
+                    req["effect_id"], evidence, req["resolution"])
+            except (UaoxxxError, ValueError, KeyError, TypeError) as e:
+                # N-R3: a refused reconcile (above all a resolution
+                # that contradicts the signed evidence payload) is
+                # an audited refusal, not a silent 403 -- the attempt
+                # itself is evidence.  In durable mode audit.on_append
+                # persists it.  The refusal then propagates to the
+                # handler, which answers 403 denied.
+                payload = row.get("payload") \
+                    if isinstance(row, dict) else None
+                verification = row.get("verification") \
+                    if isinstance(row, dict) else None
+                actor = verification.get("principal_id") \
+                    if isinstance(verification, dict) else None
+                kernel.audit.append(
+                    "reconcile_refused",
+                    actor if isinstance(actor, str) and actor else "api",
+                    {"effect": str(req.get("effect_id"))[:128],
+                     "claimed_resolution":
+                         str(req.get("resolution"))[:64],
+                     "evidence_resolution": str(
+                         payload.get("resolution"))[:64]
+                     if isinstance(payload, dict) else None,
+                     "reason": str(e)[:512]})
+                raise
             return 200, result
         if path == "/api/adapter-bindings":
             result = kernel.bind_adapter_principal(
@@ -405,9 +436,20 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                     "reason": f"internal error (fail closed): {e}"})
             return self._json(code, result)
 
-    server = ThreadingHTTPServer((host, port), Handler)
-    server.daemon_threads = True
+    server = _APIServer((host, port), Handler)
     return server
+
+
+class _APIServer(ThreadingHTTPServer):
+    """N-R7 (re-audit 2026-12-26): the stdlib default listen backlog
+    (request_queue_size=5) reset connections under ~30 concurrent
+    clients (2-6 ConnectionResetError per run).  The backlog must be
+    a class attribute -- listen() runs inside the constructor, so
+    setting it on the instance afterwards would change nothing.
+    daemon_threads so a stuck handler thread cannot block shutdown.
+    """
+    daemon_threads = True
+    request_queue_size = 128
 
 
 def token_hash(token: str) -> str:

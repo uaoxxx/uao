@@ -16,7 +16,17 @@ anyone can mint such a keypair.  When the kernel wires its registries
   distinct from the requester.
 
 A random/unregistered key, the requester's own key, or a registered
-non-human with no adapter binding are all refused.  Dispatch
+non-human with no adapter binding are all refused.
+
+N-R3 (re-audit 2026-12-26): the resolution is bound to the signed
+evidence, not to the caller's argument.  ``evidence.payload`` is
+covered by the evidence signature (via its digest), so
+``payload["resolution"]`` is mandatory and must equal the
+``resolution`` argument; a mismatch (or a missing field) is refused
+before any state or learning change.  A bearer-token holder can no
+longer record ``not_executed`` against evidence that says
+``executed`` (or vice versa) and poison audit/learning data.
+Dispatch
 registration is single-use per idempotency key (K-07) and records the
 adapter/requester/decision so reconciliation can be bound and a later
 outcome can be paired with the gateway decision (M-07).
@@ -168,6 +178,19 @@ class Reconciler:
             if resolution not in ("executed", "not_executed"):
                 raise UnknownOutcomeError(
                     "resolution must be executed|not_executed")
+            # N-R3: bind the outcome to the signed evidence payload
+            # BEFORE any state/learning mutation.  The payload is
+            # inside the signed digest, so this field is what the
+            # signer actually attested; the bare argument is not.
+            payload_resolution = evidence.payload.get("resolution") \
+                if isinstance(evidence.payload, dict) else None
+            if payload_resolution != resolution:
+                raise UnknownOutcomeError(
+                    "reconciliation resolution is not bound to the "
+                    "signed evidence: payload resolution "
+                    f"{payload_resolution!r} != claimed resolution "
+                    f"{resolution!r} (N-R3; payload['resolution'] "
+                    "is mandatory and must match)")
             if evidence.subject_id != effect.effect_id:
                 raise UnknownOutcomeError(
                     "evidence subject does not match effect")
@@ -180,7 +203,9 @@ class Reconciler:
                 raise UnknownOutcomeError(
                     "reconciliation requires signature-verified evidence")
             # H-01: bind the signer to a registered identity that is
-            # authorised to attest this dispatch.
+            # authorised to attest this dispatch.  No field of ``u``
+            # is mutated until every refusal above/below has passed.
+            reconciled_by = None
             if self.principals is not None:
                 signer = self._evidence_signer(evidence)
                 if signer is None:
@@ -207,7 +232,8 @@ class Reconciler:
                         "principal bound to the dispatching adapter "
                         "or by a distinct attested human approver "
                         "(H-01)")
-                u.reconciled_by = signer.principal_id
+                reconciled_by = signer.principal_id
+            u.reconciled_by = reconciled_by
             u.reconciled = True
             u.resolution = resolution
             effect.status = "reconciled"

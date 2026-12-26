@@ -4,8 +4,8 @@
 - قراءة الحزمتين كاملتين (73 ملفًا)؛ مدقق v2: 50/50، مدقق v3: 179/179.
 - توليف وتصميم: 9 وثائق في docs/ (ROADMAP/GAPS/CONTRADICTIONS/LEARNING_AND_EVOLUTION
   + ARCHITECTURE/DESIGN_KERNEL/DESIGN_SHELL/DESIGN_LEARNING/DESIGN_METRICS).
-- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->23<!-- /docnum --> وحدة، <!-- docnum:src_lines -->7693<!-- /docnum --> سطر Python (`src/uaoxxx/`).
-- الاختبارات: <!-- docnum:tests -->291<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->81<!-- /docnum -->% (src+training، <!-- docnum:statements -->6136<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
+- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->23<!-- /docnum --> وحدة، <!-- docnum:src_lines -->8590<!-- /docnum --> سطر Python (`src/uaoxxx/`).
+- الاختبارات: <!-- docnum:tests -->321<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->81<!-- /docnum -->% (src+training، <!-- docnum:statements -->6543<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
 - تدقيق عدائي خارجي: 108 عيوب + قسم 9 (11) + قسم 10 (7، عاليان) + قسم 11 (6) وقسم 12 (6) وقسم 13 (4، منخفضة/معلوماتية: معرّف نشر محفوظ للمسارات الرسمية، محاكاة dry-run لدليل النضوج) عولجت محليًا باختبارات عدائية؛ Q-05/Q-06/R-06 واشتقاق معرّف النشر البرمجي حدود معلنة لا إصلاح. انظر docs/AUDIT_REMEDIATION.md. لا ادعاء مطلق بضمانات مركزية — إعادة فحص مستقلة بعد القسم 13 لم تحدث. أرقام دورات 4–6 ملوثة (T-05) وتحتاج إعادة قياس.
 - وثائق جذر: README/STATUS/SECURITY/METRICS/LEARNING/OWNER_QUESTIONS/PROGRESS/
   MILESTONES/CHANGELOG + pyproject.toml + kernel.lock + release-check.sh (يمرّ).
@@ -128,3 +128,13 @@ GitHub/HF. تحفظ: الميزات الحاسمة شبه حتمية لأن ال
 الخطير وسر HF_TOKEN على GitHub) يبقى عند المالك. الاختبارات 202/202
 (20 جديدة)، تغطية 81% مقاسة عندئذٍ (لقطة تاريخية). الحكم على كفاية هذا كله لإعادة فحص
 مستقلة، لا لهذا التقرير.
+
+بعد إعادة التدقيق (2026-12-26، N-R1..N-R10 على 6e70fae): ادعاءات
+291/291 وrelease-check والعبث السابقة كانت محلية/مشروطة وفشلت على
+المنشور — مصححة صراحة في STATUS وdocs/AUDIT_REMEDIATION.md.
+عولج محليًا: كاتب واحد flock وstatus قراءة-فقط، intent مدقّق قبل
+المحوّل، anchor مفقود يرفض الإقلاع وإعادة تحقق توقيعات المنح عند
+التحميل، resolution مربوطة بالدليل، pin في الكود، حفظ تزايدي
+(2.23→2.41ms على 3000 طلب)، latest المرفوض بالبوابة غير معتمد
+وقت التشغيل والنموذج تضييق فقط بلا ادعاء تحسين قرار. رفع HF
+و.github وحذف مكرر web على GitHub عند الأب/المالك.

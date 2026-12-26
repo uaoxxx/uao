@@ -1,10 +1,12 @@
 """Runtime loading of published model weights (comprehensive audit
-C-03/M-07): the orchestrator/domestic logistic models trained and
-published under ``artifacts/hf/model`` are actually loaded by the
-official runtime, verified, and used to *propose/rank* -- the kernel
-still decides (policy/authority/approval gates are unchanged and a
-model proposal can neither authorise a denied effect nor block an
-allowed one; disagreement is audited, see gateway.py).
+C-03/M-07, re-audit N-R4/N-R10): the orchestrator/domestic logistic
+models published under ``artifacts/hf/model`` are loaded by the
+official runtime only after verification, and their proposal can
+only *tighten* a gateway decision (see gateway.py): a model
+``reject`` proposal forces an additional distinct-human approval,
+while a model ``accept`` proposal can never authorise an effect
+policy denied.  This is a mechanical gate, not evidence that the
+model improves decisions; no such claim is made.
 
 Verification, in order, all fail-closed to a *declared* rules mode
 (``status()["model_mode"] == "rules"`` with a reason -- never silent):
@@ -14,20 +16,28 @@ Verification, in order, all fail-closed to a *declared* rules mode
    manifest without the ``signature`` field (the published format).
    A ``bundle_signature.json`` (signed bundle digest + file-hash map)
    is accepted as the alternative published format.
-3. If a pinned public key is present -- explicit parameter,
-   ``UAOXXX_PINNED_MODEL_KEY_HEX``, or a pinned-key file in the model
-   dir / manifests / parent dirs (``pinned_public_key.json``,
-   ``pinned_key.json``, ``signing_public_key.json``,
-   ``public_key.json``, ``pinned_public_key.txt``/``.pub``) -- the
-   manifest signer MUST equal it (H-07: self-signed bundles with a
-   substituted key are refused when a pin exists).
+3. The manifest signer MUST equal the pinned public key.  The pin
+   is the code constant ``PINNED_MODEL_PUBLIC_KEY_HEX`` below
+   (N-R4); the only overrides are an explicit parameter or
+   ``UAOXXX_PINNED_MODEL_KEY_HEX``.  Pin files inside (or beside)
+   the model directory are ignored entirely: deleting one changes
+   nothing and a forged in-bundle pin is never trusted.  An
+   explicit/env pin that is present but empty or malformed is a
+   declared rules mode, never a fallback to the code pin.
 4. Locate each role's *published* weights (``<role>/latest/
    weights.json``, ``latest/<role>/weights.json``, or a
    ``promotion.json`` pointing at a candidate) and check the exact
    file bytes against the signed manifest hash for that path.  A
    weights file not covered by the manifest is refused; an
    unpromoted candidate is never silently substituted for ``latest``.
-5. Parse the logistic weights (finite numbers, named features) and
+5. Promotion gate (N-R10): if ``manifests/promotion.json`` and/or
+   ``manifests/promotions/promotion-<candidate>.json`` declares the
+   project promotion gate rejected/refused/failed for the loaded
+   candidate, the bundle is refused (declared rules mode) -- a
+   gate-rejected ``latest`` is not adopted.  The single exception
+   is an explicit owner override ``UAOXXX_MODEL_OWNER_OVERRIDE=1``,
+   which is then documented in the reason and status.
+6. Parse the logistic weights (finite numbers, named features) and
    run inference locally -- no dependency on ``training/`` and no
    training of the kernel, ever.
 
@@ -49,10 +59,15 @@ ROLES = ("orchestrator", "domestic_model")
 _ROLE_ALIASES = {"domestic": "domestic_model",
                  "domestic_model": "domestic_model",
                  "orchestrator": "orchestrator"}
-_PINNED_NAMES = ("pinned_public_key.json", "pinned_key.json",
-                 "signing_public_key.json", "public_key.json",
-                 "pinned_public_key.txt", "pinned_public_key.pub",
-                 "pinned_key.txt")
+# N-R4: the model signing-key pin lives in code, not in the model
+# directory (a pin file beside the weights can be deleted or forged
+# by whoever can write the bundle).  This is the currently published
+# signer key, taken from
+# artifacts/hf/model/manifests/weights_manifest.json
+# (signature.public_key_hex).  Rotating it is a code change, or an
+# explicit parameter / UAOXXX_PINNED_MODEL_KEY_HEX override.
+PINNED_MODEL_PUBLIC_KEY_HEX = (
+    "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c")
 
 
 @dataclass
@@ -103,6 +118,8 @@ class ModelBundle:
     signer_public_key_hex: str | None = None
     pinned_key_source: str | None = None
     candidate: str | None = None
+    promotion_gate: str = "not_declared_rejected"
+    owner_override: bool = False
 
     def status(self) -> dict:
         return {
@@ -112,18 +129,23 @@ class ModelBundle:
             "model_candidate": self.candidate,
             "model_signer_public_key_hex": self.signer_public_key_hex,
             "model_pinned_key_source": self.pinned_key_source,
+            "model_promotion_gate": self.promotion_gate,
+            "model_owner_override": self.owner_override,
             "models_loaded": {
                 role: {"path": m.path, "sha256": m.sha256,
                        "decision_threshold": m.decision_threshold,
                        "candidate": m.candidate}
                 for role, m in sorted(self.models.items())},
-            "model_role": "propose_and_rank_only_kernel_decides",
+            "model_role": "tighten_only_model_gate_kernel_decides",
         }
 
     def propose(self, features: dict,
                 context: str | None = None) -> dict | None:
-        """Orchestrator+domestic proposal/ranking, or None in rules
-        mode.  Pure inference: this never authorises anything."""
+        """Orchestrator+domestic proposal, or None in rules mode.
+        Pure inference: this never authorises anything.  In the
+        gateway a ``reject`` proposal only tightens (it forces an
+        additional distinct-human approval); an ``accept`` proposal
+        never overrides a policy denial."""
         if self.mode != "weights" or not self.models:
             return None
         scores = {}
@@ -144,7 +166,7 @@ class ModelBundle:
                      "medium" if score >= primary.decision_threshold
                      else "low"),
             "candidate": self.candidate,
-            "role": "propose_only_kernel_decides",
+            "role": "tighten_only_kernel_decides",
         }
 
 
@@ -171,45 +193,107 @@ def _read_json(path: str):
 
 
 def _pinned_key(model_dir: str,
-                explicit: str | None) -> tuple[str | None, str | None]:
-    """(pinned hex|None, source|None).  A malformed pin file is a
-    hard failure signalled by returning ("", source)."""
-    if explicit:
-        return explicit.strip().lower(), "explicit parameter"
-    env = os.environ.get("UAOXXX_PINNED_MODEL_KEY_HEX")
-    if env:
-        return env.strip().lower(), "UAOXXX_PINNED_MODEL_KEY_HEX"
-    search_dirs = [model_dir, os.path.join(model_dir, "manifests"),
-                   os.path.dirname(os.path.abspath(model_dir)),
-                   os.path.dirname(os.path.dirname(
-                       os.path.abspath(model_dir)))]
-    for d in search_dirs:
-        for name in _PINNED_NAMES:
-            path = os.path.join(d, name)
-            if not os.path.isfile(path):
-                continue
-            try:
-                if name.endswith(".json"):
-                    obj = _read_json(path)
-                    if isinstance(obj, dict):
-                        for key in ("public_key_hex", "public_key",
-                                    "pinned_public_key_hex", "key"):
-                            if isinstance(obj.get(key), str):
-                                return obj[key].strip().lower(), path
-                    return "", path
-                text = open(path).read().strip()
-                # Accept bare hex or "ssh-ed25519 <b64>" style lines
-                # only when a 64-hex token is present.
-                for token in text.replace(":", " ").split():
-                    t = token.strip().lower()
-                    if len(t) == 64 and all(
-                            c in "0123456789abcdef" for c in t):
-                        return t, path
-                return "", path
-            except (OSError, ValueError):
-                return "", path
-    return None, None
+                explicit: str | None) -> tuple[str, str]:
+    """(pinned hex, source).  N-R4: the pin is the code constant
+    ``PINNED_MODEL_PUBLIC_KEY_HEX``; only an explicit parameter or
+    ``UAOXXX_PINNED_MODEL_KEY_HEX`` may override it.  Pin files in or
+    beside the model directory are ignored entirely (``model_dir``
+    is accepted only for signature compatibility).  An explicit/env
+    pin that is present but empty/malformed returns ("", source) --
+    a hard failure the caller turns into declared rules mode, never
+    a silent fallback to the code pin."""
+    del model_dir  # in-bundle pin files are never consulted (N-R4)
+    if explicit is not None:
+        return (explicit.strip().lower()
+                if isinstance(explicit, str) else ""), \
+            "explicit parameter"
+    if "UAOXXX_PINNED_MODEL_KEY_HEX" in os.environ:
+        return os.environ["UAOXXX_PINNED_MODEL_KEY_HEX"].strip().lower(), \
+            "UAOXXX_PINNED_MODEL_KEY_HEX"
+    return PINNED_MODEL_PUBLIC_KEY_HEX, \
+        "code-pinned constant PINNED_MODEL_PUBLIC_KEY_HEX (models.py)"
 
+
+_GATE_REJECTED_WORDS = ("rejected", "refused", "refuses", "failed",
+                        "failure", "denied", "not_passed", "not passed")
+
+
+def _gate_declares_rejected(gate) -> str | None:
+    """Why-string if a promotion-gate record declares rejection.
+
+    Handles the published shape (``promotion_gate`` with per-set
+    evaluations carrying ``passed: false`` and a note saying the gate
+    refuses the basis) and plain status shapes
+    (``{"status": "rejected"}``, ``{"passed": false}``).  An explicit
+    overall ``passed: true`` wins over failing sub-evaluations."""
+    if isinstance(gate, str):
+        low = gate.strip().lower()
+        return gate if any(w in low for w in _GATE_REJECTED_WORDS) \
+            else None
+    if not isinstance(gate, dict):
+        return None
+    for key in ("status", "decision", "result", "verdict", "outcome"):
+        value = gate.get(key)
+        if isinstance(value, str) and any(
+                w in value.strip().lower()
+                for w in _GATE_REJECTED_WORDS):
+            return f"gate {key}={value!r}"
+    if gate.get("passed") is False:
+        reasons = gate.get("reasons")
+        detail = ("; ".join(str(r) for r in reasons)
+                  if isinstance(reasons, list) and reasons else "")
+        return "gate passed=false" + (f" ({detail})" if detail else "")
+    if gate.get("passed") is True:
+        return None
+    for key, value in gate.items():
+        if isinstance(value, dict) and value.get("passed") is False:
+            reasons = value.get("reasons")
+            detail = ("; ".join(str(r) for r in reasons)
+                      if isinstance(reasons, list) and reasons else "")
+            return (f"gate evaluation {key!r} passed=false"
+                    + (f" ({detail})" if detail else ""))
+    note = gate.get("note")
+    if isinstance(note, str) and any(
+            w in note.lower() for w in
+            ("gate refuses", "gate rejected", "gate refuses this",
+             "refuses this basis")):
+        return f"gate note declares refusal: {note}"
+    return None
+
+
+def _promotion_gate_rejection(model_dir: str,
+                              candidate: str | None
+                              ) -> tuple[str, str] | None:
+    """(record relpath, why) if a promotion record declares the
+    project gate rejected for ``candidate`` (N-R10), else None.
+    Records naming a different candidate do not apply; a record
+    naming no candidate is read as describing the loaded latest."""
+    rels = [os.path.join("manifests", "promotion.json")]
+    if candidate:
+        rels.append(os.path.join(
+            "manifests", "promotions",
+            f"promotion-{candidate}.json"))
+    for rel in rels:
+        path = os.path.join(model_dir, rel)
+        if not os.path.isfile(path):
+            continue
+        try:
+            record = _read_json(path)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        record_candidate = record.get("candidate")
+        if candidate and isinstance(record_candidate, str) \
+                and record_candidate != candidate:
+            continue
+        for key in ("promotion_gate", "gate", "gate_status",
+                    "promotion_gate_status", "gate_decision"):
+            if key in record:
+                why = _gate_declares_rejected(record[key])
+                if why:
+                    return rel, why
+    return None
 
 def _manifest_entries(manifest: dict) -> dict:
     """path -> sha256 from either published manifest shape."""
@@ -392,19 +476,20 @@ def load_model_bundle(model_dir: str | None,
     bundle.signer_public_key_hex = signer
     pinned, source = _pinned_key(model_dir, pinned_public_key_hex)
     bundle.pinned_key_source = source
-    if pinned is not None:
-        if len(pinned) != 64 or any(
-                c not in "0123456789abcdef" for c in pinned):
-            bundle.reason = (f"pinned model key from {source} is "
-                             "malformed; refusing weights, kernel "
-                             "decides by policy rules")
-            return bundle
-        if pinned != signer:
-            bundle.reason = (
-                "weights manifest signer does not match the pinned "
-                f"public key from {source} (H-07); refusing weights, "
-                "kernel decides by policy rules")
-            return bundle
+    # N-R4: there is always a pin (code constant by default); an
+    # empty/malformed explicit or env pin is declared rules mode.
+    if len(pinned) != 64 or any(
+            c not in "0123456789abcdef" for c in pinned):
+        bundle.reason = (f"pinned model key from {source} is "
+                         "empty or malformed; refusing weights, "
+                         "kernel decides by policy rules")
+        return bundle
+    if pinned != signer:
+        bundle.reason = (
+            "weights manifest signer does not match the pinned "
+            f"public key from {source} (N-R4/H-07); refusing "
+            "weights, kernel decides by policy rules")
+        return bundle
     models: dict[str, LogisticModel] = {}
     missing = []
     for role in ROLES:
@@ -449,18 +534,48 @@ def load_model_bundle(model_dir: str | None,
             "unpromoted candidates are not substituted -- kernel "
             "decides by policy rules")
         return bundle
-    bundle.models = models
-    bundle.mode = "weights"
     bundle.candidate = next(
         (m.candidate for m in models.values() if m.candidate), None) \
         or (manifest.get("candidate")
             if isinstance(manifest.get("candidate"), str) else None)
+    # N-R10: a latest the project's own promotion gate rejected is
+    # not adopted, unless the owner explicitly overrides.
+    rejection = _promotion_gate_rejection(model_dir, bundle.candidate)
+    if rejection is not None:
+        record_rel, why = rejection
+        gate_detail = (
+            f"promotion gate rejected candidate "
+            f"{bundle.candidate!r} ({why}; declared in "
+            f"{record_rel})")
+        if os.environ.get("UAOXXX_MODEL_OWNER_OVERRIDE", "").strip() \
+                == "1":
+            bundle.promotion_gate = "rejected_owner_override"
+            bundle.owner_override = True
+            bundle.models = models
+            bundle.mode = "weights"
+            bundle.reason = (
+                "verified published weights loaded under explicit "
+                "owner override UAOXXX_MODEL_OWNER_OVERRIDE=1 "
+                "despite " + gate_detail + " -- this is an owner "
+                "override, not a gate pass; the model can only "
+                "tighten gateway decisions, kernel decides")
+            if missing:
+                bundle.reason += \
+                    f"; roles missing: {', '.join(missing)}"
+            return bundle
+        bundle.promotion_gate = "rejected"
+        bundle.reason = (
+            gate_detail + "; refusing gate-rejected latest, kernel "
+            "decides by policy rules (set "
+            "UAOXXX_MODEL_OWNER_OVERRIDE=1 for an explicit, "
+            "documented owner override)")
+        return bundle
+    bundle.models = models
+    bundle.mode = "weights"
     bundle.reason = (
-        "verified published weights loaded (signed manifest"
-        + (", pinned key matched" if pinned else
-           ", no pinned key present -- signer is self-asserted, "
-           "declared limit H-07")
-        + "); models propose/rank only, kernel decides")
+        "verified published weights loaded (signed manifest, "
+        f"pinned key matched via {source}); the model can only "
+        "tighten gateway decisions, kernel decides")
     if missing:
         bundle.reason += f"; roles missing: {', '.join(missing)}"
     return bundle

@@ -569,7 +569,7 @@ class TestUnknownOutcome(unittest.TestCase):
         with self.assertRaises(UnknownOutcomeError):
             k.reconciler.reconcile(e, wrong, "executed")
         # Signed for this effect: reconciles.
-        good = Evidence("ev3", "receipt", e.effect_id, {"tx": "1"})
+        good = Evidence("ev3", "receipt", e.effect_id, {"tx": "1", "resolution": "executed"})
         good = good.with_verification(
             bob_key.public_key_hex, bob_key.sign(good.signing_message()))
         self.assertTrue(good.verified)

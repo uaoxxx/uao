@@ -559,8 +559,12 @@ def build_reconcile_payload(signer_key: ActorKey, signer: Principal,
     """Evidence signed by an adapter-bound principal or a distinct
     attested human (H-01); the kernel refuses any other signer."""
     from .categories import Evidence
-    ev = Evidence(uuid.uuid4().hex, kind, effect_id,
-                  payload or {"resolution": resolution})
+    # N-R3: the signed payload itself carries the resolution, and
+    # the builder forces it to the claimed one before signing --
+    # a caller payload cannot smuggle a different outcome.
+    merged = dict(payload or {})
+    merged["resolution"] = resolution
+    ev = Evidence(uuid.uuid4().hex, kind, effect_id, merged)
     ev = ev.with_verification(
         signer_key.public_key_hex,
         signer_key.sign(ev.signing_message()))

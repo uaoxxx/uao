@@ -11,7 +11,10 @@ Bind host/port default to UAOXXX_BIND_HOST / UAOXXX_PORT, else
 UAOXXX_HTTP_BASE_URL, UAOXXX_WEBHOOK_URL, UAOXXX_OPENAI_BASE_URL,
 UAOXXX_OPENAI_MODEL, OPENAI_API_KEY.
 
-Durable state (P-04/C-02/C-05): serve/demo/status default to a
+Durable state (P-04/C-02/C-05, reaudit N-R1): serve/demo default
+to a single-writer durable state (exclusive flock; a second writer
+is refused), while ``status`` opens it READ-ONLY and writes
+nothing.  All default to a
 durable SQLite state file (``--state-path``, else
 ``UAOXXX_STATE_PATH``, else
 ``~/.local/state/uaoxxx/gateway-state.sqlite3``) holding the FULL
@@ -50,7 +53,7 @@ from .client import ActorKey, enroll_principal, grant_authority, sign_request
 from .kernel import Kernel, official_kernel
 from .kernel_lock import kernel_fingerprint, write_lock, verify_lock
 
-def _kernel(args) -> Kernel:
+def _kernel(args, read_only: bool = False) -> Kernel:
     """Official-run-path kernel (P-04/S-01): durable state and a
     persisted-or-explicit deployment_id by default; ephemeral is
     an explicit opt-in with a random per-process deployment_id."""
@@ -73,7 +76,8 @@ def _kernel(args) -> Kernel:
             ephemeral=True, **common)
     return official_kernel(
         state_path=getattr(args, "state_path", None),
-        deployment_id=getattr(args, "deployment_id", None), **common)
+        deployment_id=getattr(args, "deployment_id", None),
+        read_only=read_only, **common)
 
 def _demo(kernel: Kernel | None = None) -> dict:
     k = kernel if kernel is not None else official_kernel(ephemeral=True)
@@ -127,6 +131,8 @@ def _serve(args) -> int:
         srv.serve_forever()
     except KeyboardInterrupt:
         srv.shutdown()
+    finally:
+        kernel.close()  # release the single-writer flock (N-R1)
     return 0
 
 def main(argv=None) -> int:
@@ -193,14 +199,22 @@ def main(argv=None) -> int:
                          "(default: UAOXXX_API_TOKEN)")
     args = p.parse_args(argv)
     if args.cmd == "status":
-        print(json.dumps(_kernel(args).status(), indent=2))
-    elif args.cmd == "demo":
+        # N-R1: status is truly read-only -- it never writes the
+        # chain/anchor/state and cannot disturb a live serve writer.
+        k = _kernel(args, read_only=not getattr(args, "ephemeral", False))
         try:
-            print(json.dumps(_demo(_kernel(args)), indent=2,
-                             ensure_ascii=False))
+            print(json.dumps(k.status(), indent=2))
+        finally:
+            k.close()
+    elif args.cmd == "demo":
+        k = _kernel(args)
+        try:
+            print(json.dumps(_demo(k), indent=2, ensure_ascii=False))
         except ValueError as e:
             print(f"error: {e}", file=sys.stderr)
             return 2
+        finally:
+            k.close()
     elif args.cmd == "kernel-fingerprint":
         print(kernel_fingerprint())
     elif args.cmd == "kernel-lock":

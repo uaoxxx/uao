@@ -330,6 +330,7 @@ def _resolve_kernel_lock(explicit: str | None) -> str | None:
 def official_kernel(state_path: str | None = None,
                     deployment_id: str | None = None,
                     ephemeral: bool = False,
+                    read_only: bool = False,
                     model_dir: str | None = None,
                     pinned_model_key_hex: str | None = None,
                     kernel_lock_path: str | None = None,
@@ -392,7 +393,8 @@ def official_kernel(state_path: str | None = None,
             or ("dep-ephemeral-" + uuid.uuid4().hex)
         return Kernel(deployment_id=dep, **common, **kwargs)
     return Kernel(state_path=state_path or default_state_path(),
-                  deployment_id=deployment_id, **common, **kwargs)
+                  deployment_id=deployment_id, read_only=read_only,
+                  **common, **kwargs)
 
 class Kernel:
     abi = KERNEL_ABI
@@ -403,7 +405,8 @@ class Kernel:
                  deployment_id: str | None = None,
                  model_dir: str | None = None,
                  pinned_model_key_hex: str | None = None,
-                 kernel_lock_verified: bool | None = None):
+                 kernel_lock_verified: bool | None = None,
+                 read_only: bool = False):
         # R-01/S-01: explicit deployment id wins (arg, then env).
         # With a state store it is persisted (or a random one is
         # generated and persisted) below; only without either does
@@ -421,6 +424,18 @@ class Kernel:
         self._anchor_warning: str | None = None
         self._legacy_state = False
         self._consumed_outcome_nonces: set[str] = set()
+        # N-R1: read-only kernels (uaoxxx status) never write state,
+        # chain or anchor and refuse every mutation/execution.
+        self.read_only = read_only
+        self._state_file_missing = False
+        # N-R2 provenance: signatures that authorised each registry
+        # entry, persisted in the snapshot and re-verified at load.
+        self._enrollment_signatures: dict[str, str | None] = {}
+        self._authority_provenance: dict[str, dict] = {}
+        # N-R5 incremental learning persistence trackers.
+        self._persisted_decision_hashes: dict[str, str] = {}
+        self._persisted_record_hashes: dict[str, str] = {}
+        self._persisted_outcome_keys: set[tuple] = set()
         # P-06: private registries; public access is read-only views.
         self._principals: dict[str, Principal] = {}
         self._authorities: dict[str, Authority] = {}
@@ -464,40 +479,53 @@ class Kernel:
         state_path = state_path or \
             os.environ.get("UAOXXX_STATE_PATH") or None
         self.state_path = state_path
-        self.state_store = GatewayStateStore(state_path) \
-            if state_path else None
+        if read_only and state_path and not os.path.isfile(state_path):
+            # Diagnostic on a never-booted deployment: report fresh
+            # state, create nothing (N-R1).
+            self._state_file_missing = True
+            self.state_store = None
+        else:
+            self.state_store = GatewayStateStore(
+                state_path, read_only=read_only) if state_path else None
         if anchor_path is None and state_path:
             anchor_path = state_path + ".anchor.json"
         self.anchor = ExternalAnchor(path=anchor_path)
         self.anchor.extra_provider = lambda: {
             "state_sha256": self._last_state_digest,
             "deployment_id": self._deployment_id}
-        restored = False
-        if self.state_store is not None:
-            self._deployment_id = self.state_store.deployment_id(
-                self._deployment_id)
-            if self._deployment_id_source is None:
-                self._deployment_id_source = "persisted_state_store"
-            snapshot, chain, digest = \
-                self.state_store.load_security_state()
-            if snapshot is not None:
-                self._verify_anchor_at_boot(chain, digest)
-                self._restore_snapshot(snapshot)
-                self.audit.entries = list(chain.entries)
-                self._last_state_digest = digest
-                restored = True
-            elif self.state_store.has_prior_activity():
-                # C-05 legacy file: consumption exists but no
-                # security snapshot (pre-remediation format).  A
-                # fresh genesis here would silently take over a
-                # served deployment, so genesis is refused and
-                # status declares the legacy state.
-                self._legacy_state = True
-                self._anchor_warning = (
-                    "legacy state file has gateway consumption but "
-                    "no security snapshot; genesis refused (C-05) -- "
-                    "start a fresh state file or restore from a "
-                    "post-remediation snapshot")
+        try:
+            restored = False
+            if self.state_store is not None:
+                self._deployment_id = self.state_store.deployment_id(
+                    self._deployment_id)
+                if self._deployment_id_source is None:
+                    self._deployment_id_source = "persisted_state_store"
+                snapshot, chain, digest, learning_state = \
+                    self.state_store.load_security_state()
+                if snapshot is not None:
+                    self._verify_anchor_at_boot(chain, digest)
+                    self._restore_snapshot(snapshot, chain, learning_state)
+                    self.audit.entries = list(chain.entries)
+                    self._last_state_digest = digest
+                    restored = True
+                elif self.state_store.has_prior_activity():
+                    # C-05 legacy file: consumption exists but no
+                    # security snapshot (pre-remediation format).  A
+                    # fresh genesis here would silently take over a
+                    # served deployment, so genesis is refused and
+                    # status declares the legacy state.
+                    self._legacy_state = True
+                    self._anchor_warning = (
+                        "legacy state file has gateway consumption but "
+                        "no security snapshot; genesis refused (C-05) -- "
+                        "start a fresh state file or restore from a "
+                        "post-remediation snapshot")
+        except BaseException:
+            # Failed boot must not leak the single-writer flock.
+            if self.state_store is not None:
+                self.state_store.close()
+                self.state_store = None
+            raise
         # Wire the live registries into every component that must
         # authenticate against them rather than trust the caller.
         self.approvals.deployment_id_getter = lambda: self.deployment_id
@@ -523,6 +551,7 @@ class Kernel:
             attested_by=self.attested_by)
         self.gateway.deployment_id_getter = lambda: self.deployment_id
         self.gateway.admin_principal_id = self.admin_principal_id
+        self.gateway.read_only = read_only
         # C-03: verified published weights, or declared rules mode.
         if model_dir is None:
             model_dir = os.environ.get("UAOXXX_MODEL_DIR") or None
@@ -530,48 +559,63 @@ class Kernel:
             model_dir, pinned_public_key_hex=pinned_model_key_hex)
         self.gateway.model_bundle = self.model_bundle
         self.fingerprint = kernel_fingerprint()
-        if self.state_store is not None:
+        if self.state_store is not None and not read_only:
             # C-02: every audited mutation persists snapshot+chain+
             # anchor before the operation returns (coalesced under
             # concurrency, see _persist).
-            self.audit.on_append = lambda _e: self._persist()
+            # Audit appends mark dirty only; explicit persist points
+            # (registry wrappers, gateway intent/finally, signed
+            # official operations) write before returning, so one
+            # submit is intent-persist + final-persist, not a full
+            # snapshot per audit entry (N-R5).
+            self.audit.on_append = lambda _e: self._mark_persist_dirty()
             self.approvals.on_change = self._persist
             self.learning.on_change = self._persist
             self.gateway.persist_callback = self._persist
-        self.audit.append("kernel_boot", "kernel",
-                          {"abi": self.abi,
-                           "fingerprint": self.fingerprint,
-                           "deployment_id": self.deployment_id,
-                           "deployment_id_source":
-                               self.deployment_id_source,
-                           "durable_state": bool(self.state_store),
-                           "restored_security_state": restored,
-                           "principals_restored":
-                               len(self._principals) if restored else 0,
-                           "model_mode": self.model_bundle.mode,
-                           "kernel_lock_verified":
-                               self.kernel_lock_verified})
-        if self.state_store is None:
+        if not read_only:
+            self.audit.append("kernel_boot", "kernel",
+                              {"abi": self.abi,
+                               "fingerprint": self.fingerprint,
+                               "deployment_id": self.deployment_id,
+                               "deployment_id_source":
+                                   self.deployment_id_source,
+                               "read_only": self.read_only,
+                "state_file_missing": self._state_file_missing,
+                "durable_state": bool(self.state_store),
+                               "restored_security_state": restored,
+                               "principals_restored":
+                                   len(self._principals) if restored else 0,
+                               "model_mode": self.model_bundle.mode,
+                               "kernel_lock_verified":
+                                   self.kernel_lock_verified})
+        if self.state_store is None and not read_only:
             self.anchor.anchor(self.audit)
+        elif self.state_store is not None and not read_only:
+            self._persist()  # boot entry + snapshot + anchor durable
         if genesis_admin is not None:
             self.register_principal(genesis_admin, genesis=True)
 
     # -- durable security state (C-02/C-05/H-12) ----------------------
     def _verify_anchor_at_boot(self, chain, digest) -> None:
-        """Anchor beside the state file must be a prefix of the
-        stored chain; truncation/rollback/tamper refuses boot.
-        A missing anchor is announced (status) and re-created."""
+        """Anchor must exist and be a prefix of the stored chain.
+
+        N-R2: a MISSING or empty anchor on an existing persisted
+        deployment refuses boot -- it is not a warning.  Deleting
+        the anchor was exactly how tail truncation and snapshot
+        tampering were laundered in the reaudit.  Recovery is an
+        owner decision (restore the anchor from backup, or start a
+        fresh state file); the kernel never silently re-anchors."""
         if not self.anchor.path or not os.path.exists(self.anchor.path):
-            self._anchor_warning = (
-                "anchor file missing at boot for a persisted "
-                "deployment; chain+snapshot verified against the "
-                "state store only and a new anchor was written "
-                "(H-12) -- investigate anchor deletion")
-            return
+            raise AuditError(
+                "anchor file missing for an existing persisted "
+                "deployment; boot refused (N-R2) -- restore "
+                f"{self.anchor.path!r} from backup or start a fresh "
+                "state file; refusing to silently re-anchor")
         snap = self.anchor.load()  # raises AuditError if malformed
         if snap is None:
-            self._anchor_warning = "anchor file empty at boot (H-12)"
-            return
+            raise AuditError(
+                "anchor file empty for an existing persisted "
+                "deployment; boot refused (N-R2)")
         if snap.get("deployment_id") not in (None, self._deployment_id):
             raise AuditError(
                 "anchor deployment_id does not match state store "
@@ -594,13 +638,47 @@ class Kernel:
                 "(tamper; boot refused, C-02/C-05)")
 
     def _snapshot(self) -> dict:
+        """Small core security snapshot (N-R5).
+
+        Learning decisions/outcomes/records are NOT in here any more:
+        they persist incrementally by id (store learning tables).
+        The reconciler section keeps only unreconciled unknowns,
+        their dispatch meta and adapter bindings -- seen-idempotency
+        history is already durable in the fingerprint table.  Every
+        principal/authority carries the signature that authorised
+        it (N-R2 provenance), re-verified at load."""
         with self._registry_lock:
+            rec_unknown = [{
+                "effect_id": u.effect_id,
+                "idempotency_key": u.idempotency_key,
+                "reason": u.reason, "created_at": u.created_at,
+                "retry_count": u.retry_count,
+                "reconciled": u.reconciled,
+                "resolution": u.resolution,
+                "adapter_name": u.adapter_name,
+                "principal_id": u.principal_id,
+                "decision_id": u.decision_id,
+                "reconciled_by": u.reconciled_by}
+                for u in self.reconciler._unknown.values()]
+            unknown_ids = {u["effect_id"] for u in rec_unknown
+                           if not u["reconciled"]}
+            rec = {"unknown": rec_unknown,
+                   "dispatch": self.reconciler._dispatch,
+                   "adapter_bindings":
+                       self.reconciler.adapter_bindings}
+            now = time.time()
+            approvals = [a for a in self.approvals.snapshot()
+                         if not a.get("used")
+                         and float(a.get("expires_at", 0)) > now]
             return {
-                "version": 1,
+                "version": 2,
                 "deployment_id": self._deployment_id,
                 "admin_principal_id": self.admin_principal_id,
-                "principals": [_principal_dict(p) for p in
-                               self._principals.values()],
+                "principals": [
+                    {**_principal_dict(p),
+                     "enrollment_signature_hex":
+                         self._enrollment_signatures.get(p.principal_id)}
+                    for p in self._principals.values()],
                 "authorities": [{
                     "authority_id": a.authority_id,
                     "principal_id": a.principal_id,
@@ -609,17 +687,25 @@ class Kernel:
                     "expires_at": a.expires_at, "budget": a.budget,
                     "max_depth": a.max_depth,
                     "max_calls": a.max_calls,
-                    "risk_ceiling": a.risk_ceiling}
+                    "risk_ceiling": a.risk_ceiling,
+                    "provenance": dict(
+                        self._authority_provenance.get(
+                            a.authority_id, {}))}
                     for a in self._authorities.values()],
                 "attested_human_ids": dict(self._attested_human_ids),
                 "attested_by": dict(self._attested_by),
-                "approvals": self.approvals.snapshot(),
+                "approvals": approvals,
                 "inbox": self.inbox.snapshot(),
-                "reconciler": self.reconciler.snapshot(),
-                "learning": self.learning.snapshot(),
+                "reconciler": {
+                    "unknown": rec["unknown"],
+                    "seen_idempotency": {},
+                    "dispatch": {k: v for k, v in
+                                 rec["dispatch"].items()
+                                 if k in unknown_ids},
+                    "adapter_bindings": rec["adapter_bindings"]},
                 "evolution_steps": [dict(vars(s)) for s in
-                                    self.evolution.steps],
-                "metrics": {k: list(v) for k, v in
+                                    self.evolution.steps][-100:],
+                "metrics": {k: list(v)[-200:] for k, v in
                             self.metrics.samples.items()},
                 "policy": {
                     "known_operations":
@@ -640,20 +726,169 @@ class Kernel:
                     sorted(self._consumed_outcome_nonces)[-10000:],
             }
 
-    def _restore_snapshot(self, snap: dict) -> None:
-        if snap.get("version") != 1:
+    def _verify_snapshot_provenance(self, snap, chain) -> None:
+        """N-R2: re-verify every grant/enrollment signature against
+        the genesis admin key at load.  Raising max_calls (or any
+        authority/principal field) in the snapshot and recomputing
+        its plain sha256 therefore fails boot even with the anchor
+        deleted -- and a missing anchor already refused earlier.
+        The admin itself is bound to the genesis_enrollment audit
+        entry, so swapping the admin key in the snapshot fails."""
+        admin_id = snap.get("admin_principal_id")
+        principals = {}
+        for row in snap.get("principals", []):
+            principals[row["principal_id"]] = Principal(
+                row["principal_id"], row["kind"],
+                row.get("human_identity_id"),
+                row.get("public_key_ed25519"))
+        if admin_id is None:
+            if principals:
+                raise AuditError(
+                    "snapshot has principals but no genesis admin "
+                    "(fail closed, N-R2)")
+            return
+        admin = principals.get(admin_id)
+        if admin is None or not admin.public_key_ed25519:
             raise AuditError(
-                f"security snapshot version {snap.get('version')!r} "
+                "snapshot admin missing/keyless (fail closed, N-R2)")
+        genesis = [e for e in chain.entries
+                   if e.event == "genesis_enrollment"]
+        if not genesis:
+            raise AuditError(
+                "snapshot admin has no genesis_enrollment audit "
+                "entry (fail closed, N-R2)")
+        recorded = genesis[0].detail.get("principal", {})
+        if recorded.get("principal_id") != admin_id or \
+                recorded.get("public_key_ed25519") != \
+                admin.public_key_ed25519:
+            raise AuditError(
+                "snapshot admin does not match the genesis audit "
+                "entry (admin substitution refused, N-R2)")
+        authorities = {}
+        for row in snap.get("authorities", []):
+            authorities[row["authority_id"]] = Authority(
+                row["authority_id"], row["principal_id"],
+                frozenset(row["operations"]),
+                frozenset(row["resources"]), row["expires_at"],
+                row["budget"], row["max_depth"], row["max_calls"],
+                row["risk_ceiling"])
+        # Enrollment-carried authorities, by principal.
+        carried = {}
+        for row in snap.get("authorities", []):
+            prov = row.get("provenance") or {}
+            if prov.get("source") == "enrollment":
+                carried[row["principal_id"]] = \
+                    authorities[row["authority_id"]]
+        for row in snap.get("principals", []):
+            pid = row["principal_id"]
+            if pid == admin_id:
+                continue
+            sig = row.get("enrollment_signature_hex")
+            msg = enrollment_signing_message(
+                principals[pid], carried.get(pid),
+                deployment_id=self._deployment_id)
+            if not sig or not verify_ed25519(
+                    admin.public_key_ed25519, msg, sig):
+                raise AuditError(
+                    f"enrollment signature for principal {pid!r} "
+                    "does not verify against the genesis admin at "
+                    "load (snapshot tamper; boot refused, N-R2)")
+        for row in snap.get("authorities", []):
+            auth = authorities[row["authority_id"]]
+            if auth.principal_id not in principals:
+                raise AuditError(
+                    "snapshot authority for unregistered principal "
+                    "(fail closed, N-R2)")
+            prov = row.get("provenance") or {}
+            source, sig = prov.get("source"), prov.get("signature_hex")
+            if source == "grant":
+                nonce = prov.get("nonce")
+                msg = grant_signing_message(
+                    auth.principal_id, sorted(auth.operations),
+                    sorted(auth.resources), auth.budget,
+                    auth.expires_at, auth.max_depth, auth.max_calls,
+                    auth.risk_ceiling, authority_id=auth.authority_id,
+                    nonce=nonce, deployment_id=self._deployment_id)
+                if not nonce or not sig or not verify_ed25519(
+                        admin.public_key_ed25519, msg, sig):
+                    raise AuditError(
+                        f"grant signature for authority "
+                        f"{auth.authority_id!r} does not verify at "
+                        "load (snapshot tamper, e.g. raised "
+                        "max_calls; boot refused, N-R2)")
+                if self.state_store is not None and not \
+                        self.state_store.grant_nonce_consumed(nonce):
+                    raise AuditError(
+                        "grant nonce not in consumed-nonce table "
+                        "(snapshot tamper; boot refused, N-R2)")
+            elif source == "register_authority":
+                msg = authority_signing_message(
+                    auth, deployment_id=self._deployment_id)
+                if not sig or not verify_ed25519(
+                        admin.public_key_ed25519, msg, sig):
+                    raise AuditError(
+                        f"authority registration signature for "
+                        f"{auth.authority_id!r} does not verify at "
+                        "load (boot refused, N-R2)")
+            elif source == "enrollment":
+                # Verified with the principal enrollment above; the
+                # carried signature must be that same signature.
+                prow = next(r for r in snap["principals"]
+                            if r["principal_id"] == auth.principal_id)
+                if sig != prow.get("enrollment_signature_hex"):
+                    raise AuditError(
+                        "enrollment-carried authority signature "
+                        "mismatch (boot refused, N-R2)")
+            elif source == "genesis":
+                if auth.principal_id != admin_id:
+                    raise AuditError(
+                        "genesis authority for non-admin principal "
+                        "(boot refused, N-R2)")
+            else:
+                raise AuditError(
+                    f"authority {auth.authority_id!r} has no signed "
+                    "provenance in snapshot (boot refused, N-R2)")
+        for pid, hid in snap.get("attested_human_ids", {}).items():
+            p = principals.get(pid)
+            if p is None or p.human_identity_id != hid:
+                raise AuditError(
+                    "attested human identity does not match the "
+                    "enrolled principal (boot refused, N-R2)")
+            by = snap.get("attested_by", {}).get(pid)
+            if by not in (admin_id, pid if pid == admin_id else None):
+                raise AuditError(
+                    "human attestation not by the genesis admin "
+                    "(boot refused, N-R2)")
+
+    def _restore_snapshot(self, snap: dict, chain=None,
+                          learning_state: dict | None = None) -> None:
+        version = snap.get("version")
+        if version not in (1, 2):
+            raise AuditError(
+                f"security snapshot version {version!r} "
                 "unsupported (fail closed)")
         if snap.get("deployment_id") not in (None, self._deployment_id):
             raise AuditError(
                 "security snapshot deployment_id mismatch (fail "
                 "closed)")
+        if version == 2:
+            # N-R2: signatures, not the plain snapshot sha256, are
+            # the authority for registry contents.
+            self._verify_snapshot_provenance(snap, chain)
+        # version 1 (pre-reaudit snapshot, no provenance): accepted
+        # only because a present anchor already bound its digest at
+        # boot (missing anchor refused above); the next persist
+        # rewrites it as version 2.  Declared migration limit.
         self._principals.clear()
+        self._enrollment_signatures.clear()
         for row in snap.get("principals", []):
+            row = dict(row)
+            self._enrollment_signatures[row["principal_id"]] = \
+                row.pop("enrollment_signature_hex", None)
             p = Principal(**row)
             self._principals[p.principal_id] = p
         self._authorities.clear()
+        self._authority_provenance.clear()
         for row in snap.get("authorities", []):
             a = Authority(row["authority_id"], row["principal_id"],
                           frozenset(row["operations"]),
@@ -662,6 +897,8 @@ class Kernel:
                           row["max_depth"], row["max_calls"],
                           row["risk_ceiling"])
             self._authorities[a.authority_id] = a
+            self._authority_provenance[a.authority_id] = dict(
+                row.get("provenance") or {})
         self.admin_principal_id = snap.get("admin_principal_id")
         if self.admin_principal_id is not None and \
                 self.admin_principal_id not in self._principals:
@@ -675,7 +912,10 @@ class Kernel:
         self.approvals.restore(snap.get("approvals", []))
         self.inbox.restore(snap.get("inbox", []))
         self.reconciler.restore(snap.get("reconciler", {}))
-        self.learning.restore(snap.get("learning", {}))
+        learning = learning_state if learning_state is not None \
+            else snap.get("learning", {})
+        self.learning.restore(learning or {})
+        self._seed_learning_persist_trackers()
         from .evolution import EvolutionStep
         self.evolution.steps = [EvolutionStep(**row) for row in
                                 snap.get("evolution_steps", [])]
@@ -707,14 +947,40 @@ class Kernel:
         self._consumed_outcome_nonces = set(
             snap.get("consumed_outcome_nonces", []))
 
+    def _seed_learning_persist_trackers(self) -> None:
+        self._persisted_decision_hashes = {
+            did: hashlib.sha256(canonical_json(d)).hexdigest()
+            for did, d in self.learning.decisions.items()}
+        self._persisted_record_hashes = {
+            rid: hashlib.sha256(
+                canonical_json(dict(vars(r)))).hexdigest()
+            for rid, r in self.learning.records.items()}
+        self._persisted_outcome_keys = {
+            (o.get("decision_id"), o.get("at"))
+            for o in self.learning.outcomes}
+
+    def _learning_delta(self):
+        """(delta, commit_fn): only rows changed since last persist,
+        via learning dirty tracking -- O(changed), not O(history)
+        (N-R5; hashing every decision per request was the growth)."""
+        delta, token = self.learning.peek_dirty_rows()
+        return delta, lambda: self.learning.clear_dirty_rows(token)
+
+    def _mark_persist_dirty(self) -> None:
+        with self._persist_cond:
+            self._persist_dirty = True
+
     def _persist(self) -> None:
-        """Persist snapshot+chain+anchor (durable mode only).
+        """Persist core snapshot+new chain entries+learning delta.
 
         Concurrent callers coalesce: one thread writes while others
-        mark dirty and return; the writer loops until clean, so the
-        durable state always catches up to the latest audited
-        mutation without serialising every gateway thread on fsync
-        (C-01).  Single-threaded callers persist synchronously."""
+        mark dirty and return; the writer loops until clean (C-01).
+        Incremental (N-R5): audit rows append-only, learning rows
+        upserted by id only when changed, core snapshot is small --
+        per-request cost is ~constant in total history."""
+        if self.read_only:
+            raise AuditError(
+                "read-only kernel cannot persist state (N-R1)")
         if self.state_store is None:
             return
         with self._persist_cond:
@@ -728,8 +994,11 @@ class Kernel:
                     self._persist_dirty = False
                 chain_copy = AuditChain()
                 chain_copy.entries = list(self.audit.entries)
+                delta, commit_delta = self._learning_delta()
                 digest = self.state_store.save_security_state(
-                    self._snapshot(), chain_copy)
+                    self._snapshot(), chain_copy,
+                    learning_delta=delta)
+                commit_delta()
                 self._last_state_digest = digest
                 self.anchor.anchor(chain_copy)
                 with self._persist_cond:
@@ -741,10 +1010,12 @@ class Kernel:
                 self._persist_cond.notify_all()
 
     def close(self) -> None:
-        """Final persist, then close the durable state store."""
+        """Final persist (writer only), then close the state store
+        and release the single-writer flock (N-R1)."""
         if self.state_store is not None:
             try:
-                self._persist()
+                if not self.read_only:
+                    self._persist()
             finally:
                 self.audit.on_append = None
                 self.approvals.on_change = None
@@ -864,6 +1135,7 @@ class Kernel:
                 raise ValidationError(
                     "genesis admin must hold an Ed25519 key (N-02)")
             self._principals[principal.principal_id] = principal
+            self._enrollment_signatures[principal.principal_id] = None
             self.admin_principal_id = principal.principal_id
             # P-02: gateway refuses admin-requested effects.
             self.gateway.admin_principal_id = principal.principal_id
@@ -876,7 +1148,8 @@ class Kernel:
             self.audit.append("genesis_enrollment", principal.principal_id,
                               {"principal": _principal_dict(principal)})
             if authority is not None:
-                self._register_authority_unchecked(authority)
+                self._register_authority_unchecked(
+                    authority, source="genesis")
             return principal
         if genesis:  # unreachable (handled above), kept fail-closed
             raise ValidationError(
@@ -886,6 +1159,8 @@ class Kernel:
                                        deployment_id=self.deployment_id),
             enrollment_signature_hex, "enroll a principal")
         self._principals[principal.principal_id] = principal
+        self._enrollment_signatures[principal.principal_id] = \
+            enrollment_signature_hex
         if principal.human_identity_id:
             # Admin-signed enrollment attests the human identity.
             self._attested_human_ids[principal.principal_id] = \
@@ -897,7 +1172,9 @@ class Kernel:
                            "attested_by": self.admin_principal_id
                            if principal.human_identity_id else None})
         if authority is not None:
-            self._register_authority_unchecked(authority)
+            self._register_authority_unchecked(
+                authority, source="enrollment",
+                signature_hex=enrollment_signature_hex)
         return principal
 
     def _register_authority_unchecked(self, authority: Authority,
@@ -916,6 +1193,9 @@ class Kernel:
         if existing is not None:
             return existing
         self._authorities[authority.authority_id] = authority
+        self._authority_provenance[authority.authority_id] = {
+            "source": source, "nonce": nonce,
+            "signature_hex": signature_hex}
         # P-03: every authority entering the registry is audited,
         # with the grant nonce and a fingerprint (never the raw
         # signature) when it came from a signed grant.
@@ -1194,23 +1474,41 @@ class Kernel:
                            if "tested" in stages else None})
         return item
 
+    def _require_writer(self, what: str) -> None:
+        if self.read_only:
+            raise ValidationError(
+                f"read-only kernel refuses {what} (N-R1: status "
+                "diagnostics never mutate state)")
+
     # Registry mutations serialised so durable snapshots are
     # consistent under concurrent gateway/API threads (C-01/C-02).
     def register_principal(self, *args, **kwargs):
+        self._require_writer("principal registration")
         with self._registry_lock:
-            return self._register_principal_impl(*args, **kwargs)
+            result = self._register_principal_impl(*args, **kwargs)
+        self._persist()
+        return result
 
     def register_authority(self, *args, **kwargs):
+        self._require_writer("authority registration")
         with self._registry_lock:
-            return self._register_authority_impl(*args, **kwargs)
+            result = self._register_authority_impl(*args, **kwargs)
+        self._persist()
+        return result
 
     def grant(self, *args, **kwargs):
+        self._require_writer("authority grant")
         with self._registry_lock:
-            return self._grant_impl(*args, **kwargs)
+            result = self._grant_impl(*args, **kwargs)
+        self._persist()
+        return result
 
     def mature_capability(self, *args, **kwargs):
+        self._require_writer("capability maturation")
         with self._registry_lock:
-            return self._mature_capability_impl(*args, **kwargs)
+            result = self._mature_capability_impl(*args, **kwargs)
+        self._persist()
+        return result
 
     # -- official-path operations (C-04/M-07/H-01) ---------------------
     def approve_effect(self, effect, requester: Principal,
@@ -1218,6 +1516,7 @@ class Kernel:
                        signature_hex: str | None = None):
         """Create a fingerprint-bound approval (official path):
         audited and persisted, so it survives restart (C-02)."""
+        self._require_writer("approval creation")
         approval = self.approvals.approve(
             effect, requester, approver, signature_hex=signature_hex)
         self.audit.append(
@@ -1226,11 +1525,13 @@ class Kernel:
              "effect": effect.effect_id,
              "requester": requester.principal_id,
              "effective_risk": approval.effective_risk})
+        self._persist()
         return approval
 
     def discover_capability(self, capability, discoverer: Principal,
                             signature_hex: str | None = None):
         """Signed capability discovery into the inbox (official path)."""
+        self._require_writer("capability discovery")
         registered = self._principals.get(discoverer.principal_id)
         if registered is None or registered != discoverer:
             raise ValidationError(
@@ -1251,6 +1552,7 @@ class Kernel:
             {"capability_id": capability.capability_id,
              "operation": capability.operation,
              "resources": list(capability.resources)})
+        self._persist()
         return item
 
     def bind_adapter_principal(self, adapter_name: str,
@@ -1258,6 +1560,7 @@ class Kernel:
                                admin_signature_hex: str | None = None):
         """Admin-signed binding of an adapter to the registered
         principal whose key may attest its unknown outcomes (H-01)."""
+        self._require_writer("adapter binding")
         if principal_id not in self._principals:
             raise ValidationError(
                 "adapter binding principal is not registered")
@@ -1273,6 +1576,7 @@ class Kernel:
         self.audit.append(
             "adapter_principal_bound", self.admin_principal_id,
             {"adapter": adapter_name, "principal_id": principal_id})
+        self._persist()
         return {"adapter": adapter_name, "principal_id": principal_id}
 
     def reconcile_unknown(self, effect_or_id, evidence,
@@ -1281,6 +1585,7 @@ class Kernel:
         adapter-bound registered key or distinct attested human.
         Audited, persisted, and paired as a later outcome for the
         gateway decision when known (M-07)."""
+        self._require_writer("reconciliation")
         from .categories import Effect as _Effect
         if isinstance(effect_or_id, _Effect):
             effect = effect_or_id
@@ -1337,6 +1642,7 @@ class Kernel:
                                     signature_hex: str | None,
                                     nonce: str, issued_at: float) -> dict:
         """Signed later-outcome recording (M-07 official path)."""
+        self._require_writer("later outcome recording")
         registered = self._principals.get(principal.principal_id)
         if registered is None or registered != principal or \
                 not principal.public_key_ed25519:
@@ -1380,6 +1686,7 @@ class Kernel:
                                  nonce: str, issued_at: float,
                                  min_failures: int = 3) -> dict:
         """Signed trigger for evolution proposals from failures."""
+        self._require_writer("evolution proposal")
         registered = self._principals.get(principal.principal_id)
         if registered is None or registered != principal or \
                 not principal.public_key_ed25519:
@@ -1466,6 +1773,7 @@ class Kernel:
         return [a for a in self._authorities.values()
                 if a.principal_id == principal_id]
     def anchor_now(self) -> dict:
+        self._require_writer("anchoring")
         return self.anchor.anchor(self.audit)
     def status(self) -> dict:
         chain_ok, chain_why = self.audit.verify()
@@ -1490,6 +1798,8 @@ class Kernel:
                     "UAOXXX_DEPLOYMENT_ID or a durable state_path"
                     if self.deployment_id_source ==
                     "derived_admin_key_fallback" else None),
+                "read_only": self.read_only,
+                "state_file_missing": self._state_file_missing,
                 "durable_state": bool(self.state_store),
                 "durable_security_state": bool(self.state_store),
                 "state_path": self.state_path,

@@ -32,3 +32,5 @@ class MutationError(UaoxxxError):
     code = "mutation_error"
 class CapacityError(UaoxxxError):
     code = "capacity_exceeded_fail_closed"
+class StateLockedError(UaoxxxError):
+    code = "state_writer_locked"

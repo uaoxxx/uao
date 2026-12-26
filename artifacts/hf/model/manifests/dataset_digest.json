@@ -1,20 +1,19 @@
 {
-  "kernel_generated": true,
+  "audit_item": "N-R8 (re-audit 2026-12-26)",
+  "historical_digest_replaced_by_this_pointer": {
+    "must_not_be_cited": true,
+    "note": "The previous content of this file was a signed digest of a 3320-record set that cannot be reproduced from any combination of the published dataset files (H-03). It is not evidence about the published data and must not be cited as covering it. Its historical declaration (including that its signature was valid) is preserved inside artifacts/hf/dataset/dataset_digest.json under historical_declaration; history was not silently rewritten, and this pointer deliberately carries no signature of its own.",
+    "records": 3320,
+    "reproducible_from_published_files": false,
+    "sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d"
+  },
+  "manifest": "dataset_digest_pointer",
   "production_data": false,
-  "records": 3320,
-  "seed_only": false,
-  "sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d",
-  "signature": {
-    "algorithm": "Ed25519",
-    "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "e8231bc85749395df47fe8273698215bade038bcb13e7c2c10761f77cfa3696cf3bfbdce7942138f028699317c0af650673abe99e819e612790d3c7056c6ec0d"
+  "single_source_of_truth": {
+    "combined_sha256": "bdb0dfc5e02507c4d97039a781d9a76fb2f3e0e7a1646474354528edb0dbb9a9",
+    "hf_location": "dataset/dataset_digest.json in uaoxxx/dataset",
+    "path": "artifacts/hf/dataset/dataset_digest.json",
+    "total_records": 6320
   },
-  "source_counts": {
-    "golden_replay": 20,
-    "kernel_generated_outcome": 3300
-  },
-  "sources": [
-    "golden_replay",
-    "kernel_generated_outcome"
-  ]
+  "statement": "This file is an explicit pointer, not a dataset digest. The single source of truth for the published dataset digest is artifacts/hf/dataset/dataset_digest.json (6320 records, reproducible from the published .jsonl files, signed). Do not cite this file as a digest of anything."
 }

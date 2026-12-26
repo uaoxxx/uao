@@ -491,7 +491,7 @@ def load_chain(path: str) -> AuditChain:
     if path.endswith(".jsonl"):
         with open(path) as f:
             return AuditChain.from_jsonl(f.read())
-    store = AuditStore(path)
+    store = AuditStore(path, read_only=True)  # N-R1: never a second writer
     try:
         return store.load()
     finally:

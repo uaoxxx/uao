@@ -148,9 +148,12 @@ class ShadowReplay:
 # first; a later outcome for a pruned decision fails closed as
 # unknown.  Audit entries are exempt (hash-chain invariant, see
 # audit.AuditChain) and are persisted durably in official mode.
-MAX_DECISIONS = 10_000
-MAX_OUTCOMES = 10_000
-MAX_RECORDS = 10_000
+# N-R6: hard caps so decision/outcome/record registries cannot grow
+# without bound (audit chain retention is separate; see audit.py /
+# docs/AUDIT_REMEDIATION.md archive policy -- never silent deletion).
+MAX_DECISIONS = 1_000
+MAX_OUTCOMES = 1_000
+MAX_RECORDS = 1_000
 
 class KernelLearning:
     def __init__(self):
@@ -162,6 +165,10 @@ class KernelLearning:
         self._lock = threading.RLock()
         # Kernel hook: persist after record/outcome mutations (C-02).
         self.on_change = None
+        # N-R5 dirty tracking: kernel persists only changed rows.
+        self._dirty_decision_ids: set[str] = set()
+        self._dirty_record_ids: set[str] = set()
+        self._pending_outcomes: list[dict] = []
         # Optional live reference to kernel.principals, wired by Kernel.
         self.principals: dict[str, Principal] | None = None
         self.attested_human_ids: dict[str, str] | None = None  # N-02
@@ -185,6 +192,7 @@ class KernelLearning:
                         "learning record registry at capacity with "
                         "only active records; fail closed (M-06)")
             self.records[r.record_id] = r
+            self._dirty_record_ids.add(r.record_id)
         if self.on_change is not None:
             self.on_change()
         return r
@@ -203,6 +211,7 @@ class KernelLearning:
                  "context": context, "at": time.time(),
                  "outcome": None, "correct": None}
             self.decisions[did] = d
+            self._dirty_decision_ids.add(did)
             return d
 
     def _prune_decisions(self) -> None:
@@ -241,6 +250,8 @@ class KernelLearning:
              "outcome": outcome, "context": d["context"], "at": time.time(),
              "correct": correct, "later": True}
         self.outcomes.append(o)
+        self._dirty_decision_ids.add(decision_id)
+        self._pending_outcomes.append(o)
         if len(self.outcomes) > MAX_OUTCOMES:
             del self.outcomes[:len(self.outcomes) - MAX_OUTCOMES]
         if self.on_change is not None:
@@ -292,6 +303,7 @@ class KernelLearning:
                 "public_key_ed25519": approver.public_key_ed25519,
                 "signature_hex": signature_hex})
         r.human_signatures.append(approver.human_identity_id)
+        self._dirty_record_ids.add(record_id)
         return r
     def _verified_relax_signers(self, r: LearningRecord) -> set[str]:
         signers: set[str] = set()
@@ -325,6 +337,7 @@ class KernelLearning:
                     f"relaxation at {r.level} requires {need} distinct "
                     "human Ed25519 signature(s)")
         r.status = "active"
+        self._dirty_record_ids.add(record_id)
         if self.on_change is not None:
             self.on_change()
         return r
@@ -351,6 +364,35 @@ class KernelLearning:
                 if r.status == "active"
                 and r.action == "relax_derived_guard"]
 
+    def peek_dirty_rows(self):
+        """(delta, token) of rows changed since last persist (N-R5).
+        Token is passed to clear_dirty_rows after a successful save,
+        so a failed save loses nothing."""
+        with self._lock:
+            delta = {
+                "decisions": [dict(self.decisions[d]) for d in
+                              self._dirty_decision_ids
+                              if d in self.decisions],
+                "records": [dict(vars(self.records[r])) for r in
+                            self._dirty_record_ids
+                            if r in self.records],
+                "outcomes": [dict(o) for o in self._pending_outcomes],
+            }
+            token = (set(self._dirty_decision_ids),
+                     set(self._dirty_record_ids),
+                     list(self._pending_outcomes))
+            return delta, token
+
+    def clear_dirty_rows(self, token) -> None:
+        dids, rids, outcomes = token
+        with self._lock:
+            self._dirty_decision_ids -= dids
+            self._dirty_record_ids -= rids
+            done = {id(o) for o in outcomes}
+            self._pending_outcomes = [
+                o for o in self._pending_outcomes
+                if id(o) not in done]
+
     def snapshot(self) -> dict:
         with self._lock:
             return {
@@ -370,10 +412,14 @@ class KernelLearning:
             self.decisions = {d["decision_id"]: dict(d)
                               for d in data.get("decisions", [])}
             self.outcomes = [dict(o) for o in data.get("outcomes", [])]
+            self._dirty_decision_ids = set()
+            self._dirty_record_ids = set()
+            self._pending_outcomes = []
 
     def revoke(self, record_id: str, reason: str) -> LearningRecord:
         r = self._get(record_id)
         r.status = "revoked"
+        self._dirty_record_ids.add(record_id)
         r.observation += f" [revoked: {reason}]"
         return r
     def _get(self, record_id: str) -> LearningRecord:

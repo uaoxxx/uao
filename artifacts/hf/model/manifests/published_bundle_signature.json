@@ -1,5 +1,5 @@
 {
-  "bundle_sha256": "d5d7f5ed1cf62f527be77505da4f4e1e0312bfd1331e5af5f17055be81187c40",
+  "bundle_sha256": "02dc402a4f335628955ae0d309e8d74fa9c196ba39740071fc5e90114f867ecb",
   "candidate": "candidate-0004",
   "covers": "every file under artifacts/hf/model and artifacts/hf/dataset except this file itself; paths relative to artifacts/hf",
   "files": {
@@ -26,7 +26,7 @@
     "model/manifests/anchor_proof.json": "9530fd795e90dc9472b3a61ff093e1a0472a19a5f2fc336822c9f78820ef399f",
     "model/manifests/audit_remediation_report.json": "e234365188eae04ff92a6e057185268972227ffc2f7bf04352c1365248e60d09",
     "model/manifests/bundle_signature.json": "2e2efcbef0f5423198976a0e1abd7154308cd1b4330330dc79e0284ca78a23ab",
-    "model/manifests/dataset_digest.json": "333ce53e7c283cdaefa5ae683894fd5f1b80c95cd6d5c329b47261ab60fa0417",
+    "model/manifests/dataset_digest.json": "155007468a2108d8d8062e436949a0f63ca00e1c6f56d90f02da808ac9831882",
     "model/manifests/evaluation_report.json": "d30f9938f11b3442be869c232962c690c8d6dfcd35408a76f6252702c603b259",
     "model/manifests/pinned_public_key.json": "445965a8961297eb1e74f903a9b5683b3b82d03081df3e36e701131d72889cb7",
     "model/manifests/promotion.json": "773a0d9c98edea13ea6f3b5862494a950d62874641961f25b7b100d51cf60e92",
@@ -45,13 +45,14 @@
     "model/orchestrator/latest/promotion.json": "773a0d9c98edea13ea6f3b5862494a950d62874641961f25b7b100d51cf60e92",
     "model/orchestrator/latest/weights.json": "7e753239fc48daeb63bb8726da9f5085101465e5a4b88221c2ecc3426b0b0f3b"
   },
-  "generated_at": "2026-12-26T02:16:48.292503+00:00",
+  "generated_at": "2026-12-26T02:55:46Z",
   "latest_candidate": "candidate-0004",
   "layout": "published_flat",
   "newest_candidate": "candidate-0006",
+  "note": "Re-signed after reaudit N-R8: model/manifests/dataset_digest.json is now a pointer to the single dataset digest; no weights changed.",
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "e9b61c194e84ce8ed743364577474f24573996e8c5428945f241324f4fcece43049a3ceee7f8a18181499eb905584d1cdbfd729a9c2cb62daa637aa56f19dc00"
+    "signature_hex": "a0c9bb057d566b46f67ddf76748205edf4093aa85b8b68b399a768f9075badf55a9dae88321c353e7c25a1998b3da7760743d9e38cd91727018e62685c036109"
   }
 }

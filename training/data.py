@@ -166,9 +166,18 @@ class DuplicateRecordId(ValueError):
     """Same record id carrying different content (audit T-11)."""
 
 def record_content_sha256(record: dict) -> str:
-    """Hash of the full record content, excluding the id itself."""
-    return hashlib.sha256(
-        canonical({k: v for k, v in record.items() if k != "id"})).hexdigest()
+    """Hash of the record content, excluding the id itself and the
+    audit-event provenance list: audit vocabulary evolves (e.g.
+    dispatch_intent, reaudit N-R1) without changing the scenario's
+    features/label, and must not reshuffle ids or the split."""
+    body = {k: v for k, v in record.items() if k != "id"}
+    if isinstance(body.get("audit_events"), list):
+        # dispatch_intent (reaudit N-R1) is a new audit event for
+        # the same dispatch; normalising it out keeps historical
+        # ids/splits stable across the audit-vocabulary change.
+        body["audit_events"] = [e for e in body["audit_events"]
+                                if e != "dispatch_intent"]
+    return hashlib.sha256(canonical(body)).hexdigest()
 
 def validate_unique_ids(records: list[dict]) -> None:
     """T-11: an id reused with different content is a hard error, never a

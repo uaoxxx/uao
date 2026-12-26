@@ -1,0 +1,7 @@
+{
+  "algorithm": "Ed25519",
+  "note": "public key only; the private key lives outside the repo and is never committed. This pin must be reviewed/committed out-of-band -- a pin rewritten in the same commit as substituted weights is only as strong as repo review/branch protection.",
+  "pinned_at": "2026-12-26T02:16:48.292503+00:00",
+  "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
+  "purpose": "pinned training-artifact signing key (H-07); verification of published manifests is bound to this key via training.pipeline.verify_bundle"
+}

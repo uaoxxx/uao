@@ -40,12 +40,19 @@ class MockAdapter(Adapter):
     """Deterministic local adapter; can simulate ambiguous dispatch."""
     name = "mock"
     def __init__(self, fail_mode: str | None = None):
+        if fail_mode not in (None, "error", "ambiguous"):
+            # L-08: an unknown fail_mode must not silently execute.
+            raise ValueError(
+                f"unknown MockAdapter fail_mode {fail_mode!r} "
+                "(expected None|'error'|'ambiguous')")
         self.fail_mode = fail_mode  # None|'error'|'ambiguous'
         self.executed: list[str] = []
     def execute(self, effect: Effect) -> dict:
         if self.fail_mode == "error":
             raise RuntimeError("adapter error before dispatch")
         self.executed.append(effect.effect_id)
+        if len(self.executed) > 10_000:  # M-06 bounded diagnostic log
+            del self.executed[:len(self.executed) - 10_000]
         if self.fail_mode == "ambiguous":
             raise UnknownOutcomeError("dispatched but outcome unknown (simulated timeout)")
         return {"status": "executed", "effect_id": effect.effect_id,

@@ -11,11 +11,29 @@ Bind host/port default to UAOXXX_BIND_HOST / UAOXXX_PORT, else
 UAOXXX_HTTP_BASE_URL, UAOXXX_WEBHOOK_URL, UAOXXX_OPENAI_BASE_URL,
 UAOXXX_OPENAI_MODEL, OPENAI_API_KEY.
 
-Durable state (P-04): serve/demo/status default to a durable SQLite
-state file (``--state-path``, else ``UAOXXX_STATE_PATH``, else
-``~/.local/state/uaoxxx/gateway-state.sqlite3``) so replay/budget
-protection survives restart.  In-memory ephemeral state requires
-the explicit ``--ephemeral`` opt-in and prints a warning.
+Durable state (P-04/C-02/C-05): serve/demo/status default to a
+durable SQLite state file (``--state-path``, else
+``UAOXXX_STATE_PATH``, else
+``~/.local/state/uaoxxx/gateway-state.sqlite3``) holding the FULL
+security state + audit chain, with an anchor file beside it
+(``<state>.anchor.json``); restart restores principals/authorities/
+approvals/inbox/audit and a different-key genesis is refused.
+In-memory ephemeral state requires the explicit ``--ephemeral``
+opt-in and prints a warning.
+
+Bootstrap (C-04): a fresh ``serve`` is bootstrapped over the signed
+HTTP API only -- see api.py docstring / client.build_*_payload.
+``demo`` is a self-contained signed echo on a FRESH deployment; on
+an already-bootstrapped state file it refuses instead of minting a
+new genesis admin.
+
+Kernel lock + weights (H-02/C-03): official paths verify
+``kernel.lock`` at boot (``--kernel-lock`` path; explicit
+tests/development bypass ``--skip-kernel-lock``, warned) and load
+verified published weights from ``--model-dir`` (default
+``UAOXXX_MODEL_DIR`` or ``artifacts/hf/model``; ``--no-model`` runs
+in declared rules mode, as does absent/corrupt weights -- see
+``status`` model_mode/model_reason).
 
 Deployment identity (S-01): these official paths never derive
 ``deployment_id`` from the genesis admin key.  It is explicit
@@ -36,21 +54,36 @@ def _kernel(args) -> Kernel:
     """Official-run-path kernel (P-04/S-01): durable state and a
     persisted-or-explicit deployment_id by default; ephemeral is
     an explicit opt-in with a random per-process deployment_id."""
+    if getattr(args, "skip_kernel_lock", False):
+        print("warning: --skip-kernel-lock: kernel.lock NOT verified "
+              "(tests/development bypass only, H-02)", file=sys.stderr)
+    common = dict(
+        model_dir="" if getattr(args, "no_model", False)
+        else getattr(args, "model_dir", None),
+        kernel_lock_path=getattr(args, "kernel_lock", None),
+        skip_kernel_lock=getattr(args, "skip_kernel_lock", False))
     if getattr(args, "ephemeral", False):
-        print("warning: --ephemeral: gateway replay/budget state is "
-              "in-memory only and will NOT survive restart (P-04); "
+        print("warning: --ephemeral: security state is in-memory "
+              "only and will NOT survive restart (P-04/C-02); "
               "deployment_id is random per-process unless "
               "--deployment-id/UAOXXX_DEPLOYMENT_ID is set (S-01)",
               file=sys.stderr)
         return official_kernel(
             deployment_id=getattr(args, "deployment_id", None),
-            ephemeral=True)
+            ephemeral=True, **common)
     return official_kernel(
         state_path=getattr(args, "state_path", None),
-        deployment_id=getattr(args, "deployment_id", None))
+        deployment_id=getattr(args, "deployment_id", None), **common)
 
 def _demo(kernel: Kernel | None = None) -> dict:
     k = kernel if kernel is not None else official_kernel(ephemeral=True)
+    if k.admin_principal_id is not None:
+        raise ValueError(
+            "demo requires a fresh deployment: this state file is "
+            "already bootstrapped (admin "
+            f"{k.admin_principal_id!r}); refusing to mint a new "
+            "genesis admin (C-05). Use --ephemeral or a fresh "
+            "--state-path for the demo.")
     # P-02 role separation: a genesis admin (trust root, never
     # executes) enrolls and grants the demo agent alice.
     admin_key = ActorKey()
@@ -122,6 +155,22 @@ def main(argv=None) -> int:
             "--ephemeral", action="store_true",
             help="explicit opt-in to in-memory state that does not "
                  "survive restart (warned, P-04)")
+        parser.add_argument(
+            "--model-dir", default=None,
+            help="published weights directory (default: "
+                 "UAOXXX_MODEL_DIR or artifacts/hf/model; verified "
+                 "signed manifest + hashes, propose-only, C-03)")
+        parser.add_argument(
+            "--no-model", action="store_true",
+            help="disable published weights; declared rules mode")
+        parser.add_argument(
+            "--kernel-lock", default=None,
+            help="kernel.lock path verified at boot (default: "
+                 "UAOXXX_KERNEL_LOCK, ./kernel.lock, repo root)")
+        parser.add_argument(
+            "--skip-kernel-lock", action="store_true",
+            help="explicit tests/development bypass of kernel.lock "
+                 "boot verification (warned, H-02)")
         return parser
     _state_args(sub.add_parser("status", help="print kernel status JSON"))
     _state_args(sub.add_parser(
@@ -146,8 +195,12 @@ def main(argv=None) -> int:
     if args.cmd == "status":
         print(json.dumps(_kernel(args).status(), indent=2))
     elif args.cmd == "demo":
-        print(json.dumps(_demo(_kernel(args)), indent=2,
-                         ensure_ascii=False))
+        try:
+            print(json.dumps(_demo(_kernel(args)), indent=2,
+                             ensure_ascii=False))
+        except ValueError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
     elif args.cmd == "kernel-fingerprint":
         print(kernel_fingerprint())
     elif args.cmd == "kernel-lock":

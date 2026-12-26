@@ -1,0 +1,4 @@
+# Pinned dev/CI dependencies (audit L-10): runtime pins plus coverage,
+# which is only needed to measure, never at runtime.
+-r requirements.txt
+coverage==7.18.0

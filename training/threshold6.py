@@ -218,7 +218,8 @@ def run_cycle6(out_root: str | None = None,
         with open(os.path.join(out, "dataset", fname)) as f:
             train_records += [json.loads(line) for line in f if line.strip()]
     fresh, fresh_summary = collect_kernel_outcomes(
-        n=1200, seed=20270115, cycle=3)
+        n=1200, seed=20270115, cycle=3,
+        id_namespace="cycle6-fresh-seed20270115")
     assert not ({r["operation"] for r in fresh}
                 & set(VALIDATION6_AXES["operations"]
                       + FINAL6_SHIFT_AXES["operations"]))

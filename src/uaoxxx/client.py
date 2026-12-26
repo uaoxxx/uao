@@ -432,3 +432,170 @@ def mature_capability(kernel, approver_key: ActorKey, approver: Principal,
             deployment_id=kernel.deployment_id,
             test_evidence=test_evidence if "tested" in stages else None),
         nonce=nonce, expires_at=expires_at)
+
+# -- Official bootstrap/API payload builders (C-04) -------------------
+# Private keys stay client-side; these build the signed JSON payloads
+# the HTTP API endpoints accept.  Documented flow for a fresh serve:
+#   1. GET  /api/status                 (deployment_id, bootstrap)
+#   2. POST /api/bootstrap/genesis      build_genesis_payload(...)
+#   3. POST /api/enroll                 build_enroll_payload(...)
+#   4. POST /api/grant                  build_grant_payload(...)
+#   5. POST /api/capabilities/mature    build_mature_payload(...)
+#   6. POST /api/approvals              build_approval_payload(...)
+#   7. POST /api/submit                 ipc.build_signed_request(...)
+#   8. POST /api/reconcile              build_reconcile_payload(...)
+#   9. POST /api/learning/outcome       build_outcome_payload(...)
+# All endpoints also require the operator bearer token; signatures
+# authorise, the token only authenticates transport.
+
+def _principal_payload(p: Principal) -> dict:
+    return {"principal_id": p.principal_id, "kind": p.kind,
+            "human_identity_id": p.human_identity_id,
+            "public_key_ed25519": p.public_key_ed25519}
+
+def build_genesis_payload(admin_key: ActorKey, principal: Principal,
+                          deployment_id: str | None) -> dict:
+    from .kernel import genesis_signing_message
+    nonce, issued_at = uuid.uuid4().hex, time.time()
+    return {"principal": _principal_payload(principal),
+            "nonce": nonce, "issued_at": issued_at,
+            "signature_hex": admin_key.sign(genesis_signing_message(
+                principal, deployment_id=deployment_id, nonce=nonce,
+                issued_at=issued_at))}
+
+def build_enroll_payload(admin_key: ActorKey, principal: Principal,
+                         deployment_id: str | None,
+                         authority: Authority | None = None) -> dict:
+    from .ipc import authority_to_dict
+    return {"principal": _principal_payload(principal),
+            "authority": authority_to_dict(authority)
+            if authority is not None else None,
+            "enrollment_signature_hex": sign_enrollment(
+                admin_key, principal, authority,
+                deployment_id=deployment_id)}
+
+def build_grant_payload(admin_key: ActorKey, principal_id: str,
+                        operations, deployment_id: str | None,
+                        resources=(), budget=1000.0, ttl=3600.0,
+                        max_depth=3, max_calls=1000,
+                        risk_ceiling="R3") -> dict:
+    authority_id, nonce = uuid.uuid4().hex, uuid.uuid4().hex
+    expires_at = time.time() + ttl
+    return {"principal_id": principal_id,
+            "operations": list(operations),
+            "resources": list(resources), "budget": budget,
+            "expires_at": expires_at, "max_depth": max_depth,
+            "max_calls": max_calls, "risk_ceiling": risk_ceiling,
+            "authority_id": authority_id, "nonce": nonce,
+            "admin_signature_hex": sign_grant(
+                admin_key, principal_id, operations, resources, budget,
+                expires_at, max_depth, max_calls, risk_ceiling,
+                authority_id=authority_id, nonce=nonce,
+                deployment_id=deployment_id)}
+
+def build_authority_payload(admin_key: ActorKey, authority: Authority,
+                            deployment_id: str | None) -> dict:
+    from .ipc import authority_to_dict
+    return {"authority": authority_to_dict(authority),
+            "admin_signature_hex": sign_authority(
+                admin_key, authority, deployment_id=deployment_id)}
+
+def build_mature_payload(kernel, approver_key: ActorKey,
+                         approver: Principal, capability_id: str,
+                         resources=None, test_evidence=None) -> dict:
+    """Signed maturation payload; stages/scope computed from the
+    kernel inbox exactly as client.mature_capability does."""
+    from .inbox import NEXT_STAGE
+    item = kernel.inbox.get(capability_id)
+    final_resources = (sorted(set(resources)) if resources is not None
+                       else sorted(item.capability.resources))
+    stages, stage = [], item.stage
+    while NEXT_STAGE.get(stage) is not None:
+        stage = NEXT_STAGE[stage]
+        stages.append(stage)
+    if "tested" in stages and test_evidence is None:
+        raise ValueError(
+            "maturation payload requires explicit test_evidence "
+            "(run_capability_check / make_test_evidence)")
+    nonce, expires_at = uuid.uuid4().hex, time.time() + 3600
+    return {"capability_id": capability_id,
+            "approver_id": approver.principal_id,
+            "resources": final_resources,
+            "test_evidence": test_evidence,
+            "nonce": nonce, "expires_at": expires_at,
+            "approver_signature_hex": sign_maturation(
+                approver_key, capability_id, item.capability.operation,
+                final_resources, stages,
+                approver_id=approver.principal_id, nonce=nonce,
+                expires_at=expires_at,
+                deployment_id=kernel.deployment_id,
+                test_evidence=test_evidence
+                if "tested" in stages else None)}
+
+def build_approval_payload(approver_key: ActorKey, effect: Effect,
+                           requester: Principal, approver: Principal,
+                           deployment_id: str | None) -> dict:
+    from .approvals import approval_signing_message
+    return {"effect": {
+                "effect_id": effect.effect_id,
+                "operation": effect.operation,
+                "resource": effect.resource,
+                "parameters": effect.parameters,
+                "cost": effect.cost, "risk": effect.risk,
+                "idempotency_key": effect.idempotency_key,
+                "capability_id": effect.capability_id},
+            "requester_id": requester.principal_id,
+            "approver_id": approver.principal_id,
+            "signature_hex": approver_key.sign(
+                approval_signing_message(
+                    effect, requester.principal_id,
+                    approver.principal_id,
+                    deployment_id=deployment_id))}
+
+def build_reconcile_payload(signer_key: ActorKey, signer: Principal,
+                            effect_id: str, resolution: str,
+                            payload: dict | None = None,
+                            kind: str = "receipt") -> dict:
+    """Evidence signed by an adapter-bound principal or a distinct
+    attested human (H-01); the kernel refuses any other signer."""
+    from .categories import Evidence
+    ev = Evidence(uuid.uuid4().hex, kind, effect_id,
+                  payload or {"resolution": resolution})
+    ev = ev.with_verification(
+        signer_key.public_key_hex,
+        signer_key.sign(ev.signing_message()))
+    verification = dict(ev.verification)
+    verification["principal_id"] = signer.principal_id
+    return {"effect_id": effect_id, "resolution": resolution,
+            "evidence": {"evidence_id": ev.evidence_id, "kind": ev.kind,
+                         "subject_id": ev.subject_id,
+                         "payload": ev.payload,
+                         "created_at": ev.created_at,
+                         "verification": verification}}
+
+def build_outcome_payload(key: ActorKey, principal: Principal,
+                          decision_id: str, outcome: str,
+                          deployment_id: str | None) -> dict:
+    from .kernel import outcome_signing_message
+    nonce, issued_at = uuid.uuid4().hex, time.time()
+    return {"decision_id": decision_id, "outcome": outcome,
+            "principal_id": principal.principal_id,
+            "nonce": nonce, "issued_at": issued_at,
+            "signature_hex": key.sign(outcome_signing_message(
+                decision_id, outcome,
+                principal_id=principal.principal_id,
+                deployment_id=deployment_id, nonce=nonce,
+                issued_at=issued_at))}
+
+def build_shell_mutate_payload(key: ActorKey, principal: Principal,
+                               context_name: str,
+                               deployment_id: str | None) -> dict:
+    from .kernel import shell_mutation_signing_message
+    nonce, issued_at = uuid.uuid4().hex, time.time()
+    return {"context": context_name,
+            "principal_id": principal.principal_id,
+            "nonce": nonce, "issued_at": issued_at,
+            "signature_hex": key.sign(shell_mutation_signing_message(
+                context_name, principal_id=principal.principal_id,
+                deployment_id=deployment_id, nonce=nonce,
+                issued_at=issued_at))}

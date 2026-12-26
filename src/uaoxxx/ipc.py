@@ -39,8 +39,8 @@ authority rules. Note each transport instance keeps its own nonce set.
 """
 from __future__ import annotations
 import hashlib, json, math, os, socket, threading, time, uuid
-from .categories import (Effect, RISK_LEVELS, canonical_json,
-                         request_signing_message)
+from .categories import (Authority, Effect, RISK_LEVELS,
+                         canonical_json, request_signing_message)
 from .client import ActorKey, select_registered_authority
 from .crypto import verify_ed25519
 from .errors import CapacityError, CryptoError, UnknownOutcomeError
@@ -77,14 +77,38 @@ def parse_request_json(raw: bytes) -> dict:
         raise ValueError("request must be a JSON object")
     return req
 
+def authority_to_dict(a: Authority) -> dict:
+    return {"authority_id": a.authority_id,
+            "principal_id": a.principal_id,
+            "operations": sorted(a.operations),
+            "resources": sorted(a.resources),
+            "expires_at": a.expires_at, "budget": a.budget,
+            "max_depth": a.max_depth, "max_calls": a.max_calls,
+            "risk_ceiling": a.risk_ceiling}
+
+def authority_from_dict(row) -> Authority:
+    if not isinstance(row, dict):
+        raise ValueError("authority must be an object")
+    return Authority(row["authority_id"], row["principal_id"],
+                     frozenset(row["operations"]),
+                     frozenset(row["resources"]),
+                     row["expires_at"], row["budget"],
+                     row["max_depth"], row["max_calls"],
+                     row["risk_ceiling"])
+
 def build_signed_request(key: ActorKey, principal_id: str, effect: Effect,
                          adapter: str = "mock", nonce: str | None = None,
                          issued_at: float | None = None,
                          approval_id: str | None = None,
-                         deployment_id: str | None = None) -> dict:
+                         deployment_id: str | None = None,
+                         delegation_chain=None,
+                         delegation_signatures=None) -> dict:
     """Build a fully-signed v2 request dict (used by client + API tests).
     R-01: deployment_id is inside the envelope and the effect
-    signature; another deployment refuses both."""
+    signature; another deployment refuses both.  M-13: a delegation
+    chain + link signatures may ride the envelope; both signatures
+    cover them and the gateway verifies rooted attenuation + parent
+    signatures exactly as in-process."""
     req = {
         "v": PROTOCOL_VERSION,
         "deployment_id": deployment_id,
@@ -103,10 +127,15 @@ def build_signed_request(key: ActorKey, principal_id: str, effect: Effect,
             "capability_id": effect.capability_id,
         },
         "effect_signature": key.sign(request_signing_message(
-            effect, adapter, approval_id, deployment_id=deployment_id)),
+            effect, adapter, approval_id, delegation_chain,
+            delegation_signatures, deployment_id=deployment_id)),
     }
     if approval_id is not None:
         req["approval_id"] = approval_id
+    if delegation_chain:
+        req["delegation_chain"] = [authority_to_dict(a)
+                                   for a in delegation_chain]
+        req["delegation_signatures"] = list(delegation_signatures or [])
     req["signature"] = key.sign(canonical_json(req))
     return req
 
@@ -234,9 +263,38 @@ class SignedSubmitter:
         if not self._consume_nonce(principal_id, nonce, now):
             return self._deny(principal_id, "replayed nonce (request already consumed)",
                               effect_id)
+        # M-13: delegation chain over the transport.  The gateway
+        # verifies root registration, attenuation and every parent
+        # link signature; transport only parses shapes.
+        delegation_chain = None
+        delegation_signatures = None
+        raw_chain = req.get("delegation_chain")
+        if raw_chain is not None:
+            if not isinstance(raw_chain, list) or not raw_chain \
+                    or len(raw_chain) > 32:
+                return self._deny(principal_id,
+                                  "delegation_chain must be a "
+                                  "non-empty list (max 32)", effect_id)
+            try:
+                delegation_chain = [authority_from_dict(r)
+                                    for r in raw_chain]
+            except Exception as e:
+                return self._deny(principal_id,
+                                  f"malformed delegation_chain: {e}",
+                                  effect_id)
+            delegation_signatures = req.get("delegation_signatures")
+            if not isinstance(delegation_signatures, list) or not all(
+                    isinstance(x, str) for x in delegation_signatures):
+                return self._deny(principal_id,
+                                  "delegation_signatures must be a "
+                                  "list of hex strings", effect_id)
         # I-01: only a kernel-registered authority; never mint one here.
-        authority = select_registered_authority(
-            self.kernel, principal_id, operation, resource, risk, float(cost))
+        if delegation_chain:
+            authority = delegation_chain[-1]
+        else:
+            authority = select_registered_authority(
+                self.kernel, principal_id, operation, resource, risk,
+                float(cost))
         if authority is None:
             return self._deny(
                 principal_id,
@@ -252,7 +310,9 @@ class SignedSubmitter:
         try:
             result = self.kernel.gateway.submit(
                 principal, authority, effect, adapter,
-                signature_hex=effect_signature, approval_id=approval_id)
+                signature_hex=effect_signature, approval_id=approval_id,
+                delegation_chain=delegation_chain,
+                delegation_signatures=delegation_signatures)
         except CapacityError as exc:
             return self._deny(principal_id, f"capacity: {exc}", effect_id)
         except UnknownOutcomeError as exc:
@@ -265,7 +325,10 @@ class SignedSubmitter:
                     "reason": f"gateway error after acceptance; outcome unknown: {exc}",
                     "effect_id": effect_id, "output": None}
         return {"status": result.status, "reason": result.reason,
-                "effect_id": result.effect_id, "output": result.output}
+                "effect_id": result.effect_id, "output": result.output,
+                "decision_id": result.decision_id,
+                "effective_risk": result.effective_risk,
+                "model_proposal": result.model_proposal}
 
 class KernelServer:
     def __init__(self, socket_path: str, kernel: Kernel | None = None,
@@ -380,15 +443,19 @@ class KernelClient:
     def submit_effect(self, operation: str, parameters: dict | None = None,
                       risk: str = "R1", adapter: str = "mock",
                       resource: str | None = None, cost: float = 0.0,
-                      approval_id: str | None = None) -> dict:
+                      approval_id: str | None = None,
+                      delegation_chain=None,
+                      delegation_signatures=None) -> dict:
         if (isinstance(cost, bool) or not isinstance(cost, (int, float))
                 or not math.isfinite(cost) or cost < 0):
             raise ValueError("cost must be a finite, non-negative number")
         effect = Effect(uuid.uuid4().hex, operation, self.principal_id, resource,
                         parameters or {}, float(cost), risk)
-        req = build_signed_request(self.key, self.principal_id, effect,
-                                   adapter=adapter, approval_id=approval_id,
-                                   deployment_id=self.deployment_id)
+        req = build_signed_request(
+            self.key, self.principal_id, effect, adapter=adapter,
+            approval_id=approval_id, deployment_id=self.deployment_id,
+            delegation_chain=delegation_chain,
+            delegation_signatures=delegation_signatures)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(self.timeout)
             s.connect(self.socket_path)

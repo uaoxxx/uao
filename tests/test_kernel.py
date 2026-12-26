@@ -175,8 +175,16 @@ class TestGateway(unittest.TestCase):
         unverified = Evidence("ev1", "receipt", e.effect_id, {}, verified=False)
         with self.assertRaises(UnknownOutcomeError):
             k.reconciler.reconcile(e, unverified, "executed")
+        # H-01: the requester's own key cannot attest its unknown
+        # outcome; a distinct attested human (bob) can.
         ev = Evidence("ev2", "receipt", e.effect_id, {"tx": "1"})
-        verified = ev.with_verification(key.public_key_hex, key.sign(ev.signing_message()))
+        self_signed = ev.with_verification(
+            key.public_key_hex, key.sign(ev.signing_message()))
+        with self.assertRaises(UnknownOutcomeError):
+            k.reconciler.reconcile(e, self_signed, "executed")
+        verified = ev.with_verification(
+            k._bob_key.public_key_hex,
+            k._bob_key.sign(ev.signing_message()))
         k.reconciler.reconcile(e, verified, "executed")
         self.assertEqual(e.status, "reconciled")
         k.reconciler.assert_retry_allowed(e)  # no raise after reconciliation

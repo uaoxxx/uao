@@ -131,14 +131,26 @@ class TestQ01SignedMaturation(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 k.mature_capability("internal:pay", bob, **{
                     **kw, "test_evidence": None})
-            # ...and after restart on same state file (fresh kernel,
-            # same bob identity/key re-enrolled by new admin).
-            k2, _ak2, _alk2, _bk2, _ad2, _al2, bob2, _au2 = make_kernel(
-                state_path=path)
-            # bob2 has a different key; replay check is nonce-based in
-            # store, exercised via direct consume assertion:
+            # ...and after restart on same state file: the full
+            # security state is restored (C-02/C-05) -- same admin,
+            # same bob identity/key, capability already activated --
+            # and replaying the maturation signature is refused by
+            # the durable nonce, with no re-enrollment needed or
+            # accepted under a different genesis key.
+            k.close()
+            k2 = Kernel(state_path=path)
+            self.assertEqual(k2.admin_principal_id, "root-admin")
+            bob2 = k2.principals["bob"]
+            self.assertEqual(bob2.public_key_ed25519,
+                             bob.public_key_ed25519)
+            self.assertEqual(k2.inbox.get("internal:pay").stage,
+                             "activated")
+            with self.assertRaises(ValidationError):
+                k2.mature_capability("internal:pay", bob2, **{
+                    **kw, "test_evidence": None})
             self.assertFalse(k2.state_store.consume_maturation_nonce(
                 nonce, "internal:pay", "0" * 64, time.time()))
+            k2.close()
 
 
 class TestQ02NoPublicAdvance(unittest.TestCase):

@@ -17,7 +17,7 @@ def main(n=2000):
     alice = enroll_principal(k, admin_key, Principal(
         "alice", "agent", "h-alice", key.public_key_hex))
     auth = grant_authority(k, admin_key, "alice", ["echo"], risk_ceiling="R3",
-                           max_calls=10 ** 9)
+                           max_calls=1_000_000)  # L-07 grant cap
     lat = []
     start = time.time()
     for _ in range(n):

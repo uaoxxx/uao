@@ -23,7 +23,10 @@ class MetricTracker:
             v = require_finite(value, f"metric {name}")
         except ValidationError as e:
             raise LearningError(str(e)) from e
-        self.samples.setdefault(name, []).append(v)
+        lst = self.samples.setdefault(name, [])
+        lst.append(v)
+        if len(lst) > 10_000:  # M-06 bounded metric memory
+            del lst[:len(lst) - 10_000]
     def mean(self, name: str) -> float | None:
         s = self.samples.get(name)
         return sum(s) / len(s) if s else None
@@ -120,6 +123,8 @@ class EvolutionEngine:
         step = EvolutionStep(uuid.uuid4().hex, "close_gap",
                              "tighten guard after repeated failures", r.record_id)
         self.steps.append(step)
+        if len(self.steps) > 10_000:  # M-06 bounded step registry
+            del self.steps[:len(self.steps) - 10_000]
         return step
     def apply(self, step: EvolutionStep, history: list[dict]) -> EvolutionStep:
         record = self.learning.records[step.record_id]

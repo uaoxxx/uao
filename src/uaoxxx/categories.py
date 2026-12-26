@@ -136,6 +136,13 @@ class Authority:
                            require_finite(self.budget, "budget", minimum=0.0))
         object.__setattr__(self, "max_depth", require_int(self.max_depth, "max_depth"))
         object.__setattr__(self, "max_calls", require_int(self.max_calls, "max_calls"))
+        # L-07 sanity ceilings on the object itself; grant() enforces
+        # the stricter issuance bounds (depth<=16, 1<=calls<=1e6).
+        if self.max_depth > 64:
+            raise ValidationError("max_depth above sanity ceiling 64 (L-07)")
+        if self.max_calls > 10_000_000:
+            raise ValidationError(
+                "max_calls above sanity ceiling 10000000 (L-07)")
         if self.risk_ceiling not in RISK_LEVELS:
             raise ValidationError("bad risk_ceiling")
     def is_expired(self, now: float | None = None) -> bool:

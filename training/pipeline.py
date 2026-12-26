@@ -18,8 +18,11 @@ from .data import (CONTAMINATION_WARNING, collect_seed,
                    golden_replay_cases, split, freeze_dataset, canonical)
 from .kernel_scenarios import collect_kernel_outcomes
 from .models import make_orchestrator, make_domestic, LogisticModel
-from .evaluate import evaluate, accuracy, monotonic_violations
-from .signing import sign, verify_signature
+from .evaluate import (evaluate, accuracy, balanced_accuracy,
+                       feature_coverage, hand_rule_metrics,
+                       monotonic_violations, replay_report)
+from .signing import (load_pinned_public_key, sign, verify_signature,
+                      verify_signed_dict)
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 CANDIDATE_ID = "candidate-0001"  # cycle-1 default (back-compat for tests)
@@ -128,15 +131,48 @@ def write_cycle_artifacts(out: str, cycle: int, candidate: str,
         _write(os.path.join(model_dir, "manifests", name), obj)
     return bundle
 
-def verify_bundle(out: str, cycle: int) -> dict:
-    """External verification (T-01): recompute every file hash in the
-    signed bundle for a cycle and verify the bundle signature. Anyone
-    with the artifact tree can run this; no training state needed."""
-    model_dir = os.path.join(out, "model")
-    path = os.path.join(model_dir, "manifests", f"cycle-{cycle:04d}",
-                        "bundle_signature.json")
+def _resolve_model_dir(out: str) -> str:
+    """Accept an hf root (containing model/) or a model dir directly
+    (containing manifests/) -- the published HF layout is the latter."""
+    if os.path.isdir(os.path.join(out, "model", "manifests")):
+        return os.path.join(out, "model")
+    if os.path.isdir(os.path.join(out, "manifests")):
+        return out
+    return os.path.join(out, "model")
+
+def _load_json(path):
     with open(path) as f:
-        bundle = json.load(f)
+        return json.load(f)
+
+def verify_bundle(out: str, cycle: int | None = None) -> dict:
+    """External verification (T-01 + comprehensive audit H-08).
+
+    Two layouts:
+    * per-cycle bundle (manifests/cycle-XXXX/bundle_signature.json with
+      a files map): recompute every covered file hash and verify the
+      bundle signature, bound to manifests/pinned_public_key.json when
+      that pin exists in the tree (H-07).
+    * published flat layout (artifacts/hf/model as on HF: flat
+      manifests/, candidates/, latest/, no cycle-XXXX directory):
+      verify_published_bundle -- weights_manifest hashes, signed
+      promotion record, reproducible dataset digest, pinned key.
+      cycle may be omitted, or given for a cycle whose directory does
+      not exist in the published tree.
+    Anyone with the artifact tree can run this; no training state."""
+    model_dir = _resolve_model_dir(out)
+    if cycle is not None:
+        path = os.path.join(model_dir, "manifests", f"cycle-{cycle:04d}",
+                            "bundle_signature.json")
+        if os.path.exists(path):
+            bundle = _load_json(path)
+            if "files" in bundle and "candidate" in bundle:
+                return _verify_cycle_bundle(model_dir, bundle, cycle)
+    return verify_published_bundle(out)
+
+def _verify_cycle_bundle(model_dir: str, bundle: dict, cycle: int) -> dict:
+    pinned = load_pinned_public_key(
+        path=os.path.join(model_dir, "manifests",
+                          "pinned_public_key.json"))
     mismatches = []
     for rel, expected in sorted(bundle["files"].items()):
         fpath = os.path.join(model_dir, rel)
@@ -151,16 +187,331 @@ def verify_bundle(out: str, cycle: int) -> dict:
     digest = _sha256_bytes(canonical(
         {"candidate": bundle["candidate"], "cycle": bundle["cycle"],
          "files": bundle["files"]}))
-    return {"candidate": bundle["candidate"], "cycle": cycle,
-            "bundle_sha256": bundle["bundle_sha256"],
+    signature_valid = verify_signature(
+        bundle["signature"], bundle["bundle_sha256"].encode(),
+        pinned_public_key_hex=pinned)
+    return {"layout": "per_cycle", "candidate": bundle["candidate"],
+            "cycle": cycle, "bundle_sha256": bundle["bundle_sha256"],
             "digest_matches": digest == bundle["bundle_sha256"],
-            "signature_valid": verify_signature(
-                bundle["signature"], bundle["bundle_sha256"].encode()),
+            "signature_valid": signature_valid,
+            "pinned_key_checked": pinned is not None,
             "file_mismatches": mismatches,
-            "passed": digest == bundle["bundle_sha256"]
-            and not mismatches
-            and verify_signature(bundle["signature"],
-                                 bundle["bundle_sha256"].encode())}
+            "passed": bool(digest == bundle["bundle_sha256"]
+                           and not mismatches and signature_valid)}
+
+def verify_published_bundle(out: str) -> dict:
+    """H-08: verify the published flat HF layout (artifacts/hf/model,
+    with the sibling dataset/ when present) honestly:
+
+    * pinned public key present (H-07); every signed manifest below
+      must be signed BY that key, not merely self-consistently;
+    * weights_manifest.json: signature + every listed weights file
+      present locally with matching sha256 (candidates and latest);
+    * manifests/promotion.json: signed pipeline-format record whose
+      promoted_weights hashes match the local latest/ files;
+    * dataset/dataset_digest.json: reproducible from the published
+      .jsonl files exactly (H-03) and signed by the pinned key;
+    * manifests/published_bundle_signature.json (when present): signed
+      files map over the whole local model+dataset tree;
+    * legacy flat bundle_signature.json and the historical
+      manifests/dataset_digest.json are reported as history with
+      warnings -- their signatures are checked, but the historical
+      dataset digest is NOT counted as covering the published data
+      (H-03) and the legacy bundle covers no files (H-08).
+    Missing/tampered covered files fail; nothing is skipped silently.
+    """
+    model_dir = _resolve_model_dir(out)
+    manifests = os.path.join(model_dir, "manifests")
+    dataset_dir = os.path.join(os.path.dirname(os.path.abspath(model_dir)),
+                               "dataset")
+    if not os.path.isdir(dataset_dir):
+        dataset_dir = os.path.join(out, "dataset")
+    checks: dict = {}
+    mismatches: list = []
+    warnings: list = []
+
+    pinned = load_pinned_public_key(
+        path=os.path.join(manifests, "pinned_public_key.json"))
+    checks["pinned_public_key"] = {
+        "present": pinned is not None,
+        "path": "manifests/pinned_public_key.json",
+        "note": ("H-07: signatures below are bound to this key; the pin "
+                 "must be reviewed/committed out-of-band")}
+    if pinned is None:
+        mismatches.append({"path": "manifests/pinned_public_key.json",
+                           "problem": "missing pinned public key (H-07)"})
+
+    # weights_manifest: signed hash record over candidates + latest.
+    wm_path = os.path.join(manifests, "weights_manifest.json")
+    if os.path.exists(wm_path):
+        wm = _load_json(wm_path)
+        entries = wm.get("weights", [])
+        if isinstance(entries, dict):  # per-cycle shape, not published
+            entries = [{"path": v.get("path"), "sha256": v.get("sha256")}
+                       for v in entries.values()]
+        wm_mismatches = []
+        for entry in entries:
+            rel, expected = entry.get("path"), entry.get("sha256")
+            fpath = os.path.join(model_dir, rel or "")
+            if not rel or not os.path.exists(fpath):
+                wm_mismatches.append({"path": rel, "problem": "missing"})
+                continue
+            with open(fpath, "rb") as f:
+                actual = _sha256_bytes(f.read())
+            if actual != expected:
+                wm_mismatches.append({"path": rel,
+                                      "problem": "sha256 mismatch",
+                                      "expected": expected,
+                                      "actual": actual})
+        sig_ok = verify_signed_dict(wm, pinned_public_key_hex=pinned)
+        checks["weights_manifest"] = {
+            "signature_valid": sig_ok, "entries": len(entries),
+            "file_mismatches": wm_mismatches,
+            "retroactive_note": ("M-09: this manifest was signed after "
+                                 "publication; it attests to the hashes "
+                                 "at signing time, not to the state at "
+                                 "first publication")}
+        mismatches += wm_mismatches
+        if not sig_ok:
+            mismatches.append({"path": "manifests/weights_manifest.json",
+                               "problem": "signature invalid or not by "
+                                          "pinned key"})
+    else:
+        checks["weights_manifest"] = {"present": False}
+        mismatches.append({"path": "manifests/weights_manifest.json",
+                           "problem": "missing"})
+
+    # Signed promotion record (H-05) + latest hashes (M-10).
+    promo_path = os.path.join(manifests, "promotion.json")
+    if os.path.exists(promo_path):
+        promo = _load_json(promo_path)
+        sig_ok = verify_signed_dict(promo, pinned_public_key_hex=pinned)
+        promo_mismatches = []
+        for role, info in sorted(
+                (promo.get("promoted_weights") or {}).items()):
+            rel = info.get("path") or f"{role}/latest/weights.json"
+            fpath = os.path.join(model_dir, rel)
+            if not os.path.exists(fpath):
+                promo_mismatches.append({"path": rel, "problem": "missing"})
+                continue
+            with open(fpath, "rb") as f:
+                actual = _sha256_bytes(f.read())
+            if actual != info.get("sha256"):
+                promo_mismatches.append({"path": rel,
+                                         "problem": "sha256 mismatch",
+                                         "expected": info.get("sha256"),
+                                         "actual": actual})
+        checks["promotion"] = {
+            "candidate": promo.get("candidate"), "signature_valid": sig_ok,
+            "file_mismatches": promo_mismatches,
+            "historical_declaration": promo.get("historical_declaration")}
+        mismatches += promo_mismatches
+        if not sig_ok:
+            mismatches.append({"path": "manifests/promotion.json",
+                               "problem": "signature invalid or not by "
+                                          "pinned key"})
+    else:
+        checks["promotion"] = {"present": False}
+        mismatches.append({"path": "manifests/promotion.json",
+                           "problem": "missing signed promotion record "
+                                      "(H-05)"})
+
+    # Reproducible published dataset digest (H-03).
+    digest_path = os.path.join(dataset_dir, "dataset_digest.json")
+    if os.path.isdir(dataset_dir) and os.path.exists(digest_path):
+        from .data import verify_published_dataset_digest
+        digest_obj = _load_json(digest_path)
+        result = verify_published_dataset_digest(
+            dataset_dir, digest_obj, pinned_public_key_hex=pinned)
+        checks["published_dataset_digest"] = result
+        if not result["passed"]:
+            mismatches.append({"path": "dataset/dataset_digest.json",
+                               "problem": "digest/signature verification "
+                                          "failed", "detail": result})
+    else:
+        checks["published_dataset_digest"] = {
+            "present": False,
+            "note": ("dataset/dataset_digest.json not found; the "
+                     "published dataset digest cannot be verified "
+                     "without it (H-03)")}
+        mismatches.append({"path": "dataset/dataset_digest.json",
+                           "problem": "missing (H-03)"})
+
+    # Historical manifests: checked, warned about, never relied on.
+    legacy_path = os.path.join(manifests, "bundle_signature.json")
+    if os.path.exists(legacy_path):
+        legacy = _load_json(legacy_path)
+        if "files" in legacy:
+            checks["legacy_bundle_signature"] = {
+                "format": "per-cycle files map in flat manifests/"}
+        else:
+            sig_ok = verify_signature(
+                legacy.get("signature", {}),
+                str(legacy.get("bundle_sha256", "")).encode(),
+                pinned_public_key_hex=pinned)
+            checks["legacy_bundle_signature"] = {
+                "format": "legacy flat (bundle_sha256 + signature only)",
+                "signature_valid": sig_ok, "covers_files": False,
+                "note": ("H-08: covers no files and names no candidate; "
+                         "kept as history, not relied on")}
+            warnings.append("legacy flat bundle_signature.json covers no "
+                            "files (H-08); see published_bundle_signature")
+            if not sig_ok:
+                mismatches.append(
+                    {"path": "manifests/bundle_signature.json",
+                     "problem": "legacy signature invalid or not by "
+                                "pinned key"})
+    hist_digest_path = os.path.join(manifests, "dataset_digest.json")
+    if os.path.exists(hist_digest_path):
+        hist = _load_json(hist_digest_path)
+        checks["historical_dataset_digest"] = {
+            "records": hist.get("records"), "sha256": hist.get("sha256"),
+            "signature_valid": verify_signed_dict(
+                hist, pinned_public_key_hex=pinned),
+            "reproducible_from_published_files": False,
+            "note": ("H-03: this historical signature attested to a set "
+                     "that cannot be reproduced from the published "
+                     "dataset files; preserved as history and NOT "
+                     "evidence about the published data -- see "
+                     "dataset/dataset_digest.json")}
+        warnings.append("historical manifests/dataset_digest.json is not "
+                        "reproducible from published files (H-03)")
+
+    # Signed files map over the whole local published tree.
+    pub_path = os.path.join(manifests, "published_bundle_signature.json")
+    if os.path.exists(pub_path):
+        pub = _load_json(pub_path)
+        hf_root = os.path.dirname(os.path.abspath(model_dir))
+        pub_mismatches = []
+        for rel, expected in sorted((pub.get("files") or {}).items()):
+            fpath = os.path.join(hf_root, rel)
+            if not os.path.exists(fpath):
+                pub_mismatches.append({"path": rel, "problem": "missing"})
+                continue
+            with open(fpath, "rb") as f:
+                actual = _sha256_bytes(f.read())
+            if actual != expected:
+                pub_mismatches.append({"path": rel,
+                                       "problem": "sha256 mismatch",
+                                       "expected": expected,
+                                       "actual": actual})
+        digest = _sha256_bytes(canonical(
+            {"candidate": pub.get("candidate"), "files": pub.get("files")}))
+        sig_ok = verify_signature(
+            pub.get("signature", {}),
+            str(pub.get("bundle_sha256", "")).encode(),
+            pinned_public_key_hex=pinned)
+        checks["published_bundle_signature"] = {
+            "candidate": pub.get("candidate"),
+            "files_covered": len(pub.get("files") or {}),
+            "digest_matches": digest == pub.get("bundle_sha256"),
+            "signature_valid": sig_ok,
+            "file_mismatches": pub_mismatches}
+        mismatches += pub_mismatches
+        if not (sig_ok and digest == pub.get("bundle_sha256")):
+            mismatches.append(
+                {"path": "manifests/published_bundle_signature.json",
+                 "problem": "signature/digest invalid or not by pinned key"})
+    else:
+        checks["published_bundle_signature"] = {"present": False}
+        warnings.append("no published_bundle_signature.json: tree is "
+                        "covered only by weights/promotion/dataset "
+                        "manifests, not as a whole")
+
+    return {"layout": "published_flat", "model_dir": model_dir,
+            "pinned_key_checked": pinned is not None,
+            "checks": checks, "file_mismatches": mismatches,
+            "warnings": warnings, "passed": not mismatches}
+
+def _metrics_tagged_contaminated(metrics) -> bool:
+    """True iff metrics explicitly tag themselves contaminated
+    (contaminated=True / metrics_status='contaminated' /
+    relies_on_contaminated_metrics=True, anywhere nested). A mere
+    contamination_warning disclosure string is not reliance."""
+    if isinstance(metrics, dict):
+        if (metrics.get("contaminated") is True
+                or metrics.get("metrics_status") == "contaminated"
+                or metrics.get("relies_on_contaminated_metrics") is True):
+            return True
+        return any(_metrics_tagged_contaminated(v)
+                   for v in metrics.values())
+    if isinstance(metrics, (list, tuple)):
+        return any(_metrics_tagged_contaminated(v) for v in metrics)
+    return False
+
+def evaluate_promotion_gate(models: dict, records: list,
+                            metrics=None) -> dict:
+    """Future-promotion gate (H-04/H-10/M-03/M-17).
+
+    A candidate may be promoted only if, on the SAME evaluation
+    records, every role's balanced accuracy is at least the H-10 hand
+    rule's, the metrics relied on are not tagged contaminated
+    (cycles 4-6 numbers, T-05), and operation_known actually varies
+    in the evaluation set (a constant feature was not tested, M-03).
+    Scripted-scenario metrics are not production evidence (M-17) and
+    are labelled as such in the result. The only override is a signed
+    explicit owner exception (see _signed_owner_exception_ok), and it
+    never overrides contaminated-metric reliance."""
+    hand = hand_rule_metrics(records)
+    hand_bal = hand["balanced"]["balanced_accuracy"]
+    per_role, weaker = {}, []
+    for role, model in sorted(models.items()):
+        bal = balanced_accuracy(model, records)
+        per_role[role] = {"balanced": bal,
+                          "accuracy": accuracy(model, records),
+                          "delta_vs_hand_rule_points": (
+                              round((bal["balanced_accuracy"] - hand_bal)
+                                    * 100, 2)
+                              if bal["balanced_accuracy"] is not None
+                              and hand_bal is not None else None)}
+        if (bal["balanced_accuracy"] is None or hand_bal is None
+                or bal["balanced_accuracy"] < hand_bal):
+            weaker.append(role)
+    coverage = feature_coverage(records, "operation_known")
+    contaminated = _metrics_tagged_contaminated(metrics)
+    reasons = []
+    if weaker:
+        reasons.append(
+            f"weaker than the H-10 hand rule on the same records: "
+            f"{weaker} (hand rule balanced {hand_bal})")
+    if contaminated:
+        reasons.append("metrics relied on are tagged contaminated "
+                       "(T-05 cycles 4-6); re-measure before promotion")
+    if coverage["present"] and coverage["constant"]:
+        reasons.append("operation_known is constant in the evaluation "
+                       "set (M-03): the feature was not tested")
+    return {"passed": not reasons, "reasons": reasons,
+            "hand_rule": hand, "per_role": per_role,
+            "weaker_than_hand_rule": weaker,
+            "operation_known_coverage": coverage,
+            "contaminated_metrics": contaminated,
+            "evidence_limits": ("scripted kernel-generated scenarios, "
+                                "not production data (M-17); passing "
+                                "this gate is not production evidence")}
+
+def _signed_owner_exception_ok(exception, candidate,
+                               pinned_public_key_hex=None) -> tuple[bool, str]:
+    """A signed, explicit owner exception to the hand-rule gate:
+    {decision: approved, candidate, owner_exception: True,
+    exception_note/evidence, signature over the canonical record}.
+    Unsigned or wrong-candidate exceptions never override the gate."""
+    if not isinstance(exception, dict):
+        return False, "no signed owner exception"
+    if exception.get("decision") != "approved":
+        return False, "owner exception is not an approved decision"
+    if exception.get("candidate") != candidate:
+        return False, (f"owner exception is for "
+                       f"{exception.get('candidate')!r}, not {candidate}")
+    if exception.get("owner_exception") is not True:
+        return False, "owner_exception flag missing"
+    if not (exception.get("exception_note") or exception.get("evidence")):
+        return False, "owner exception has no note/evidence"
+    if not verify_signed_dict(exception,
+                              pinned_public_key_hex=pinned_public_key_hex):
+        return False, ("owner exception signature invalid"
+                       + (" or not by pinned key"
+                          if pinned_public_key_hex else ""))
+    return True, "signed explicit owner exception"
 
 def verify_anchor_proof(proof: dict) -> dict:
     """External anchor verification (T-06): rebuild the chain from the
@@ -201,7 +552,11 @@ def _approval_ok(approval, candidate) -> tuple[bool, str]:
 def promote_to_latest(approval: dict | None, candidate: str = CANDIDATE_ID,
                       out_root: str | None = None,
                       signing_key_path: str | None = None,
-                      allow_key_generation: bool = False) -> dict:
+                      allow_key_generation: bool = False,
+                      evaluation_records: list | None = None,
+                      gate_metrics=None,
+                      signed_owner_exception: dict | None = None,
+                      require_promotion_gate: bool = False) -> dict:
     """Local, honest promotion (T-01/T-02): copy a signed candidate's
     weights to <role>/latest/weights.json and write a signed
     promotion manifest, gated on svvvuy approval or a documented owner
@@ -211,6 +566,18 @@ def promote_to_latest(approval: dict | None, candidate: str = CANDIDATE_ID,
     verification fails, or when latest already holds different weights
     without approval['replace_existing']=True. Uploading latest/ to HF
     remains a separate owner step; upload_hf refuses latest/ by design.
+
+    Promotion gate (H-04/H-10): when evaluation_records are supplied
+    (or require_promotion_gate / approval['promotion_gate_required']
+    is set, in which case records are mandatory), both roles must be
+    at least as strong as the H-10 hand rule on those records, with
+    operation_known actually varying; a weaker candidate is refused
+    unless a signed explicit owner exception is supplied. Metrics
+    tagged contaminated (T-05) are refused as a basis for promotion
+    unconditionally -- no exception overrides that. Without records
+    and without the requirement flag (legacy callers), the promotion
+    manifest records promotion_gate.status='not_evaluated' loudly
+    instead of implying the gate passed.
     """
     ok, why = _approval_ok(approval, candidate)
     if not ok:
@@ -245,6 +612,67 @@ def promote_to_latest(approval: dict | None, candidate: str = CANDIDATE_ID,
         raise PromotionRefused(
             f"promotion refused: bundle verification failed for "
             f"{candidate}: {check}")
+    # --- Promotion gate (H-04/H-10/M-03) ---
+    if _metrics_tagged_contaminated(gate_metrics) or \
+            _metrics_tagged_contaminated(
+                (approval or {}).get("metrics")):
+        raise PromotionRefused(
+            "promotion refused: metrics relied on are tagged "
+            "contaminated (T-05, cycles 4-6); re-measure with the fixed "
+            "operation_known feature before any promotion relies on them")
+    gate_required = bool(require_promotion_gate or (approval or {}).get(
+        "promotion_gate_required"))
+    pinned = load_pinned_public_key(
+        path=os.path.join(manifests_root, "pinned_public_key.json"))
+    exception = signed_owner_exception or (approval or {}).get(
+        "signed_owner_exception")
+    if evaluation_records is not None:
+        models = {}
+        for role in ("orchestrator", "domestic_model"):
+            wpath = os.path.join(model_dir, role, "candidates",
+                                 candidate, "weights.json")
+            with open(wpath) as f:
+                models[role] = LogisticModel.from_dict(json.load(f))
+        gate = evaluate_promotion_gate(models, evaluation_records,
+                                       metrics=gate_metrics)
+        if not gate["passed"]:
+            exc_ok, exc_why = _signed_owner_exception_ok(
+                exception, candidate, pinned_public_key_hex=pinned)
+            # Contamination is never exception-overridable: tagged
+            # contaminated metrics (checked above) and a constant
+            # operation_known evaluation set (the same T-05 defect in
+            # the records) both refuse regardless of any exception.
+            # The signed exception overrides only "weaker than the
+            # hand rule" (H-10).
+            cov = gate["operation_known_coverage"]
+            overridable = (not gate["contaminated_metrics"]
+                           and not (cov["present"] and cov["constant"]))
+            if exc_ok and overridable:
+                gate = {**gate, "passed": False,
+                        "overridden_by_signed_owner_exception": True,
+                        "exception_basis": exc_why}
+            else:
+                raise PromotionRefused(
+                    f"promotion refused by promotion gate for "
+                    f"{candidate}: {'; '.join(gate['reasons'])} "
+                    f"(signed owner exception: {exc_why})")
+        gate_record = {"status": "evaluated", **gate}
+        if exception is not None:
+            gate_record["signed_owner_exception"] = exception
+    elif gate_required:
+        raise PromotionRefused(
+            "promotion refused: promotion gate is required but no "
+            "evaluation_records were supplied to compare against the "
+            "H-10 hand rule")
+    else:
+        gate_record = {
+            "status": "not_evaluated",
+            "warning": ("legacy promotion without hand-rule gate "
+                        "evidence; this manifest does NOT claim the "
+                        "candidate beats the H-10 hand rule or that "
+                        "its metrics are uncontaminated. Future "
+                        "promotions must pass evaluation_records "
+                        "(require_promotion_gate=True).")}
     promoted = {}
     for role in ("orchestrator", "domestic_model"):
         rel = f"{role}/candidates/{candidate}/weights.json"
@@ -273,6 +701,7 @@ def promote_to_latest(approval: dict | None, candidate: str = CANDIDATE_ID,
                  "approval_basis": why, "approval": approval,
                  "bundle_sha256": bundle["bundle_sha256"],
                  "promoted_weights": promoted,
+                 "promotion_gate": gate_record,
                  "promoted_at_unix": time.time(),
                  "contamination_warning": CONTAMINATION_WARNING}
     promotion["signature"] = sign(canonical(promotion),
@@ -301,7 +730,8 @@ def _load_previous(out: str, prev_id: str):
     return models or None
 
 def _side(model, held, replay):
-    return {"held_out": accuracy(model, held), "replay": accuracy(model, replay),
+    return {"held_out": accuracy(model, held),
+            "replay": replay_report(model, replay),
             "monotonic_passed": monotonic_violations(model, held)["passed"],
             "features": model.features}
 
@@ -361,7 +791,8 @@ def run_cycle(out_root: str | None = None, cycle: int = 1,
         source_note = scenario_summary["source_note"]
     else:
         records, scenario_summary = collect_kernel_outcomes(
-            n=1200, seed=20261227, cycle=3)
+            n=1200, seed=20261227, cycle=3,
+            id_namespace=f"kernel{cycle}-seed20261227")
         source_note = (scenario_summary["source_note"] +
                        "; cycle 3: decisive pre-decision features, broader "
                        "approval/authority/adapter failure scenarios")
@@ -394,7 +825,10 @@ def run_cycle(out_root: str | None = None, cycle: int = 1,
     evaluation["contamination_warning"] = CONTAMINATION_WARNING
     evaluation["gate"] = {
         "passed": gate_passed,
-        "criteria": "monotonic safety + replay 100%",
+        "criteria": ("monotonic safety (guaranteed by construction "
+                     "for sign-projected models, M-02) + replay 100% "
+                     f"over {evaluation['replay']['distinct_feature_vectors']} "
+                     "distinct feature vectors (M-01)"),
         "promotion": ("candidates only here; latest promotion is parent/owner "
                       "decision (svvvuy approval or documented owner waiver)")}
     chain.append("training.evaluate", "kai", {"gate_passed": gate_passed})

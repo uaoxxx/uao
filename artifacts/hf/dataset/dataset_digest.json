@@ -1,0 +1,151 @@
+{
+  "audit_item": "H-03",
+  "combined_sha256": "bdb0dfc5e02507c4d97039a781d9a76fb2f3e0e7a1646474354528edb0dbb9a9",
+  "contamination_warning": "CONTAMINATION (audit T-05): cycle 4-6 shift/threshold results were measured while operation_known was computed from training's static OPERATIONS list instead of the kernel policy registry, so it was 0 for 100% of shift/validation records including kernel-executed ones. The cycle 4 'collapse' and cycle 5-6 threshold re-tuning conclusions are contaminated and must be re-measured with the fixed feature before they are relied on; candidate-0004/0005/0006 weights and the promoted candidate-0004 threshold inherit this contamination.",
+  "digest_method": "per-file sha256 over exact published .jsonl bytes; combined sha256 over canonical JSON of the sorted per-file list",
+  "files": [
+    {
+      "bytes": 1261632,
+      "file": "cycle6_fresh_training.jsonl",
+      "records": 1200,
+      "sha256": "f10a43d20451b800058c339d7ddec42488d4681f9c2a72f0ed4f2ca38bdd88d4"
+    },
+    {
+      "bytes": 451003,
+      "file": "held_out.jsonl",
+      "records": 430,
+      "sha256": "f256aaf19e05c378af68bed04b79e438cc17a4ce7bbec5e4c61a2e7407ee2183"
+    },
+    {
+      "bytes": 15095,
+      "file": "replay.jsonl",
+      "records": 20,
+      "sha256": "e990b7a85a735e85e570bfdfc733856b5dedbb99d097bfd979177dcf58599277"
+    },
+    {
+      "bytes": 640344,
+      "file": "shift5_evaluation.jsonl",
+      "records": 600,
+      "sha256": "f689d5397cf812da02c7169da8d3705c9c813c4afe0d5792b27659ee651b91cd"
+    },
+    {
+      "bytes": 641677,
+      "file": "shift6_evaluation.jsonl",
+      "records": 600,
+      "sha256": "db4c8df64a69796944ded00f23f9768879236b7f02f5f1f9bdf590cd92d7157b"
+    },
+    {
+      "bytes": 637069,
+      "file": "shift_evaluation.jsonl",
+      "records": 600,
+      "sha256": "d51b2f3209b35b484ffc1773aef63d7b1e78e448bdb96d160d77c228925d0128"
+    },
+    {
+      "bytes": 1749606,
+      "file": "train.jsonl",
+      "records": 1670,
+      "sha256": "244111087c18fb30a3209f9cf7612021121716baae49a7f167f7db7302d566fc"
+    },
+    {
+      "bytes": 635906,
+      "file": "validation6_threshold.jsonl",
+      "records": 600,
+      "sha256": "7a21ba7f9a86863f6dd563a31346dfad92e0900bc40fab647dff547b48ff8315"
+    },
+    {
+      "bytes": 635748,
+      "file": "validation_threshold.jsonl",
+      "records": 600,
+      "sha256": "2c5dd3a1cca685388970817244734cf7892df6309ffa04b70d834b1005649e9d"
+    }
+  ],
+  "generated_at": "2026-12-26T02:16:48.292503+00:00",
+  "historical_declaration": {
+    "previous_signed_digest": {
+      "location": "model/manifests/dataset_digest.json (and formerly dataset/dataset_digest.json on HF)",
+      "records": 3320,
+      "reproducible_from_published_files": false,
+      "sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d",
+      "signature_valid": true
+    },
+    "statement": "The previous signature attested to a 3320-record set that cannot be reproduced from any combination of the published dataset files (H-03). It is preserved as history and must not be cited as covering the published data. This digest replaces it for verification purposes and is computed from the published files exactly; history was not silently rewritten."
+  },
+  "id_collisions": {
+    "collision_examples": [
+      {
+        "collides_in": "held_out.jsonl",
+        "first_seen_in": "cycle6_fresh_training.jsonl",
+        "id": "kernel3-0003"
+      },
+      {
+        "collides_in": "held_out.jsonl",
+        "first_seen_in": "cycle6_fresh_training.jsonl",
+        "id": "kernel3-0008"
+      },
+      {
+        "collides_in": "held_out.jsonl",
+        "first_seen_in": "cycle6_fresh_training.jsonl",
+        "id": "kernel3-0027"
+      },
+      {
+        "collides_in": "held_out.jsonl",
+        "first_seen_in": "cycle6_fresh_training.jsonl",
+        "id": "kernel3-0031"
+      },
+      {
+        "collides_in": "held_out.jsonl",
+        "first_seen_in": "cycle6_fresh_training.jsonl",
+        "id": "kernel3-0032"
+      },
+      {
+        "collides_in": "held_out.jsonl",
+        "first_seen_in": "cycle6_fresh_training.jsonl",
+        "id": "kernel3-0034"
+      },
+      {
+        "collides_in": "held_out.jsonl",
+        "first_seen_in": "cycle6_fresh_training.jsonl",
+        "id": "kernel3-0036"
+      },
+      {
+        "collides_in": "held_out.jsonl",
+        "first_seen_in": "cycle6_fresh_training.jsonl",
+        "id": "kernel3-0040"
+      },
+      {
+        "collides_in": "held_out.jsonl",
+        "first_seen_in": "cycle6_fresh_training.jsonl",
+        "id": "kernel3-0045"
+      },
+      {
+        "collides_in": "held_out.jsonl",
+        "first_seen_in": "cycle6_fresh_training.jsonl",
+        "id": "kernel3-0048"
+      }
+    ],
+    "collisions_different_content": 1200,
+    "id_prefixes": {
+      "broad": 900,
+      "kernel3": 2400,
+      "replay": 20,
+      "shift": 600,
+      "shift5": 600,
+      "shift6": 600,
+      "val5": 600,
+      "val6": 600
+    },
+    "note": "historical published ids are NOT rewritten; future generators emit namespace-index-contenthash ids (training.data.assign_unique_ids) so a reused index can never alias different content",
+    "total_records": 6320,
+    "unique_ids": 5120
+  },
+  "kernel_generated": true,
+  "manifest": "published_dataset_digest",
+  "note": "computed from the published files exactly; recompute with training.data.published_dataset_digest(dir) and compare combined_sha256 + per-file hashes",
+  "production_data": false,
+  "signature": {
+    "algorithm": "Ed25519",
+    "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
+    "signature_hex": "68288b20a5e8a7b87e5b4e40b5865dad62a1d065a1062611719dd94d9b1b5118bd2693154a43792dd697f64b434833b471057c44db18c9cb9d2fa15308e65006"
+  },
+  "total_records": 6320
+}

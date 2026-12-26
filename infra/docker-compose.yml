@@ -9,9 +9,16 @@ services:
     environment:
       UAOXXX_API_TOKEN: "${UAOXXX_API_TOKEN:?set token}"
       UAOXXX_BIND_HOST: "0.0.0.0"  # inside container only; host port stays loopback below
-      # P-04: durable gateway state on a named volume, so replay/
-      # budget protection survives container restart.
+      # P-04/C-02/C-05: durable FULL security state + audit chain
+      # on a named volume (anchor file beside the state file on the
+      # same volume), so principals/authorities/approvals/inbox/
+      # audit survive container restart and a different-key genesis
+      # is refused.
       UAOXXX_STATE_PATH: "/var/lib/uaoxxx/gateway-state.sqlite3"
+      # H-02/C-03: boot verifies kernel.lock; published weights load
+      # verified from the image's model dir (propose-only).
+      UAOXXX_KERNEL_LOCK: "/app/kernel.lock"
+      UAOXXX_MODEL_DIR: "/app/artifacts/hf/model"
       # S-01: deployment_id is generated once and persisted in
       # that state store (on this volume), never derived from the
       # genesis admin key -- two environments sharing one admin

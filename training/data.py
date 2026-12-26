@@ -222,3 +222,110 @@ def freeze_dataset(records: list[dict]) -> dict:
             "kernel_generated": "kernel_generated_outcome" in sources,
             "production_data": False,
             "contamination_warning": CONTAMINATION_WARNING}
+
+# --- Published-dataset digest (comprehensive audit H-03/H-09/L-09) ---
+# The historical signed dataset_digest.json (3320 records, sha256
+# fdcdd7f9...) cannot be reproduced from any combination of the
+# published dataset files: its signature attested to a set that is not
+# the published one. It is preserved as history and must not be cited
+# as covering the published data. The digest below is instead computed
+# FROM the published files exactly as they sit on disk, so anyone can
+# recompute it byte-for-byte.
+
+def published_dataset_digest(dataset_dir: str) -> dict:
+    """Reproducible digest over the published *.jsonl files in
+    dataset_dir: per-file sha256 over exact file bytes + record count
+    (non-empty lines), and a combined sha256 over the canonical
+    per-file list. No training state, no hidden records."""
+    files = []
+    total = 0
+    for name in sorted(os.listdir(dataset_dir)):
+        if not name.endswith(".jsonl"):
+            continue
+        path = os.path.join(dataset_dir, name)
+        with open(path, "rb") as f:
+            body = f.read()
+        records = sum(1 for line in body.splitlines() if line.strip())
+        total += records
+        files.append({"file": name, "records": records,
+                      "bytes": len(body),
+                      "sha256": hashlib.sha256(body).hexdigest()})
+    return {
+        "digest_method": ("per-file sha256 over exact published .jsonl "
+                          "bytes; combined sha256 over canonical JSON "
+                          "of the sorted per-file list"),
+        "files": files,
+        "total_records": total,
+        "combined_sha256": hashlib.sha256(canonical(files)).hexdigest(),
+        "production_data": False,
+        "kernel_generated": True,
+        "note": ("computed from the published files exactly; recompute "
+                 "with training.data.published_dataset_digest(dir) and "
+                 "compare combined_sha256 + per-file hashes"),
+    }
+
+def verify_published_dataset_digest(dataset_dir: str, digest_obj: dict,
+                                    pinned_public_key_hex: str | None = None
+                                    ) -> dict:
+    """Recompute the published digest and compare; also verify the
+    signature on digest_obj (bound to the pinned key when given)."""
+    from .signing import verify_signed_dict
+    recomputed = published_dataset_digest(dataset_dir)
+    mismatches = []
+    declared = {f["file"]: f for f in digest_obj.get("files", [])}
+    actual = {f["file"]: f for f in recomputed["files"]}
+    for name in sorted(set(declared) | set(actual)):
+        if name not in declared:
+            mismatches.append({"file": name, "problem": "published file "
+                               "not covered by digest"})
+        elif name not in actual:
+            mismatches.append({"file": name, "problem": "digest covers "
+                               "a file that is not published"})
+        elif declared[name] != actual[name]:
+            mismatches.append({"file": name, "problem": "hash/records "
+                               "mismatch", "declared": declared[name],
+                               "actual": actual[name]})
+    combined_ok = (digest_obj.get("combined_sha256")
+                   == recomputed["combined_sha256"])
+    signature_ok = verify_signed_dict(
+        digest_obj, pinned_public_key_hex=pinned_public_key_hex)
+    return {"recomputed_combined_sha256": recomputed["combined_sha256"],
+            "declared_combined_sha256": digest_obj.get("combined_sha256"),
+            "combined_matches": combined_ok,
+            "total_records": recomputed["total_records"],
+            "file_mismatches": mismatches,
+            "signature_valid": signature_ok,
+            "pinned_key_checked": pinned_public_key_hex is not None,
+            "passed": bool(combined_ok and not mismatches and signature_ok)}
+
+def id_collision_report(records_by_file: dict) -> dict:
+    """H-09/L-09: count record ids reused with DIFFERENT content across
+    the published files (the historical 1200 kernel3-* collisions
+    between cycle6_fresh_training.jsonl and train/held_out), plus the
+    id prefixes in use. History is reported, not rewritten: published
+    records keep their original ids."""
+    seen: dict[str, tuple[str, str]] = {}
+    collisions = []
+    prefixes: dict[str, int] = {}
+    total = 0
+    for fname in sorted(records_by_file):
+        for r in records_by_file[fname]:
+            total += 1
+            prefix = r["id"].rsplit("-", 1)[0] if "-" in r["id"] else r["id"]
+            # kernel3-0000 -> kernel3; replay-10 -> replay
+            prefix = prefix.split("-")[0] if prefix[-1:].isdigit() is False else prefix
+            prefixes[prefix] = prefixes.get(prefix, 0) + 1
+            digest = record_content_sha256(r)
+            prior = seen.setdefault(r["id"], (digest, fname))
+            if prior[0] != digest:
+                collisions.append({"id": r["id"], "first_seen_in": prior[1],
+                                   "collides_in": fname})
+    return {"total_records": total,
+            "unique_ids": len(seen),
+            "collisions_different_content": len(collisions),
+            "collision_examples": collisions[:10],
+            "id_prefixes": dict(sorted(prefixes.items())),
+            "note": ("historical published ids are NOT rewritten; future "
+                     "generators emit namespace-index-contenthash ids "
+                     "(training.data.assign_unique_ids) so a reused "
+                     "index can never alias different content")}

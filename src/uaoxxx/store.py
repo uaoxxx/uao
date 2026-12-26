@@ -1,295 +1,469 @@
-"""SQLite persistence for the audit chain (stdlib sqlite3, actually tested).
-SQLCipher is not available on the build machine, so encryption-at-rest is
-NOT claimed; see docs/GAPS.md.
+"""SQLite persistence: audit chain + durable gateway/security state.
 
-K-21: the store keeps an expected ``{length, head_hash}`` in a ``meta``
-table, written in the same transaction as the entries.  ``load()``
-verifies the chain *and* the meta expectation and raises ``AuditError``
-on any mismatch — including tail truncation, which a bare hash chain
-cannot see.  ``save()`` is append-only: it refuses to shrink the stored
-chain or to replace its prefix, instead of the old silent
-DELETE-and-rewrite.  A legacy database with entries but no meta row
-cannot be truncation-checked and is refused on load (fail closed).
-The meta row lives in the same database, so this detects truncation/
-tampering of the entries, not an attacker who rewrites entries and
-meta consistently — that needs the external anchor (K-22) stored
-elsewhere.
+Concurrency (comprehensive-audit C-01): every public method of both
+stores runs under a per-store ``threading.RLock``; connections use
+WAL + ``busy_timeout`` and explicit ``BEGIN IMMEDIATE`` transactions
+(``isolation_level=None`` so Python's implicit transaction handling
+can never nest inside a manual one).  A shared connection is therefore
+never driven by two threads at once, and a second process sharing the
+file waits on the SQLite write lock instead of raising
+``OperationalError`` mid-request.
+
+Durable security state (C-02/C-05/H-12): ``GatewayStateStore`` also
+persists, in the *same* database and transaction as the audit chain,
+a JSON snapshot of the kernel security state (principals,
+authorities, attestations, approvals, inbox, reconciler, learning)
+with its SHA-256 digest, plus the hash-chained audit entries and a
+``{length, head_hash}`` meta expectation.  Loading verifies the chain,
+the meta expectation and the snapshot digest, and refuses (fail
+closed) on tampering or tail truncation.  The kernel additionally
+keeps an anchor file beside the state file carrying
+``{length, head_hash, state_sha256}``; see kernel.py.  Honest limit:
+an attacker with write access to the whole disk can rewrite DB and
+anchor consistently -- that needs an external transparency log/WORM,
+documented as a gap, not claimed here.
+
+SQLCipher is not available on the build machine, so
+encryption-at-rest is NOT claimed; see docs/GAPS.md.
 """
 from __future__ import annotations
-import json, os, sqlite3, time, uuid
+import contextlib
+import hashlib
+import json
+import os
+import sqlite3
+import threading
+import time
+import uuid
 from dataclasses import asdict
+
 from .audit import AuditChain, AuditEntry, GENESIS, _entry_from_dict
+from .categories import canonical_json
 from .errors import AuditError
 
-class AuditStore:
-    def __init__(self, path: str):
-        self.conn = sqlite3.connect(path)
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS audit (idx INTEGER PRIMARY KEY, entry TEXT NOT NULL)")
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        self.conn.commit()
+_BUSY_TIMEOUT_MS = 30_000
 
-    def _meta(self) -> dict | None:
-        row = self.conn.execute(
-            "SELECT value FROM meta WHERE key = 'chain'").fetchone()
-        if row is None:
-            return None
+
+def _connect(path: str) -> sqlite3.Connection:
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    conn = sqlite3.connect(path, check_same_thread=False,
+                           timeout=_BUSY_TIMEOUT_MS / 1000.0,
+                           isolation_level=None)
+    conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
+    conn.execute("PRAGMA journal_mode=WAL")
+    # WAL+NORMAL: durable across process crash; an OS crash may
+    # lose the last transaction (anchor/meta then refuse boot
+    # rather than silently accept a truncated chain).
+    conn.execute("PRAGMA synchronous=NORMAL")
+    return conn
+
+
+@contextlib.contextmanager
+def _immediate_tx(conn: sqlite3.Connection):
+    """One BEGIN IMMEDIATE transaction; caller holds the store lock."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+    except BaseException:
         try:
-            meta = json.loads(row[0])
-        except ValueError as e:
-            raise AuditError("audit meta is not JSON (fail closed)") from e
-        if not isinstance(meta, dict) \
-                or not isinstance(meta.get("length"), int) \
-                or isinstance(meta.get("length"), bool) or meta["length"] < 0 \
-                or not isinstance(meta.get("head_hash"), str):
-            raise AuditError("audit meta malformed (fail closed)")
-        return meta
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    conn.execute("COMMIT")
 
-    def _stored_entries(self) -> list[AuditEntry]:
-        entries = []
-        for (text,) in self.conn.execute("SELECT entry FROM audit ORDER BY idx"):
-            try:
-                obj = json.loads(text)
-            except ValueError as e:
-                raise AuditError("stored audit entry is not JSON") from e
-            entries.append(_entry_from_dict(obj))
-        return entries
+
+def _chain_meta(conn: sqlite3.Connection, table: str) -> dict | None:
+    row = conn.execute(
+        f"SELECT value FROM {table} WHERE key = 'chain'").fetchone()
+    if row is None:
+        return None
+    try:
+        meta = json.loads(row[0])
+    except ValueError as e:
+        raise AuditError("audit meta is not JSON (fail closed)") from e
+    if not isinstance(meta, dict) \
+            or not isinstance(meta.get("length"), int) \
+            or isinstance(meta.get("length"), bool) or meta["length"] < 0 \
+            or not isinstance(meta.get("head_hash"), str):
+        raise AuditError("audit meta malformed (fail closed)")
+    return meta
+
+
+def _stored_entries(conn: sqlite3.Connection,
+                    table: str) -> list[AuditEntry]:
+    entries = []
+    for (text,) in conn.execute(
+            f"SELECT entry FROM {table} ORDER BY idx"):
+        try:
+            obj = json.loads(text)
+        except ValueError as e:
+            raise AuditError("stored audit entry is not JSON") from e
+        entries.append(_entry_from_dict(obj))
+    return entries
+
+
+def _verify_stored_chain(entries: list[AuditEntry],
+                         meta: dict | None) -> AuditChain:
+    chain = AuditChain()
+    chain.entries = entries
+    if meta is None:
+        if entries:
+            raise AuditError(
+                "stored chain has no meta expectation; truncation "
+                "cannot be ruled out (fail closed)")
+        return chain
+    if len(entries) != meta["length"]:
+        raise AuditError(
+            f"stored chain length {len(entries)} != meta length "
+            f"{meta['length']} (tail truncation/extension?)")
+    expected_head = meta["head_hash"] if meta["length"] else GENESIS
+    ok, why = chain.verify(expected_head=expected_head,
+                           expected_length=meta["length"])
+    if not ok:
+        raise AuditError(f"stored audit chain verification failed: {why}")
+    return chain
+
+
+def _append_chain_tx(conn: sqlite3.Connection, entries_table: str,
+                     meta_table: str, chain: AuditChain) -> None:
+    """Append-only chain write inside an open transaction.
+
+    Only entries past the stored length are inserted; the stored
+    prefix must match the in-memory chain exactly, so a truncated or
+    replaced in-memory chain can never overwrite the stored one.
+    New entries' linkage/hashes are verified before insertion.
+    """
+    meta = _chain_meta(conn, meta_table)
+    stored_len = meta["length"] if meta else 0
+    if meta is None:
+        n = conn.execute(
+            f"SELECT COUNT(*) FROM {entries_table}").fetchone()[0]
+        if n:
+            raise AuditError(
+                "stored chain has no meta expectation; refusing to "
+                "overwrite an unverifiable chain (fail closed)")
+    if len(chain.entries) < stored_len:
+        raise AuditError(
+            "save would truncate the stored audit chain (refused)")
+    if stored_len > 0 and \
+            chain.entries[stored_len - 1].entry_hash != meta["head_hash"]:
+        raise AuditError(
+            "save would replace the stored audit prefix (refused)")
+    prev = meta["head_hash"] if stored_len else GENESIS
+    for e in chain.entries[stored_len:]:
+        if e.prev_hash != prev or e.entry_hash != e.compute_hash():
+            raise AuditError(
+                "refusing to persist an invalid audit entry "
+                f"at index {e.index}")
+        prev = e.entry_hash
+    conn.executemany(
+        f"INSERT INTO {entries_table}(idx, entry) VALUES (?, ?)",
+        [(e.index, json.dumps(asdict(e), sort_keys=True,
+                               allow_nan=False))
+         for e in chain.entries[stored_len:]])
+    conn.execute(
+        f"INSERT OR REPLACE INTO {meta_table}(key, value) "
+        "VALUES ('chain', ?)",
+        (json.dumps({"length": len(chain.entries),
+                     "head_hash": chain.head_hash}, sort_keys=True),))
+
+
+class AuditStore:
+    """Standalone audit-chain SQLite store (K-21), thread-safe."""
+
+    def __init__(self, path: str):
+        self.path = path
+        self._lock = threading.RLock()
+        self.conn = _connect(path)
+        with self._lock:
+            self.conn.execute(
+                "CREATE TABLE IF NOT EXISTS audit "
+                "(idx INTEGER PRIMARY KEY, entry TEXT NOT NULL)")
+            self.conn.execute(
+                "CREATE TABLE IF NOT EXISTS meta "
+                "(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
 
     def save(self, chain: AuditChain) -> int:
         ok, why = chain.verify()
         if not ok:
             raise AuditError(f"refusing to save an invalid chain: {why}")
-        meta = self._meta()
-        stored = self._stored_entries()
-        if stored and meta is None:
-            raise AuditError(
-                "stored chain has no meta expectation; refusing to overwrite "
-                "an unverifiable chain (fail closed)")
-        if meta is not None:
-            # Append-only: the new chain must extend the stored one.
-            if len(chain.entries) < meta["length"]:
+        with self._lock, _immediate_tx(self.conn):
+            meta = _chain_meta(self.conn, "meta")
+            stored = _stored_entries(self.conn, "audit")
+            if stored and meta is None:
                 raise AuditError(
-                    "save would truncate the stored audit chain (refused)")
-            if meta["length"] > 0 and \
-                    chain.entries[meta["length"] - 1].entry_hash != meta["head_hash"]:
+                    "stored chain has no meta expectation; refusing "
+                    "to overwrite an unverifiable chain (fail closed)")
+            if meta is not None and len(stored) != meta["length"]:
                 raise AuditError(
-                    "save would replace the stored audit prefix (refused)")
-            if len(stored) != meta["length"]:
-                raise AuditError(
-                    "stored entries do not match meta length; database was "
-                    "tampered with, refusing to save over it")
-        with self.conn:  # one transaction: entries + meta expectation
-            self.conn.execute("DELETE FROM audit")
-            self.conn.executemany(
-                "INSERT INTO audit(idx, entry) VALUES (?, ?)",
-                [(e.index, json.dumps(asdict(e), sort_keys=True, allow_nan=False))
-                 for e in chain.entries])
-            self.conn.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('chain', ?)",
-                (json.dumps({"length": len(chain.entries),
-                             "head_hash": chain.head_hash}, sort_keys=True),))
+                    "stored entries do not match meta length; "
+                    "database was tampered with, refusing to save "
+                    "over it")
+            _append_chain_tx(self.conn, "audit", "meta", chain)
         return len(chain.entries)
 
     def load(self) -> AuditChain:
         """Load and verify; raises AuditError on tamper/truncation."""
-        meta = self._meta()
-        chain = AuditChain()
-        chain.entries = self._stored_entries()
-        if meta is None:
-            if chain.entries:
-                raise AuditError(
-                    "stored chain has no meta expectation; truncation "
-                    "cannot be ruled out (fail closed)")
-            return chain
-        if len(chain.entries) != meta["length"]:
-            raise AuditError(
-                f"stored chain length {len(chain.entries)} != meta length "
-                f"{meta['length']} (tail truncation/extension?)")
-        expected_head = meta["head_hash"] if meta["length"] else GENESIS
-        ok, why = chain.verify(expected_head=expected_head,
-                               expected_length=meta["length"])
-        if not ok:
-            raise AuditError(f"stored audit chain verification failed: {why}")
-        return chain
+        with self._lock:
+            return _verify_stored_chain(
+                _stored_entries(self.conn, "audit"),
+                _chain_meta(self.conn, "meta"))
 
     def close(self):
-        self.conn.close()
+        with self._lock:
+            self.conn.close()
+
 
 class GatewayStateStore:
-    """Durable gateway replay/usage state (N-03).
+    """Durable gateway + kernel security state (N-03, C-01/C-02/C-05).
 
-    Consumed request fingerprints, consumed idempotency keys and
-    cumulative authority usage (calls + spent budget) live in SQLite,
-    so replay protection and cumulative bounds survive a kernel
-    restart.  Reservation is one ``BEGIN IMMEDIATE`` transaction:
-    check-everything-then-consume, so two processes sharing the file
-    cannot both reserve the same fingerprint or overspend an authority.
+    Consumed fingerprints/idempotency keys, cumulative authority
+    usage, consumed grant/maturation nonces, the deployment identity,
+    the full security-state snapshot and the audit hash chain all
+    live in one SQLite file.  Reservation is one ``BEGIN IMMEDIATE``
+    transaction under the store lock: check-everything-then-consume,
+    so concurrent threads (or processes) cannot both reserve the
+    same fingerprint or overspend an authority's max_calls/budget.
     """
 
     def __init__(self, path: str):
         self.path = path
-        parent = os.path.dirname(os.path.abspath(path))
-        os.makedirs(parent, exist_ok=True)
-        self.conn = sqlite3.connect(path, check_same_thread=False)
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS consumed_fingerprints ("
-            "fingerprint TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL,"
-            " effect_id TEXT NOT NULL, consumed_at REAL NOT NULL)")
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS consumed_idempotency ("
-            "idempotency_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL)")
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS consumed_grant_nonces ("
-            "nonce TEXT PRIMARY KEY, authority_id TEXT NOT NULL,"
-            " signature_sha256 TEXT NOT NULL, consumed_at REAL NOT NULL)")
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS consumed_maturation_nonces ("
-            "nonce TEXT PRIMARY KEY, capability_id TEXT NOT NULL,"
-            " signature_sha256 TEXT NOT NULL, consumed_at REAL NOT NULL)")
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS deployment_identity ("
-            "id INTEGER PRIMARY KEY CHECK (id = 1),"
-            " deployment_id TEXT NOT NULL, created_at REAL NOT NULL)")
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS authority_usage ("
-            "authority_id TEXT PRIMARY KEY, calls INTEGER NOT NULL,"
-            " spent REAL NOT NULL)")
-        self.conn.commit()
+        self._lock = threading.RLock()
+        self.conn = _connect(path)
+        with self._lock:
+            for ddl in (
+                "CREATE TABLE IF NOT EXISTS consumed_fingerprints ("
+                "fingerprint TEXT PRIMARY KEY, "
+                "idempotency_key TEXT NOT NULL, "
+                "effect_id TEXT NOT NULL, consumed_at REAL NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS consumed_idempotency ("
+                "idempotency_key TEXT PRIMARY KEY, "
+                "fingerprint TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS consumed_grant_nonces ("
+                "nonce TEXT PRIMARY KEY, authority_id TEXT NOT NULL, "
+                "signature_sha256 TEXT NOT NULL, "
+                "consumed_at REAL NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS "
+                "consumed_maturation_nonces ("
+                "nonce TEXT PRIMARY KEY, capability_id TEXT NOT NULL, "
+                "signature_sha256 TEXT NOT NULL, "
+                "consumed_at REAL NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS deployment_identity ("
+                "id INTEGER PRIMARY KEY CHECK (id = 1), "
+                "deployment_id TEXT NOT NULL, created_at REAL NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS authority_usage ("
+                "authority_id TEXT PRIMARY KEY, calls INTEGER NOT NULL, "
+                "spent REAL NOT NULL)",
+                # C-02/C-05: full security state + audit chain.
+                "CREATE TABLE IF NOT EXISTS security_state ("
+                "id INTEGER PRIMARY KEY CHECK (id = 1), "
+                "payload TEXT NOT NULL, sha256 TEXT NOT NULL, "
+                "updated_at REAL NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS audit_entries ("
+                "idx INTEGER PRIMARY KEY, entry TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS audit_meta ("
+                "key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+            ):
+                self.conn.execute(ddl)
 
+    # -- deployment identity -------------------------------------------
     def deployment_id(self, explicit: str | None = None) -> str:
         """This state file's deployment identity (S-01).
 
         Generated once (random, NOT derived from any key) and
-        persisted, so two official deployments sharing one genesis
-        admin key still have different deployment_ids and refuse
-        each other's signatures.  An explicit id is recorded on
-        first use; a later explicit id that differs from the
+        persisted.  A later explicit id that differs from the
         persisted one is refused rather than silently re-binding
         every signature to a new deployment."""
-        cur = self.conn.cursor()
-        try:
-            cur.execute("BEGIN IMMEDIATE")
-            row = cur.execute(
+        with self._lock, _immediate_tx(self.conn):
+            row = self.conn.execute(
                 "SELECT deployment_id FROM deployment_identity "
                 "WHERE id = 1").fetchone()
             if row is not None:
                 if explicit is not None and explicit != row[0]:
-                    cur.execute("ROLLBACK")
                     raise ValueError(
                         "explicit deployment_id differs from the id "
                         "persisted in this state store (S-01); "
                         "refusing to re-bind the deployment")
-                cur.execute("COMMIT")
                 return row[0]
             dep = explicit or ("dep-" + uuid.uuid4().hex)
-            cur.execute(
+            self.conn.execute(
                 "INSERT INTO deployment_identity VALUES (1, ?, ?)",
                 (dep, time.time()))
-            cur.execute("COMMIT")
             return dep
-        except Exception:
+
+    def has_prior_activity(self) -> bool:
+        """True if this file already served a deployment (any consumed
+        fingerprint/nonce/usage) -- used to refuse a fresh genesis on
+        a legacy state file that has no security snapshot (C-05)."""
+        with self._lock:
+            for table in ("consumed_fingerprints",
+                          "consumed_grant_nonces",
+                          "consumed_maturation_nonces",
+                          "authority_usage"):
+                n = self.conn.execute(
+                    f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                if n:
+                    return True
+            return False
+
+    # -- security snapshot + audit chain (C-02/C-05) --------------------
+    def save_security_state(self, snapshot: dict,
+                            chain: AuditChain) -> str:
+        """Persist snapshot + new audit entries in ONE transaction.
+
+        Returns the snapshot SHA-256 (also stored beside the payload
+        and mirrored into the kernel's anchor file)."""
+        payload = canonical_json(snapshot).decode()
+        digest = hashlib.sha256(payload.encode()).hexdigest()
+        with self._lock, _immediate_tx(self.conn):
+            _append_chain_tx(self.conn, "audit_entries", "audit_meta",
+                             chain)
+            self.conn.execute(
+                "INSERT OR REPLACE INTO security_state"
+                "(id, payload, sha256, updated_at) VALUES (1, ?, ?, ?)",
+                (payload, digest, time.time()))
+        return digest
+
+    def load_security_state(self) -> tuple[dict | None, AuditChain,
+                                           str | None]:
+        """Verified load: (snapshot|None, audit chain, digest|None).
+
+        Raises AuditError on any tampering: chain/meta mismatch
+        (including tail truncation), snapshot digest mismatch, or a
+        snapshot that is not a JSON object.  A legacy file with no
+        snapshot and no audit entries returns (None, empty, None).
+        """
+        with self._lock:
+            chain = _verify_stored_chain(
+                _stored_entries(self.conn, "audit_entries"),
+                _chain_meta(self.conn, "audit_meta"))
+            row = self.conn.execute(
+                "SELECT payload, sha256 FROM security_state "
+                "WHERE id = 1").fetchone()
+            if row is None:
+                if chain.entries:
+                    raise AuditError(
+                        "audit chain present but security snapshot "
+                        "missing (tamper? fail closed)")
+                return None, chain, None
+            payload, digest = row
+            actual = hashlib.sha256(payload.encode()).hexdigest()
+            if actual != digest:
+                raise AuditError(
+                    "security snapshot digest mismatch (tamper? "
+                    "fail closed)")
             try:
-                cur.execute("ROLLBACK")
-            except Exception:
-                pass
-            raise
+                snapshot = json.loads(payload)
+            except ValueError as e:
+                raise AuditError(
+                    "security snapshot is not JSON (fail closed)") from e
+            if not isinstance(snapshot, dict):
+                raise AuditError(
+                    "security snapshot is not an object (fail closed)")
+            return snapshot, chain, digest
+
+    # -- single-use nonces ----------------------------------------------
+    def _consume_nonce(self, table: str, nonce: str, subject: str,
+                      signature_sha256: str, now: float) -> bool:
+        with self._lock:
+            try:
+                with _immediate_tx(self.conn):
+                    self.conn.execute(
+                        f"INSERT INTO {table} VALUES (?, ?, ?, ?)",
+                        (nonce, subject, signature_sha256, now))
+                return True
+            except sqlite3.IntegrityError:
+                return False
 
     def consume_grant_nonce(self, nonce: str, authority_id: str,
                             signature_sha256: str, now: float) -> bool:
-        """Atomically consume a grant nonce exactly once (P-01).
-
-        Returns False (consuming nothing) if the nonce was already
-        consumed -- e.g. a replayed admin grant signature, including
-        after a kernel restart on the same state file."""
-        try:
-            with self.conn:
-                self.conn.execute(
-                    "INSERT INTO consumed_grant_nonces VALUES (?, ?, ?, ?)",
-                    (nonce, authority_id, signature_sha256, now))
-            return True
-        except sqlite3.IntegrityError:
-            return False
+        """Atomically consume a grant nonce exactly once (P-01)."""
+        return self._consume_nonce("consumed_grant_nonces", nonce,
+                                   authority_id, signature_sha256, now)
 
     def consume_maturation_nonce(self, nonce: str, capability_id: str,
-                                 signature_sha256: str, now: float) -> bool:
-        """Atomically consume a maturation nonce once (Q-01), so a
-        captured approver signature cannot re-mature/re-scope a
-        capability, including after restart on the same state file."""
-        try:
-            with self.conn:
-                self.conn.execute(
-                    "INSERT INTO consumed_maturation_nonces "
-                    "VALUES (?, ?, ?, ?)",
-                    (nonce, capability_id, signature_sha256, now))
-            return True
-        except sqlite3.IntegrityError:
-            return False
+                                 signature_sha256: str,
+                                 now: float) -> bool:
+        """Atomically consume a maturation nonce once (Q-01)."""
+        return self._consume_nonce("consumed_maturation_nonces", nonce,
+                                   capability_id, signature_sha256, now)
+
+    def _nonce_consumed(self, table: str, nonce: str) -> bool:
+        with self._lock:
+            row = self.conn.execute(
+                f"SELECT 1 FROM {table} WHERE nonce = ?",
+                (nonce,)).fetchone()
+            return row is not None
 
     def grant_nonce_consumed(self, nonce: str) -> bool:
-        row = self.conn.execute(
-            "SELECT 1 FROM consumed_grant_nonces WHERE nonce = ?",
-            (nonce,)).fetchone()
-        return row is not None
+        return self._nonce_consumed("consumed_grant_nonces", nonce)
 
+    def maturation_nonce_consumed(self, nonce: str) -> bool:
+        return self._nonce_consumed("consumed_maturation_nonces", nonce)
+
+    # -- replay / usage reads -------------------------------------------
     def fingerprint_consumed(self, fingerprint: str) -> bool:
-        row = self.conn.execute(
-            "SELECT 1 FROM consumed_fingerprints WHERE fingerprint = ?",
-            (fingerprint,)).fetchone()
-        return row is not None
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT 1 FROM consumed_fingerprints "
+                "WHERE fingerprint = ?", (fingerprint,)).fetchone()
+            return row is not None
 
     def idempotency_fingerprint(self, key: str) -> str | None:
-        row = self.conn.execute(
-            "SELECT fingerprint FROM consumed_idempotency"
-            " WHERE idempotency_key = ?", (key,)).fetchone()
-        return row[0] if row else None
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT fingerprint FROM consumed_idempotency "
+                "WHERE idempotency_key = ?", (key,)).fetchone()
+            return row[0] if row else None
 
     def usage(self, authority_id: str) -> dict:
-        row = self.conn.execute(
-            "SELECT calls, spent FROM authority_usage WHERE authority_id = ?",
-            (authority_id,)).fetchone()
-        return {"calls": row[0], "spent": row[1]} if row else \
-            {"calls": 0, "spent": 0.0}
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT calls, spent FROM authority_usage "
+                "WHERE authority_id = ?", (authority_id,)).fetchone()
+            return {"calls": row[0], "spent": row[1]} if row else \
+                {"calls": 0, "spent": 0.0}
 
     def reserve(self, fingerprint: str, idempotency_key: str,
-                effect_id: str, charges: list, now: float) -> tuple[bool, str]:
+                effect_id: str, charges: list,
+                now: float) -> tuple[bool, str]:
         """Atomically consume fingerprint/idempotency and charge usage.
 
-        ``charges`` is a list of ``(authority, cost)``; every authority's
-        cumulative max_calls/budget is checked inside the transaction.
-        Returns (False, reason) consuming nothing on any refusal."""
-        cur = self.conn.cursor()
-        try:
-            cur.execute("BEGIN IMMEDIATE")
+        ``charges`` is a list of ``(authority, cost)``; every
+        authority's cumulative max_calls/budget is checked inside the
+        transaction.  Returns (False, reason) consuming nothing on
+        any refusal.  The store lock + BEGIN IMMEDIATE make the
+        check-and-consume indivisible across threads and processes
+        (C-01): exactly max_calls reservations can ever succeed."""
+        with self._lock, _immediate_tx(self.conn):
+            cur = self.conn
             if cur.execute(
-                    "SELECT 1 FROM consumed_fingerprints"
-                    " WHERE fingerprint = ?", (fingerprint,)).fetchone():
-                cur.execute("ROLLBACK")
+                    "SELECT 1 FROM consumed_fingerprints "
+                    "WHERE fingerprint = ?", (fingerprint,)).fetchone():
                 return False, ("replay rejected: request fingerprint "
                                "already consumed")
             row = cur.execute(
-                "SELECT fingerprint FROM consumed_idempotency"
-                " WHERE idempotency_key = ?", (idempotency_key,)).fetchone()
-            if row is not None and row[0] != fingerprint:
-                cur.execute("ROLLBACK")
-                return False, ("replay rejected: idempotency key already "
-                               "consumed for a different request")
+                "SELECT fingerprint FROM consumed_idempotency "
+                "WHERE idempotency_key = ?",
+                (idempotency_key,)).fetchone()
             if row is not None:
-                cur.execute("ROLLBACK")
-                return False, ("replay rejected: request fingerprint "
-                               "already consumed")
+                return False, ("replay rejected: idempotency key "
+                               "already consumed"
+                               + (" for a different request"
+                                  if row[0] != fingerprint else ""))
             for auth, cost in charges:
                 u = cur.execute(
-                    "SELECT calls, spent FROM authority_usage"
-                    " WHERE authority_id = ?", (auth.authority_id,)).fetchone()
+                    "SELECT calls, spent FROM authority_usage "
+                    "WHERE authority_id = ?",
+                    (auth.authority_id,)).fetchone()
                 calls, spent = (u[0], u[1]) if u else (0, 0.0)
                 if calls + 1 > auth.max_calls:
-                    cur.execute("ROLLBACK")
                     return False, "authority max_calls exhausted"
                 if spent + cost > auth.budget:
-                    cur.execute("ROLLBACK")
-                    return False, "cumulative cost exceeds authority budget"
+                    return False, ("cumulative cost exceeds authority "
+                                   "budget")
             cur.execute(
                 "INSERT INTO consumed_fingerprints VALUES (?, ?, ?, ?)",
                 (fingerprint, idempotency_key, effect_id, now))
@@ -298,18 +472,12 @@ class GatewayStateStore:
                 (idempotency_key, fingerprint))
             for auth, cost in charges:
                 cur.execute(
-                    "INSERT INTO authority_usage VALUES (?, 1, ?)"
-                    " ON CONFLICT(authority_id) DO UPDATE SET"
-                    " calls = calls + 1, spent = spent + excluded.spent",
+                    "INSERT INTO authority_usage VALUES (?, 1, ?) "
+                    "ON CONFLICT(authority_id) DO UPDATE SET "
+                    "calls = calls + 1, spent = spent + excluded.spent",
                     (auth.authority_id, cost))
-            cur.execute("COMMIT")
             return True, "ok"
-        except Exception:
-            try:
-                cur.execute("ROLLBACK")
-            except Exception:
-                pass
-            raise
 
     def close(self):
-        self.conn.close()
+        with self._lock:
+            self.conn.close()

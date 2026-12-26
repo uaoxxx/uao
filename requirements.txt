@@ -1,0 +1,4 @@
+# Pinned runtime dependencies (audit L-10). CI installs exactly these;
+# pyproject.toml keeps the compatible range for library consumers.
+# Bump deliberately, then re-run the full suite + release-check.
+cryptography==51.0.1

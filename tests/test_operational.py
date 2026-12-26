@@ -61,12 +61,12 @@ def small_kernel():
     bob = enroll_principal(kernel, admin_key, Principal(
         "bob", "human", "human-bob", bob_key.public_key_hex))
     mature_capability(kernel, bob_key, bob, "internal:pay", resources=["r1"], test_evidence=run_capability_check(kernel, "internal:pay", ["r1"]))
-    return kernel, recorder, actor, authority
+    return kernel, recorder, actor, authority, bob_key
 
 
 class TestExtractionAndLabels(unittest.TestCase):
     def test_executed_denied_unknown_reconciled_appeal(self):
-        kernel, recorder, actor, authority = small_kernel()
+        kernel, recorder, actor, authority, bob_key = small_kernel()
         # executed
         recorder.record_submit(actor, authority,
                                Effect("e1", "echo", actor.principal_id,
@@ -83,7 +83,7 @@ class TestExtractionAndLabels(unittest.TestCase):
         recorder.record_submit(actor, authority, eff4,
                                adapter_name="ambiguous")
         recorder.record_reconciliation(
-            eff4, signed_evidence("ev4", "receipt", "e4", {}),
+            eff4, signed_evidence("ev4", "receipt", "e4", {}, bob_key),
             "executed")
         # denied then verified appeal accept -> label 1, source appeal
         recorder.record_submit(actor, authority,
@@ -108,7 +108,7 @@ class TestExtractionAndLabels(unittest.TestCase):
             self.assertTrue(set(r) <= ALLOWED_RECORD_FIELDS)
 
     def test_planted_sensitive_field_never_passes(self):
-        kernel, recorder, actor, authority = small_kernel()
+        kernel, recorder, actor, authority, bob_key = small_kernel()
         recorder.record_submit(
             actor, authority,
             Effect("e1", "echo", actor.principal_id,
@@ -138,7 +138,7 @@ class TestExtractionAndLabels(unittest.TestCase):
         self.assertIsNotNone(records[0]["resource_hash"])
 
     def test_tampered_chain_refused(self):
-        kernel, recorder, actor, authority = small_kernel()
+        kernel, recorder, actor, authority, bob_key = small_kernel()
         recorder.record_submit(actor, authority,
                                Effect("e1", "echo", actor.principal_id))
         kernel.audit.entries[-1].detail["status"] = "denied"  # tamper

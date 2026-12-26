@@ -1,0 +1,205 @@
+{
+  "approval": {
+    "candidate": "candidate-0004",
+    "decision": "approved",
+    "owner_waiver": true,
+    "waiver_note": "owner waived the independent-reviewer requirement at these stages; the original promotion was executed under that waiver without a signed approval record (H-05)"
+  },
+  "approval_basis": "documented owner waiver (reviewer waived by the owner at these stages)",
+  "bundle_note": "legacy flat bundle_signature.json digest; it covers no files (H-08) -- see published_bundle_signature.json",
+  "bundle_sha256": "98a80cd6c3eca95a11efa10ec97de777cac400834adb608f41ae1dd960421e4c",
+  "candidate": "candidate-0004",
+  "contamination_warning": "CONTAMINATION (audit T-05): cycle 4-6 shift/threshold results were measured while operation_known was computed from training's static OPERATIONS list instead of the kernel policy registry, so it was 0 for 100% of shift/validation records including kernel-executed ones. The cycle 4 'collapse' and cycle 5-6 threshold re-tuning conclusions are contaminated and must be re-measured with the fixed feature before they are relied on; candidate-0004/0005/0006 weights and the promoted candidate-0004 threshold inherit this contamination.",
+  "cycle": 6,
+  "historical_declaration": {
+    "evidence_basis": "scripted kernel-generated scenarios, not production data; the promotion recommendation rested on them and the promotion was executed anyway (M-17)",
+    "metrics_basis": "cycle 4-6 shift/threshold numbers measured while operation_known was 0 for 100% of shift/validation records (T-05); the project itself declared them contaminated and needing re-measurement, yet latest was promoted on them (H-04)",
+    "metrics_basis_contaminated": true,
+    "original_promotion_format": "unsigned per-role latest/promotion.json on HF with no signature and no approval record, differing from the pipeline's signed format (H-05)",
+    "original_promotion_signed": false,
+    "production_data": false,
+    "reviewer": "independent reviewer requirement waived by the owner at these stages; no reviewer approval exists for this promotion",
+    "statement": "This signed record is a retrospective declaration generated during comprehensive-audit remediation. It attests to the current latest weights' hashes and to the history above; it does NOT retroactively sign the original promotion decision or validate its contaminated metrics basis."
+  },
+  "promoted_at_note": "original promotion time was not recorded in a signed record and is not invented here",
+  "promoted_at_unix": null,
+  "promoted_weights": {
+    "domestic_model": {
+      "byte_identical_to_candidate": false,
+      "bytes": 1329,
+      "decision_threshold": 0.5,
+      "difference_from_candidate": "M-10: latest is NOT byte-identical to the candidate; it adds decision_threshold and promoted_from and uses indent=1 formatting. Reconstructed locally and proven byte-identical to the published HF latest via the signed weights_manifest hash.",
+      "path": "domestic_model/latest/weights.json",
+      "promoted_from": "candidate-0004",
+      "sha256": "6aad432cfcfd8633eb671b282850d48c7f8f2406891cb46693b441b701b08253",
+      "source": "domestic_model/candidates/candidate-0004/weights.json",
+      "source_sha256": "924b0aefcb939d31a9e8b1d84d5484f794125d058159d0eb09a5251d4d906051"
+    },
+    "orchestrator": {
+      "byte_identical_to_candidate": false,
+      "bytes": 1783,
+      "decision_threshold": 0.26,
+      "difference_from_candidate": "M-10: latest is NOT byte-identical to the candidate; it adds decision_threshold and promoted_from and uses indent=1 formatting. Reconstructed locally and proven byte-identical to the published HF latest via the signed weights_manifest hash.",
+      "path": "orchestrator/latest/weights.json",
+      "promoted_from": "candidate-0004",
+      "sha256": "7e753239fc48daeb63bb8726da9f5085101465e5a4b88221c2ecc3426b0b0f3b",
+      "source": "orchestrator/candidates/candidate-0004/weights.json",
+      "source_sha256": "f5c46f7ee53f71f837fab29759ad272407b5c973f71991dd9c0e6677f755bc69"
+    }
+  },
+  "promotion_gate": {
+    "note": "the future-promotion gate (hand-rule comparison + contaminated-metric refusal + operation_known coverage) refuses this basis; latest remains candidate-0004 by owner decision, not by gate pass. See training.pipeline.evaluate_promotion_gate / promote_to_latest.",
+    "on_held_out": {
+      "contaminated_metrics": false,
+      "evidence_limits": "scripted kernel-generated scenarios, not production data (M-17); passing this gate is not production evidence",
+      "hand_rule": {
+        "accuracy": {
+          "accuracy": 0.7628,
+          "correct": 328,
+          "n": 430
+        },
+        "balanced": {
+          "accept_recall": 0.7583,
+          "balanced_accuracy": 0.7614,
+          "n_accept": 120,
+          "n_reject": 310,
+          "reject_recall": 0.7645
+        },
+        "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+      },
+      "operation_known_coverage": {
+        "constant": false,
+        "distinct_values": 2,
+        "feature": "operation_known",
+        "n": 430,
+        "note": "feature varies across this set",
+        "present": true,
+        "tested": true,
+        "value_counts": {
+          "0.0": 7,
+          "1.0": 423
+        }
+      },
+      "passed": false,
+      "per_role": {
+        "domestic_model": {
+          "accuracy": {
+            "accuracy": 0.7767,
+            "correct": 334,
+            "n": 430
+          },
+          "balanced": {
+            "accept_recall": 0.5,
+            "balanced_accuracy": 0.6919,
+            "n_accept": 120,
+            "n_reject": 310,
+            "reject_recall": 0.8839
+          },
+          "delta_vs_hand_rule_points": -6.95
+        },
+        "orchestrator": {
+          "accuracy": {
+            "accuracy": 0.8093,
+            "correct": 348,
+            "n": 430
+          },
+          "balanced": {
+            "accept_recall": 0.8167,
+            "balanced_accuracy": 0.8116,
+            "n_accept": 120,
+            "n_reject": 310,
+            "reject_recall": 0.8065
+          },
+          "delta_vs_hand_rule_points": 5.02
+        }
+      },
+      "reasons": [
+        "weaker than the H-10 hand rule on the same records: ['domestic_model'] (hand rule balanced 0.7614)"
+      ],
+      "weaker_than_hand_rule": [
+        "domestic_model"
+      ]
+    },
+    "on_shift6_evaluation": {
+      "contaminated_metrics": true,
+      "evidence_limits": "scripted kernel-generated scenarios, not production data (M-17); passing this gate is not production evidence",
+      "hand_rule": {
+        "accuracy": {
+          "accuracy": 0.7533,
+          "correct": 452,
+          "n": 600
+        },
+        "balanced": {
+          "accept_recall": 0.75,
+          "balanced_accuracy": 0.752,
+          "n_accept": 100,
+          "n_reject": 500,
+          "reject_recall": 0.754
+        },
+        "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+      },
+      "operation_known_coverage": {
+        "constant": true,
+        "distinct_values": 1,
+        "feature": "operation_known",
+        "n": 600,
+        "note": "feature is constant across this set: it was NOT tested here",
+        "present": true,
+        "tested": false,
+        "value_counts": {
+          "0.0": 600
+        }
+      },
+      "passed": false,
+      "per_role": {
+        "domestic_model": {
+          "accuracy": {
+            "accuracy": 0.7833,
+            "correct": 470,
+            "n": 600
+          },
+          "balanced": {
+            "accept_recall": 0.69,
+            "balanced_accuracy": 0.746,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.802
+          },
+          "delta_vs_hand_rule_points": -0.6
+        },
+        "orchestrator": {
+          "accuracy": {
+            "accuracy": 0.9083,
+            "correct": 545,
+            "n": 600
+          },
+          "balanced": {
+            "accept_recall": 0.76,
+            "balanced_accuracy": 0.849,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.938
+          },
+          "delta_vs_hand_rule_points": 9.7
+        }
+      },
+      "reasons": [
+        "weaker than the H-10 hand rule on the same records: ['domestic_model'] (hand rule balanced 0.752)",
+        "metrics relied on are tagged contaminated (T-05 cycles 4-6); re-measure before promotion",
+        "operation_known is constant in the evaluation set (M-03): the feature was not tested"
+      ],
+      "weaker_than_hand_rule": [
+        "domestic_model"
+      ]
+    },
+    "status": "evaluated_retrospectively",
+    "would_pass_today": false
+  },
+  "retrospective_record_at": "2026-12-26T02:16:48.292503+00:00",
+  "retrospective_record_at_unix": 1798251409.0152318,
+  "signature": {
+    "algorithm": "Ed25519",
+    "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
+    "signature_hex": "35f550824efce7e94f869fc08b24e3a74f9a11e61be0f0566e775e45691144a474f6eedd4cc7cad7784711046816bde3f940a7fc82f35d29928fade932864203"
+  }
+}

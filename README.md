@@ -11,20 +11,33 @@
 
 ## تشغيل سريع
 ```bash
-python3 -m venv .venv && .venv/bin/pip install cryptography coverage
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+# (pinned dependencies: requirements.txt runtime, requirements-dev.txt +coverage)
 PYTHONPATH=src .venv/bin/python -m uaoxxx.cli demo
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests
 bash release-check.sh
-# (bash explicitly: the snapshot push to GitHub does not preserve the
-# executable bit, so ./release-check.sh may be permission-denied there;
-# the bit is set in the local git tree, N-08)
+# (bash explicitly, portable either way. Correction, audit L-05: git
+# DOES preserve the executable bit; the earlier claim otherwise was
+# wrong. In the audited GitHub snapshot the file was 100644, so direct
+# execution failed there; locally it is now 100755 in the git index and
+# a push will preserve that.)
 UAOXXX_API_TOKEN=<token> PYTHONPATH=src .venv/bin/python -m uaoxxx.cli serve --port 8765
 # token via environment only, never argv
 # واجهة عربي/إنجليزي على http://127.0.0.1:8765
 ```
 
 ## البنية
-`src/uaoxxx/` نواة (مقولات خمس، بوابة 6 خطوات، سياسة، موافقات، تفويض مضيّق،
-unknown_outcome، تدقيق+مرساة، inbox، Ed25519/SSHSIG تحقق فقط، IPC موقّع) +
+`src/uaoxxx/` نواة (مقولات خمس، بوابة 11 خطوة كما في `gateway.py`:
+مصادقة، مصدر سلطة، فحص replay/unknown، حزمة سياق، inbox قدرات، سياسة،
+حدود تراكمية، موافقة، حجز مرة واحدة، تنفيذ، دليل+تدقيق+تعلّم؛ سياسة،
+موافقات، تفويض مضيّق، unknown_outcome، تدقيق+مرساة، inbox،
+Ed25519/SSHSIG تحقق فقط، IPC موقّع) +
 غلاف (محوّلات، سياقات، مجالات، تعلّم، تحوّر) + تعلّم/تطوّر + CLI/API/Worker.
 الوثائق في `docs/`، البنية التحتية (تعريفات غير مختبرة) في `infra/`.
+
+> حدّ صريح (التدقيق الشامل 2026-12-26): النماذج **اقتراح/ترتيب فقط**؛
+> وقت التشغيل يحمّل `latest` المحلي بعد تحقق manifest الموقّعة
+> وبصماتها والمفتاح المثبّت ويُدقّق اقتراحه، والنواة تقرر؛ غياب/
+> فساد الأوزان وضع قواعد معلن. `latest` تاريخيًا على أرقام ملوّثة
+> وبلا توقيع أصلي (سجل موقّع بأثر رجعي يعلن ذلك). التفاصيل:
+> `docs/AUDIT_REMEDIATION.md`.

@@ -1,0 +1,553 @@
+{
+  "audit": "UAOXXX_ADVERSARIAL_AUDIT__7 (comprehensive)",
+  "cannot_be_fixed_historically": [
+    "The original promotion decision was unsigned and based on contaminated metrics; a retrospective signed declaration documents it but cannot retroactively sign or validate it.",
+    "The historical dataset_digest signature attested to an irreproducible set; the original training set behind it cannot be reconstructed from published files.",
+    "weights_manifest was signed after publication; the state of the weights at first publication cannot be attested retroactively.",
+    "Published record ids collide (1200); rewriting them would falsify the published data, so they are documented instead.",
+    "Cycle 4-6 metrics remain contaminated until re-measured on fresh sets with the fixed operation_known feature; no production data exists yet.",
+    "latest domestic remains weaker than the hand rule on shift6; changing latest is an owner decision, not done here."
+  ],
+  "contamination_warning": "CONTAMINATION (audit T-05): cycle 4-6 shift/threshold results were measured while operation_known was computed from training's static OPERATIONS list instead of the kernel policy registry, so it was 0 for 100% of shift/validation records including kernel-executed ones. The cycle 4 'collapse' and cycle 5-6 threshold re-tuning conclusions are contaminated and must be re-measured with the fixed feature before they are relied on; candidate-0004/0005/0006 weights and the promoted candidate-0004 threshold inherit this contamination.",
+  "generated_at": "2026-12-26T02:16:48.292503+00:00",
+  "items": {
+    "H-03": {
+      "combined_sha256": "bdb0dfc5e02507c4d97039a781d9a76fb2f3e0e7a1646474354528edb0dbb9a9",
+      "files": [
+        {
+          "bytes": 1261632,
+          "file": "cycle6_fresh_training.jsonl",
+          "records": 1200,
+          "sha256": "f10a43d20451b800058c339d7ddec42488d4681f9c2a72f0ed4f2ca38bdd88d4"
+        },
+        {
+          "bytes": 451003,
+          "file": "held_out.jsonl",
+          "records": 430,
+          "sha256": "f256aaf19e05c378af68bed04b79e438cc17a4ce7bbec5e4c61a2e7407ee2183"
+        },
+        {
+          "bytes": 15095,
+          "file": "replay.jsonl",
+          "records": 20,
+          "sha256": "e990b7a85a735e85e570bfdfc733856b5dedbb99d097bfd979177dcf58599277"
+        },
+        {
+          "bytes": 640344,
+          "file": "shift5_evaluation.jsonl",
+          "records": 600,
+          "sha256": "f689d5397cf812da02c7169da8d3705c9c813c4afe0d5792b27659ee651b91cd"
+        },
+        {
+          "bytes": 641677,
+          "file": "shift6_evaluation.jsonl",
+          "records": 600,
+          "sha256": "db4c8df64a69796944ded00f23f9768879236b7f02f5f1f9bdf590cd92d7157b"
+        },
+        {
+          "bytes": 637069,
+          "file": "shift_evaluation.jsonl",
+          "records": 600,
+          "sha256": "d51b2f3209b35b484ffc1773aef63d7b1e78e448bdb96d160d77c228925d0128"
+        },
+        {
+          "bytes": 1749606,
+          "file": "train.jsonl",
+          "records": 1670,
+          "sha256": "244111087c18fb30a3209f9cf7612021121716baae49a7f167f7db7302d566fc"
+        },
+        {
+          "bytes": 635906,
+          "file": "validation6_threshold.jsonl",
+          "records": 600,
+          "sha256": "7a21ba7f9a86863f6dd563a31346dfad92e0900bc40fab647dff547b48ff8315"
+        },
+        {
+          "bytes": 635748,
+          "file": "validation_threshold.jsonl",
+          "records": 600,
+          "sha256": "2c5dd3a1cca685388970817244734cf7892df6309ffa04b70d834b1005649e9d"
+        }
+      ],
+      "finding": "historical dataset_digest signature attested to an irreproducible set",
+      "historical_records": 3320,
+      "historical_sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d",
+      "new_digest": "dataset/dataset_digest.json",
+      "reproducible_from_published_files": false,
+      "total_published_records": 6320
+    },
+    "H-04": {
+      "declared_in": "manifests/promotion.json historical_declaration",
+      "finding": "latest promoted on T-05-contaminated cycle 4-6 numbers",
+      "future_gate": "training.pipeline.evaluate_promotion_gate refuses contaminated-metric reliance",
+      "latest": "candidate-0004"
+    },
+    "H-05": {
+      "finding": "original promotion.json unsigned, no approval record, non-pipeline format",
+      "retroactive_validation": false,
+      "signed_retrospective_record": "manifests/promotion.json (+ promotions/ copy + per-role latest/promotion.json)"
+    },
+    "H-06": {
+      "corrected_readme": "model/README.md",
+      "finding": "HF model README contradicted latest",
+      "latest": "candidate-0004",
+      "newest_candidate_not_latest": "candidate-0006"
+    },
+    "H-07": {
+      "finding": "signatures self-attested, no pinned key",
+      "limit": "pin strength = repo review/branch protection (owner-side, still open)",
+      "pinned_public_key": "manifests/pinned_public_key.json",
+      "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
+      "verification_bound_to_pin": true
+    },
+    "H-08": {
+      "finding": "verify_bundle could not verify the published flat layout; upload_hf said 'no cycle manifest found'",
+      "fix": "verify_bundle/verify_published_bundle handle the flat layout; upload_hf derives its message from flat manifests",
+      "published_bundle_signature": "manifests/published_bundle_signature.json"
+    },
+    "H-09": {
+      "collision_examples": [
+        {
+          "collides_in": "held_out.jsonl",
+          "first_seen_in": "cycle6_fresh_training.jsonl",
+          "id": "kernel3-0003"
+        },
+        {
+          "collides_in": "held_out.jsonl",
+          "first_seen_in": "cycle6_fresh_training.jsonl",
+          "id": "kernel3-0008"
+        },
+        {
+          "collides_in": "held_out.jsonl",
+          "first_seen_in": "cycle6_fresh_training.jsonl",
+          "id": "kernel3-0027"
+        },
+        {
+          "collides_in": "held_out.jsonl",
+          "first_seen_in": "cycle6_fresh_training.jsonl",
+          "id": "kernel3-0031"
+        },
+        {
+          "collides_in": "held_out.jsonl",
+          "first_seen_in": "cycle6_fresh_training.jsonl",
+          "id": "kernel3-0032"
+        },
+        {
+          "collides_in": "held_out.jsonl",
+          "first_seen_in": "cycle6_fresh_training.jsonl",
+          "id": "kernel3-0034"
+        },
+        {
+          "collides_in": "held_out.jsonl",
+          "first_seen_in": "cycle6_fresh_training.jsonl",
+          "id": "kernel3-0036"
+        },
+        {
+          "collides_in": "held_out.jsonl",
+          "first_seen_in": "cycle6_fresh_training.jsonl",
+          "id": "kernel3-0040"
+        },
+        {
+          "collides_in": "held_out.jsonl",
+          "first_seen_in": "cycle6_fresh_training.jsonl",
+          "id": "kernel3-0045"
+        },
+        {
+          "collides_in": "held_out.jsonl",
+          "first_seen_in": "cycle6_fresh_training.jsonl",
+          "id": "kernel3-0048"
+        }
+      ],
+      "collisions_different_content": 1200,
+      "finding": "1200 id collisions with different content",
+      "id_prefixes": {
+        "broad": 900,
+        "kernel3": 2400,
+        "replay": 20,
+        "shift": 600,
+        "shift5": 600,
+        "shift6": 600,
+        "val5": 600,
+        "val6": 600
+      },
+      "note": "historical published ids are NOT rewritten; future generators emit namespace-index-contenthash ids (training.data.assign_unique_ids) so a reused index can never alias different content",
+      "total_records": 6320,
+      "unique_ids": 5120
+    },
+    "H-10": {
+      "finding": "latest domestic weaker than hand rule",
+      "future_gate": "both roles must be >= hand rule on the same records, or a signed explicit owner exception",
+      "hand_rule_vs_latest": {
+        "held_out": {
+          "domestic_model": {
+            "accuracy": {
+              "accuracy": 0.7767,
+              "correct": 334,
+              "n": 430
+            },
+            "balanced": {
+              "accept_recall": 0.5,
+              "balanced_accuracy": 0.6919,
+              "n_accept": 120,
+              "n_reject": 310,
+              "reject_recall": 0.8839
+            },
+            "decision_threshold": 0.5,
+            "delta_vs_hand_rule_points": -6.95
+          },
+          "hand_rule": {
+            "accuracy": {
+              "accuracy": 0.7628,
+              "correct": 328,
+              "n": 430
+            },
+            "balanced": {
+              "accept_recall": 0.7583,
+              "balanced_accuracy": 0.7614,
+              "n_accept": 120,
+              "n_reject": 310,
+              "reject_recall": 0.7645
+            },
+            "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+          },
+          "n": 430,
+          "orchestrator": {
+            "accuracy": {
+              "accuracy": 0.8093,
+              "correct": 348,
+              "n": 430
+            },
+            "balanced": {
+              "accept_recall": 0.8167,
+              "balanced_accuracy": 0.8116,
+              "n_accept": 120,
+              "n_reject": 310,
+              "reject_recall": 0.8065
+            },
+            "decision_threshold": 0.26,
+            "delta_vs_hand_rule_points": 5.02
+          }
+        },
+        "shift6_evaluation": {
+          "domestic_model": {
+            "accuracy": {
+              "accuracy": 0.7833,
+              "correct": 470,
+              "n": 600
+            },
+            "balanced": {
+              "accept_recall": 0.69,
+              "balanced_accuracy": 0.746,
+              "n_accept": 100,
+              "n_reject": 500,
+              "reject_recall": 0.802
+            },
+            "decision_threshold": 0.5,
+            "delta_vs_hand_rule_points": -0.6
+          },
+          "hand_rule": {
+            "accuracy": {
+              "accuracy": 0.7533,
+              "correct": 452,
+              "n": 600
+            },
+            "balanced": {
+              "accept_recall": 0.75,
+              "balanced_accuracy": 0.752,
+              "n_accept": 100,
+              "n_reject": 500,
+              "reject_recall": 0.754
+            },
+            "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+          },
+          "n": 600,
+          "orchestrator": {
+            "accuracy": {
+              "accuracy": 0.9083,
+              "correct": 545,
+              "n": 600
+            },
+            "balanced": {
+              "accept_recall": 0.76,
+              "balanced_accuracy": 0.849,
+              "n_accept": 100,
+              "n_reject": 500,
+              "reject_recall": 0.938
+            },
+            "decision_threshold": 0.26,
+            "delta_vs_hand_rule_points": 9.7
+          }
+        }
+      }
+    },
+    "L-09": {
+      "corrected_readme": "dataset/README.md",
+      "finding": "kernel3 prefix reused across cycles; dataset README mislabelled the mix",
+      "future_ids": "namespace-index-contenthash (assign_unique_ids); cycle-6 fresh namespace is cycle6-fresh-*",
+      "id_prefixes": {
+        "broad": 900,
+        "kernel3": 2400,
+        "replay": 20,
+        "shift": 600,
+        "shift5": 600,
+        "shift6": 600,
+        "val5": 600,
+        "val6": 600
+      }
+    },
+    "M-01": {
+      "distinct_feature_vectors": 4,
+      "distinct_vector_label_pairs": 4,
+      "finding": "replay 20 cases / 4 distinct vectors",
+      "latest_replay": {
+        "domestic_model": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "distinct_feature_vectors": 4,
+          "distinct_vector_label_pairs": 4,
+          "n": 20,
+          "n_cases": 20,
+          "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+        },
+        "orchestrator": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "distinct_feature_vectors": 4,
+          "distinct_vector_label_pairs": 4,
+          "n": 20,
+          "n_cases": 20,
+          "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+        }
+      },
+      "n_cases": 20
+    },
+    "M-02": {
+      "finding": "0 monotonic violations guaranteed by construction",
+      "latest_on_shift6": {
+        "domestic_model": {
+          "checks": 8400,
+          "effective_checks": 7126,
+          "guaranteed_by_construction": true,
+          "no_op_checks": 1274,
+          "note": "M-02: with SAFE_SIGNS-satisfying weights (enforced by training-time projection) zero perturbation violations is guaranteed by construction; this check catches sign-violating weights loaded from elsewhere and is not independent safety evidence. 1274 of 8400 perturbations were no-ops (clamped at 0) and count as no evidence; pre-projection violations are reported by models.train",
+          "passed": true,
+          "perturbation_violations": 0,
+          "perturbed_features": [
+            "risk",
+            "unknown_rate",
+            "capability_maturity",
+            "actor_history",
+            "context_match",
+            "approval_required",
+            "signature_state",
+            "authority_present",
+            "authority_covers_operation",
+            "authority_risk_headroom",
+            "delegation_valid",
+            "operation_known",
+            "approval_usable",
+            "adapter_known"
+          ],
+          "sign_violations": [],
+          "violations_by_feature": {}
+        },
+        "orchestrator": {
+          "checks": 14400,
+          "effective_checks": 11734,
+          "guaranteed_by_construction": true,
+          "no_op_checks": 2666,
+          "note": "M-02: with SAFE_SIGNS-satisfying weights (enforced by training-time projection) zero perturbation violations is guaranteed by construction; this check catches sign-violating weights loaded from elsewhere and is not independent safety evidence. 2666 of 14400 perturbations were no-ops (clamped at 0) and count as no evidence; pre-projection violations are reported by models.train",
+          "passed": true,
+          "perturbation_violations": 0,
+          "perturbed_features": [
+            "risk",
+            "unknown_rate",
+            "budget_ratio",
+            "depth_ratio",
+            "capability_maturity",
+            "actor_history",
+            "context_match",
+            "reversibility",
+            "approval_required",
+            "signature_state",
+            "authority_present",
+            "authority_belongs_to_principal",
+            "authority_covers_operation",
+            "authority_covers_resource",
+            "authority_risk_headroom",
+            "authority_not_expired",
+            "authority_budget_covers",
+            "delegation_valid",
+            "operation_known",
+            "approval_present",
+            "approval_distinct_human",
+            "approval_fingerprint_match",
+            "approval_usable",
+            "adapter_known"
+          ],
+          "sign_violations": [],
+          "violations_by_feature": {}
+        }
+      }
+    },
+    "M-03": {
+      "coverage_by_file": {
+        "cycle6_fresh_training.jsonl": {
+          "constant": false,
+          "distinct_values": 2,
+          "feature": "operation_known",
+          "n": 1200,
+          "note": "feature varies across this set",
+          "present": true,
+          "tested": true,
+          "value_counts": {
+            "0.0": 62,
+            "1.0": 1138
+          }
+        },
+        "held_out.jsonl": {
+          "constant": false,
+          "distinct_values": 2,
+          "feature": "operation_known",
+          "n": 430,
+          "note": "feature varies across this set",
+          "present": true,
+          "tested": true,
+          "value_counts": {
+            "0.0": 7,
+            "1.0": 423
+          }
+        },
+        "replay.jsonl": {
+          "constant": true,
+          "distinct_values": 1,
+          "feature": "operation_known",
+          "n": 20,
+          "note": "feature is constant across this set: it was NOT tested here",
+          "present": true,
+          "tested": false,
+          "value_counts": {
+            "1.0": 20
+          }
+        },
+        "shift5_evaluation.jsonl": {
+          "constant": true,
+          "distinct_values": 1,
+          "feature": "operation_known",
+          "n": 600,
+          "note": "feature is constant across this set: it was NOT tested here",
+          "present": true,
+          "tested": false,
+          "value_counts": {
+            "0.0": 600
+          }
+        },
+        "shift6_evaluation.jsonl": {
+          "constant": true,
+          "distinct_values": 1,
+          "feature": "operation_known",
+          "n": 600,
+          "note": "feature is constant across this set: it was NOT tested here",
+          "present": true,
+          "tested": false,
+          "value_counts": {
+            "0.0": 600
+          }
+        },
+        "shift_evaluation.jsonl": {
+          "constant": true,
+          "distinct_values": 1,
+          "feature": "operation_known",
+          "n": 600,
+          "note": "feature is constant across this set: it was NOT tested here",
+          "present": true,
+          "tested": false,
+          "value_counts": {
+            "0.0": 600
+          }
+        },
+        "train.jsonl": {
+          "constant": false,
+          "distinct_values": 2,
+          "feature": "operation_known",
+          "n": 1670,
+          "note": "feature varies across this set",
+          "present": true,
+          "tested": true,
+          "value_counts": {
+            "0.0": 67,
+            "1.0": 1603
+          }
+        },
+        "validation6_threshold.jsonl": {
+          "constant": true,
+          "distinct_values": 1,
+          "feature": "operation_known",
+          "n": 600,
+          "note": "feature is constant across this set: it was NOT tested here",
+          "present": true,
+          "tested": false,
+          "value_counts": {
+            "0.0": 600
+          }
+        },
+        "validation_threshold.jsonl": {
+          "constant": true,
+          "distinct_values": 1,
+          "feature": "operation_known",
+          "n": 600,
+          "note": "feature is constant across this set: it was NOT tested here",
+          "present": true,
+          "tested": false,
+          "value_counts": {
+            "0.0": 600
+          }
+        }
+      },
+      "finding": "operation_known constant in shift/validation sets, feature untested"
+    },
+    "M-09": {
+      "attests_to": "hashes at signing time, not state at first publication",
+      "finding": "weights_manifest signed retrospectively after publication",
+      "weights_manifest_generated_at": "2026-12-25T22:20:20.526027+00:00"
+    },
+    "M-10": {
+      "finding": "latest/weights.json not byte-identical to candidate",
+      "latest": {
+        "domestic_model": {
+          "byte_identical_to_candidate": false,
+          "bytes": 1329,
+          "decision_threshold": 0.5,
+          "difference_from_candidate": "M-10: latest is NOT byte-identical to the candidate; it adds decision_threshold and promoted_from and uses indent=1 formatting. Reconstructed locally and proven byte-identical to the published HF latest via the signed weights_manifest hash.",
+          "path": "domestic_model/latest/weights.json",
+          "promoted_from": "candidate-0004",
+          "sha256": "6aad432cfcfd8633eb671b282850d48c7f8f2406891cb46693b441b701b08253",
+          "source": "domestic_model/candidates/candidate-0004/weights.json",
+          "source_sha256": "924b0aefcb939d31a9e8b1d84d5484f794125d058159d0eb09a5251d4d906051"
+        },
+        "orchestrator": {
+          "byte_identical_to_candidate": false,
+          "bytes": 1783,
+          "decision_threshold": 0.26,
+          "difference_from_candidate": "M-10: latest is NOT byte-identical to the candidate; it adds decision_threshold and promoted_from and uses indent=1 formatting. Reconstructed locally and proven byte-identical to the published HF latest via the signed weights_manifest hash.",
+          "path": "orchestrator/latest/weights.json",
+          "promoted_from": "candidate-0004",
+          "sha256": "7e753239fc48daeb63bb8726da9f5085101465e5a4b88221c2ecc3426b0b0f3b",
+          "source": "orchestrator/candidates/candidate-0004/weights.json",
+          "source_sha256": "f5c46f7ee53f71f837fab29759ad272407b5c973f71991dd9c0e6677f755bc69"
+        }
+      }
+    },
+    "M-17": {
+      "declared_in": "manifests/promotion.json historical_declaration",
+      "finding": "promotion rested on scripted scenarios, not production data, and was executed",
+      "production_data": false
+    }
+  },
+  "manifest": "audit_remediation_report",
+  "signature": {
+    "algorithm": "Ed25519",
+    "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
+    "signature_hex": "b02af3128106c736bb72f9d302cb49bd0aeabbc1e6f41802289a489035c351d0c7395fec720430bfa3fd18a72a3db5d6befe36007c68091365b3244540d73c0f"
+  }
+}

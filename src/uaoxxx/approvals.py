@@ -25,7 +25,7 @@ Hardening (K-05/K-06/K-20):
   declaring ``pay`` as R0 does not downgrade its approval requirements.
 """
 from __future__ import annotations
-import time, uuid
+import threading, time, uuid
 from dataclasses import dataclass
 from .categories import (Effect, Principal, RISK_LEVELS, canonical_json,
                          require_finite)
@@ -84,6 +84,10 @@ class ApprovalStore:
         # global table, and approvals must evaluate at that floor
         # instead of refusing the operation as unknown.
         self.operation_min_risk: dict[str, str] | None = None
+        self._lock = threading.RLock()
+        # Kernel hook: persist after a new approval is created so an
+        # unused approval survives restart (C-02/C-05).
+        self.on_change = None
 
     def _deployment_id(self) -> str | None:
         if self.deployment_id_getter is not None:
@@ -173,23 +177,43 @@ class ApprovalStore:
                      now, now + self.ttl, False,
                      approver.kind, approver.public_key_ed25519,
                      signature_hex, eff, effect.operation)
-        self._by_id[a.approval_id] = a
+        with self._lock:
+            self._by_id[a.approval_id] = a
+        if self.on_change is not None:
+            self.on_change()
         return a
 
     def get(self, approval_id: str) -> Approval | None:
-        return self._by_id.get(approval_id)
+        with self._lock:
+            return self._by_id.get(approval_id)
 
-    def consume(self, approval_id: str, effect: Effect,
-                now: float | None = None,
-                requester: Principal | None = None,
-                effective_risk: str | None = None) -> Approval:
-        """Single use; fingerprint, expiry, SoD and signature re-checked."""
+    def snapshot(self) -> list[dict]:
+        with self._lock:
+            return [dict(vars(a)) for a in self._by_id.values()]
+
+    def restore(self, rows: list[dict]) -> None:
+        with self._lock:
+            self._by_id = {}
+            for row in rows or []:
+                a = Approval(**row)
+                self._by_id[a.approval_id] = a
+
+    def validate(self, approval_id: str, effect: Effect,
+                 now: float | None = None,
+                 requester: Principal | None = None,
+                 effective_risk: str | None = None) -> Approval:
+        """All consume checks WITHOUT marking used (M-04).
+
+        The gateway validates first, reserves fingerprint/usage, and
+        only then consumes -- a failed reservation must not burn a
+        single-use approval."""
         try:
             now = time.time() if now is None else require_finite(now, "now")
             fingerprint = effect.request_fingerprint()
         except ValidationError as e:
             raise ApprovalError(str(e)) from e
-        a = self._by_id.get(approval_id)
+        with self._lock:
+            a = self._by_id.get(approval_id)
         if a is None:
             raise ApprovalError("unknown approval (fail closed)")
         if a.used:
@@ -245,5 +269,18 @@ class ApprovalStore:
                         or registered.human_identity_id != a.approver_human_id \
                         or registered.kind != a.approver_kind:
                     raise ApprovalError("approver is not the registered principal")
-        a.used = True
         return a
+
+    def consume(self, approval_id: str, effect: Effect,
+                now: float | None = None,
+                requester: Principal | None = None,
+                effective_risk: str | None = None) -> Approval:
+        """Single use; fingerprint, expiry, SoD and signature
+        re-checked, then marked used atomically under the store
+        lock (M-04/C-01)."""
+        with self._lock:
+            a = self.validate(approval_id, effect, now=now,
+                              requester=requester,
+                              effective_risk=effective_risk)
+            a.used = True
+            return a

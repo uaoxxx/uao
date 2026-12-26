@@ -16,6 +16,7 @@ Fail-closed rules:
 """
 from __future__ import annotations
 import argparse
+import json
 import os
 
 KEY_DIR = os.path.expanduser("~/workspace/uaoxxx-signing")
@@ -93,8 +94,58 @@ def sign(message: bytes, key_path: str | None = None,
             "signature_hex": key.sign(message).hex()}
 
 
-def verify_signature(signature: dict, message: bytes) -> bool:
-    """External verification of a sign() dict; False on any mismatch."""
+# H-07: the training public key is pinned in the repo at this path
+# (public key only). Verification of published artifacts is bound to
+# the pinned key, so substituting weights+key+signature together no
+# longer yields a "valid" bundle under the project's own tools. The
+# pin itself must be reviewed/committed out-of-band; a pin that an
+# attacker can rewrite in the same commit as the weights is only as
+# strong as the repo's review/branch protection (documented gap).
+PINNED_PUBLIC_KEY_RELPATH = os.path.join(
+    "artifacts", "hf", "model", "manifests", "pinned_public_key.json")
+
+def pinned_public_key_path(root: str | None = None) -> str:
+    base = root or os.path.join(os.path.dirname(__file__), "..")
+    return os.path.join(base, PINNED_PUBLIC_KEY_RELPATH)
+
+def load_pinned_public_key(path: str | None = None,
+                           root: str | None = None) -> str | None:
+    """Pinned public key hex from the repo, or None if no pin exists.
+    Accepts the pinned_public_key.json shape ({public_key_hex: ...})
+    or a bare hex string file."""
+    path = path or pinned_public_key_path(root)
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        text = f.read().strip()
+    try:
+        obj = json.loads(text)
+    except ValueError:
+        return text or None
+    if isinstance(obj, dict):
+        return obj.get("public_key_hex") or obj.get("public_key_ed25519")
+    return None
+
+def public_key_hex(key_path: str | None = None) -> str:
+    """Public half of the existing signing key (never generates one,
+    never exposes the private half)."""
+    from cryptography.hazmat.primitives import serialization
+    key = _load_key(key_path, allow_generation=False)
+    return key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+
+def _canonical(obj) -> bytes:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
+
+def verify_signature(signature: dict, message: bytes,
+                     pinned_public_key_hex: str | None = None) -> bool:
+    """External verification of a sign() dict; False on any mismatch.
+    When pinned_public_key_hex is given (H-07), the signer must BE the
+    pinned key -- a self-consistent signature by any other key fails."""
+    if pinned_public_key_hex is not None and (
+            not isinstance(signature, dict)
+            or signature.get("public_key_hex") != pinned_public_key_hex):
+        return False
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import (
             Ed25519PublicKey)
@@ -105,6 +156,17 @@ def verify_signature(signature: dict, message: bytes) -> bool:
     except Exception:
         return False
 
+
+def verify_signed_dict(obj: dict,
+                       pinned_public_key_hex: str | None = None) -> bool:
+    """Verify obj["signature"] over the canonical form of obj without
+    the signature field (the pipeline's manifest signing convention),
+    optionally bound to the pinned public key (H-07)."""
+    if not isinstance(obj, dict) or "signature" not in obj:
+        return False
+    body = {k: v for k, v in obj.items() if k != "signature"}
+    return verify_signature(obj["signature"], _canonical(body),
+                            pinned_public_key_hex=pinned_public_key_hex)
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="training.signing")

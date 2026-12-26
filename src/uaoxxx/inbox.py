@@ -27,6 +27,7 @@ what happened.
 from __future__ import annotations
 import math
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from .categories import Capability, Principal, RISK_LEVELS
@@ -56,6 +57,7 @@ class InboxItem:
 class CapabilityInbox:
     def __init__(self):
         self._items: dict[str, InboxItem] = {}
+        self._lock = threading.RLock()
         # principal_id -> attested human_identity_id, wired by Kernel
         # (N-02).  When wired, the approved stage requires an attested
         # human, not merely a self-claimed human_identity_id.
@@ -188,6 +190,53 @@ class CapabilityInbox:
                 if i.stage == "activated"]
     def __len__(self) -> int:
         return len(self._items)
+
+    # -- persistence (C-02/C-05) -------------------------------------
+    def snapshot(self) -> list[dict]:
+        with self._lock:
+            return [{
+                "capability": {
+                    "capability_id": i.capability.capability_id,
+                    "operation": i.capability.operation,
+                    "risk": i.capability.risk,
+                    "resources": list(i.capability.resources),
+                    "description": i.capability.description},
+                "discoverer": {
+                    "principal_id": i.discoverer.principal_id,
+                    "kind": i.discoverer.kind,
+                    "human_identity_id":
+                        i.discoverer.human_identity_id,
+                    "public_key_ed25519":
+                        i.discoverer.public_key_ed25519},
+                "stage": i.stage,
+                "history": [dict(h) for h in i.history],
+                "test_evidence": i.test_evidence,
+                "approver_human_id": i.approver_human_id,
+                "internal": i.internal,
+            } for i in self._items.values()]
+
+    def restore(self, rows: list[dict]) -> None:
+        with self._lock:
+            self._items = {}
+            for row in rows or []:
+                cap = Capability(
+                    row["capability"]["capability_id"],
+                    row["capability"]["operation"],
+                    row["capability"].get("risk", "R1"),
+                    tuple(row["capability"].get("resources", ())),
+                    row["capability"].get("description", ""))
+                disc = Principal(**row["discoverer"])
+                if row["stage"] not in STAGES:
+                    raise InboxError(
+                        f"stored inbox stage {row['stage']!r} invalid "
+                        "(fail closed)")
+                item = InboxItem(
+                    cap, disc, stage=row["stage"],
+                    history=[dict(h) for h in row.get("history", [])],
+                    test_evidence=row.get("test_evidence"),
+                    approver_human_id=row.get("approver_human_id"),
+                    internal=bool(row.get("internal")))
+                self._items[cap.capability_id] = item
 
 
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")

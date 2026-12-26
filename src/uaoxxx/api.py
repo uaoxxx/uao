@@ -1,84 +1,102 @@
 """Local authenticated HTTP API (stdlib http.server) + static Web UI.
 
-Authentication: bearer token compared in constant time against a SHA-256
-hash supplied by the operator; unauthenticated requests fail closed
-(401). The token itself is never accepted on a command line (O-04, see
-cli.py: it comes from the environment).
+Authentication: bearer token compared in constant time against a
+SHA-256 hash supplied by the operator; unauthenticated requests fail
+closed (401).  The token authenticates *transport* only -- every
+state-changing endpoint additionally requires the relevant Ed25519
+signature, verified by the kernel.  A token alone can execute,
+enroll, grant or approve nothing.
 
-Endpoints:
-  GET  / , /index.html   Web UI shell (no data; token asked in-page)
-  GET  /api/status       token required
-  GET  /api/audit/verify token required
-  POST /api/submit       token required (O-01). Body is the same fully
-                         signed v2 request as IPC (ipc.build_signed_request):
-                         token authenticates the *transport*, the Ed25519
-                         signature + kernel-registered authority authorise
-                         the effect through the gateway. A token alone
-                         cannot execute anything. Responses: 200 executed,
-                         403 denied, 202 unknown_outcome, body
-                         {status, reason, effect_id, output}.
+Official bootstrap (comprehensive audit C-04): a fresh ``serve``
+reaches a first executed effect through this interface only:
 
-Bind (O-02): explicit host/port parameters win; otherwise
-UAOXXX_BIND_HOST / UAOXXX_PORT from the environment; otherwise
-127.0.0.1 and an ephemeral port. Binding beyond loopback is an explicit
-operator choice (e.g. 0.0.0.0 inside a container with a published port).
+  GET  /api/status                 deployment_id, bootstrap_complete,
+                                   model_mode, audit/anchor honesty
+  POST /api/bootstrap/genesis      {principal, nonce, issued_at,
+                                   signature_hex} -- genesis key signs
+                                   kernel.genesis_signing_message;
+                                   ONE-TIME, second genesis refused
+  POST /api/enroll                 {principal, authority?,
+                                   enrollment_signature_hex}
+                                   admin-signed (client.build_enroll_payload)
+  POST /api/grant                  {principal_id, operations, ...,
+                                   authority_id, nonce, expires_at,
+                                   admin_signature_hex}
+  POST /api/authority              {authority, admin_signature_hex}
+  POST /api/capabilities/discover  {capability, discoverer_id,
+                                   signature_hex}
+  POST /api/capabilities/mature    {capability_id, approver_id,
+                                   resources, test_evidence, nonce,
+                                   expires_at, approver_signature_hex}
+  POST /api/approvals              {effect, requester_id,
+                                   approver_id, signature_hex}
+                                   -> {approval_id, ...}
+  POST /api/submit                 signed v2 request
+                                   (ipc.build_signed_request, incl.
+                                   delegation_chain M-13)
+                                   200 executed / 403 denied /
+                                   202 unknown_outcome
+  POST /api/reconcile              {effect_id, resolution, evidence}
+                                   evidence signed by an adapter-bound
+                                   principal or distinct attested
+                                   human only (H-01)
+  POST /api/adapter-bindings       {adapter, principal_id,
+                                   admin_signature_hex} (H-01)
+  POST /api/learning/outcome       {decision_id, outcome,
+                                   principal_id, nonce, issued_at,
+                                   signature_hex} (M-07; may create an
+                                   audited evolution proposal)
+  POST /api/learning/propose       signed evolution-proposal trigger
+  POST /api/shell/mutate           {context, principal_id, nonce,
+                                   issued_at, signature_hex} attested
+                                   human shell mutation (M-07)
+  GET  /api/audit/verify           chain + anchor verification
+  GET  / , /index.html             Web UI shell (no data)
 
-Web UI (O-03): resolution order is explicit web_dir, UAOXXX_WEB_DIR,
-package data (uaoxxx/web/index.html via importlib.resources, if the
-parent adds it to pyproject package-data), the repo checkout's ../../web,
-and finally an embedded fallback page -- so the UI works after
-``pip install`` even though web/ is not yet packaged. Parent/pyproject
-still should ship it properly:
-    [tool.setuptools.package-data]
-    uaoxxx = ["web/*.html"]
-with web/index.html moved/copied under src/uaoxxx/web/.
+Client payload builders live in client.py (build_genesis_payload,
+build_enroll_payload, build_grant_payload, build_mature_payload,
+build_approval_payload, build_reconcile_payload,
+build_outcome_payload, build_shell_mutate_payload); private keys
+never leave the client.
 
-This is a local service, not a public API (stdlib http.server).
+Bind (O-02): explicit host/port win; else UAOXXX_BIND_HOST /
+UAOXXX_PORT; else 127.0.0.1 and an ephemeral port.
 
-Deployment identity (S-01): the official serve path (cli.py)
-builds the kernel via ``kernel.official_kernel`` -- explicit
-``--deployment-id``/``UAOXXX_DEPLOYMENT_ID`` or a random id
-persisted in the durable state store, never derived from the
-genesis admin key.  Embedders calling ``make_server`` directly
-should pass such a kernel; ``/api/status`` announces
-``deployment_id_source`` and warns when the programmatic
-admin-key-derived fallback is in effect (shared across
-deployments with the same admin key).
+Web UI (L-16): ONE source of truth -- the packaged
+``uaoxxx/web/index.html`` (pyproject package-data).  An explicit
+``web_dir``/``UAOXXX_WEB_DIR`` override wins for development; there
+is no second copy in the repo root and no embedded duplicate page.
+
+Deployment identity (S-01) and durable security state (C-02/C-05):
+the official serve path builds the kernel via
+``kernel.official_kernel``; state, audit chain and anchor persist
+across restarts and ``/api/status`` reports them honestly.
 """
 from __future__ import annotations
-import hashlib, hmac, json, os
+
+import hashlib
+import hmac
+import json
+import os
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
-from .ipc import MAX_REQUEST_BYTES, SignedSubmitter, parse_request_json
-from .kernel import Kernel
 
-_EMBEDDED_INDEX = b"""<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head><meta charset="utf-8"><title>uaoxxx</title>
-<style>body{font-family:system-ui,sans-serif;margin:2rem;background:#0b0f14;color:#e6edf3}
-.card{background:#121922;border:1px solid #26313f;border-radius:12px;padding:1rem;max-width:760px}
-button{padding:.5rem 1rem;border-radius:8px;border:0;background:#2f81f7;color:#fff;cursor:pointer}
-input{padding:.5rem;border-radius:8px;border:1px solid #26313f;background:#0b0f14;color:#e6edf3}
-pre{white-space:pre-wrap;direction:ltr;text-align:left}</style></head>
-<body><div class="card">
-<h1>uaoxxx</h1>
-<p>\xd9\x83\xd8\xa7\xd8\xa6\xd9\x86 \xd8\xb1\xd9\x82\xd9\x85\xd9\x8a \xd8\xad\xd9\x8a\xd9\x91: \xd9\x86\xd9\x88\xd8\xa7\xd8\xa9 \xd8\xab\xd8\xa7\xd8\xa8\xd8\xaa\xd8\xa9\xd8\x8c \xd8\xba\xd9\x84\xd8\xa7\xd9\x81 \xd9\x85\xd8\xaa\xd8\xad\xd9\x88\xd9\x91\xd9\x84\xd8\x8c \xd8\xaa\xd8\xb9\xd9\x84\xd9\x91\xd9\x85 \xd9\x88\xd8\xaa\xd8\xb7\xd9\x88\xd9\x91\xd8\xb1 \xd9\x88\xd8\xaa\xd8\xad\xd9\x88\xd9\x91\xd8\xb1. \xd9\x84\xd8\xa7 \xd9\x85\xd8\xb3\xd8\xaa\xd8\xae\xd8\xaf\xd9\x85 \xd9\x85\xd8\xad\xd8\xaf\xd8\xaf.</p>
-<p dir="ltr" lang="en">Digital living system: immutable kernel, mutating shell,
-learning / evolution / mutation. No specific user.</p>
-<label>API token / \xd8\xb1\xd9\x85\xd8\xb2 \xd8\xa7\xd9\x84\xd9\x88\xd8\xb5\xd9\x88\xd9\x84
-<input id="tok" type="password" autocomplete="off"></label>
-<button onclick="load()">\xd8\xa7\xd9\x84\xd8\xad\xd8\xa7\xd9\x84\xd8\xa9 / Status</button>
-<pre id="out">\xe2\x80\xa6</pre></div>
-<script>
-// Token stays in the page (memory only, never stored) and is entered once,
-// not prompted on every click.
-async function load(){
-  const t = document.getElementById('tok').value;
-  const r = await fetch('/api/status', {headers:{'Authorization':'Bearer '+t}});
-  document.getElementById('out').textContent = JSON.stringify(await r.json(), null, 2);
+from .categories import Capability, Effect, Principal
+from .crypto import verify_ed25519
+from .errors import UaoxxxError
+from .ipc import (MAX_REQUEST_BYTES, SignedSubmitter,
+                  authority_from_dict, parse_request_json)
+from .kernel import Kernel, genesis_signing_message
+
+_POST_PATHS = {
+    "/api/submit", "/api/bootstrap/genesis", "/api/enroll",
+    "/api/grant", "/api/authority", "/api/capabilities/discover",
+    "/api/capabilities/mature", "/api/approvals", "/api/reconcile",
+    "/api/adapter-bindings", "/api/learning/outcome",
+    "/api/learning/propose", "/api/shell/mutate",
 }
-</script></body></html>
-"""
+
 
 def _resolve_web_index(web_dir: str | None) -> bytes:
     candidates: list[str] = []
@@ -87,25 +105,53 @@ def _resolve_web_index(web_dir: str | None) -> bytes:
     env_dir = os.environ.get("UAOXXX_WEB_DIR")
     if env_dir:
         candidates.append(os.path.join(env_dir, "index.html"))
-    try:  # packaged data, once pyproject ships uaoxxx/web/*.html
+    try:  # the single packaged source (L-16)
         from importlib.resources import files
-        candidates.append(str(files("uaoxxx").joinpath("web", "index.html")))
+        candidates.append(str(files("uaoxxx").joinpath(
+            "web", "index.html")))
     except Exception:
         pass
-    candidates.append(os.path.join(os.path.dirname(__file__), "..", "..", "web", "index.html"))
+    candidates.append(os.path.join(os.path.dirname(__file__),
+                                   "web", "index.html"))
     for path in candidates:
         try:
             with open(path, "rb") as f:
                 return f.read()
         except OSError:
             continue
-    return _EMBEDDED_INDEX  # O-03 fallback: UI works after pip install
+    # Honest stub, not a duplicate UI copy: package data is missing.
+    return (b"<!DOCTYPE html><html><head><meta charset='utf-8'>"
+            b"<title>uaoxxx</title></head><body><h1>uaoxxx</h1>"
+            b"<p>Web UI package data missing; API is available "
+            b"under /api/status.</p></body></html>")
 
-def make_server(kernel: Kernel, token_hash_hex: str, host: str | None = None,
-                port: int | None = None, web_dir: str | None = None):
+
+def _principal_from(row) -> Principal:
+    if not isinstance(row, dict):
+        raise ValueError("principal must be an object")
+    return Principal(row["principal_id"], row["kind"],
+                     row.get("human_identity_id"),
+                     row.get("public_key_ed25519"))
+
+
+def _effect_from(row, principal_id: str) -> Effect:
+    if not isinstance(row, dict):
+        raise ValueError("effect must be an object")
+    return Effect(row["effect_id"], row["operation"], principal_id,
+                  row.get("resource"), row.get("parameters", {}),
+                  float(row.get("cost", 0.0)), row.get("risk", "R1"),
+                  idempotency_key=row["idempotency_key"],
+                  capability_id=row.get("capability_id"))
+
+
+def make_server(kernel: Kernel, token_hash_hex: str,
+                host: str | None = None, port: int | None = None,
+                web_dir: str | None = None):
     if (not isinstance(token_hash_hex, str) or len(token_hash_hex) != 64
-            or any(c not in "0123456789abcdef" for c in token_hash_hex.lower())):
-        raise ValueError("token_hash_hex must be a SHA-256 hex digest (fail closed)")
+            or any(c not in "0123456789abcdef"
+                   for c in token_hash_hex.lower())):
+        raise ValueError(
+            "token_hash_hex must be a SHA-256 hex digest (fail closed)")
     if host is None:
         host = os.environ.get("UAOXXX_BIND_HOST", "127.0.0.1")
     if port is None:
@@ -113,14 +159,174 @@ def make_server(kernel: Kernel, token_hash_hex: str, host: str | None = None,
     index_html = _resolve_web_index(web_dir)
     submitter = SignedSubmitter(kernel)
 
+    def dispatch(path: str, req: dict) -> tuple[int, dict]:
+        """Signed official-path endpoints; kernel verifies all."""
+        if path == "/api/submit":
+            result = submitter.handle_request(req)
+            code = {"executed": 200, "denied": 403,
+                    "unknown_outcome": 202}.get(result["status"], 200)
+            return code, result
+        if path == "/api/bootstrap/genesis":
+            principal = _principal_from(req.get("principal"))
+            nonce, issued_at = req.get("nonce"), req.get("issued_at")
+            if not isinstance(nonce, str) or not nonce or \
+                    not isinstance(issued_at, (int, float)) or \
+                    abs(time.time() - float(issued_at)) > 300:
+                raise ValueError(
+                    "genesis requires a fresh nonce/issued_at")
+            if kernel.admin_principal_id is not None:
+                return 409, {"status": "denied",
+                             "reason": "genesis already complete for "
+                                       "this deployment; genesis is "
+                                       "one-time (C-04/C-05)"}
+            if not principal.public_key_ed25519 or \
+                    not verify_ed25519(
+                        principal.public_key_ed25519,
+                        genesis_signing_message(
+                            principal,
+                            deployment_id=kernel.deployment_id,
+                            nonce=nonce, issued_at=issued_at),
+                        req.get("signature_hex") or ""):
+                raise ValueError(
+                    "genesis proof-of-possession signature invalid; "
+                    "open registration is refused (C-04)")
+            kernel.register_principal(principal, genesis=True)
+            return 201, {"status": "genesis_complete",
+                         "admin_principal_id": principal.principal_id,
+                         "deployment_id": kernel.deployment_id}
+        if path == "/api/enroll":
+            principal = _principal_from(req.get("principal"))
+            authority = authority_from_dict(req["authority"]) \
+                if req.get("authority") else None
+            kernel.register_principal(
+                principal, authority,
+                enrollment_signature_hex=req.get(
+                    "enrollment_signature_hex"))
+            return 201, {"status": "enrolled",
+                         "principal_id": principal.principal_id}
+        if path == "/api/grant":
+            auth = kernel.grant(
+                req["principal_id"], req["operations"],
+                resources=req.get("resources", ()),
+                budget=req.get("budget", 1000.0),
+                max_depth=req.get("max_depth", 3),
+                max_calls=req.get("max_calls", 1000),
+                risk_ceiling=req.get("risk_ceiling", "R3"),
+                authority_id=req.get("authority_id"),
+                nonce=req.get("nonce"),
+                expires_at=req.get("expires_at"),
+                admin_signature_hex=req.get("admin_signature_hex"))
+            from .ipc import authority_to_dict
+            return 201, {"status": "granted",
+                         "authority": authority_to_dict(auth)}
+        if path == "/api/authority":
+            auth = kernel.register_authority(
+                authority_from_dict(req.get("authority")),
+                admin_signature_hex=req.get("admin_signature_hex"))
+            from .ipc import authority_to_dict
+            return 201, {"status": "registered",
+                         "authority": authority_to_dict(auth)}
+        if path == "/api/capabilities/discover":
+            row = req.get("capability") or {}
+            capability = Capability(
+                row["capability_id"], row["operation"],
+                row.get("risk", "R1"), tuple(row.get("resources", ())),
+                row.get("description", ""))
+            discoverer = kernel.principals.get(req.get("discoverer_id"))
+            if discoverer is None:
+                raise ValueError("discoverer is not registered")
+            item = kernel.discover_capability(
+                capability, discoverer,
+                signature_hex=req.get("signature_hex"))
+            return 201, {"status": "discovered",
+                         "capability_id": capability.capability_id,
+                         "stage": item.stage}
+        if path == "/api/capabilities/mature":
+            approver = kernel.principals.get(req.get("approver_id"))
+            if approver is None:
+                raise ValueError("approver is not registered")
+            item = kernel.mature_capability(
+                req["capability_id"], approver,
+                resources=req.get("resources"),
+                test_evidence=req.get("test_evidence"),
+                approver_signature_hex=req.get(
+                    "approver_signature_hex"),
+                nonce=req.get("nonce"),
+                expires_at=req.get("expires_at"))
+            return 200, {"status": "matured",
+                         "capability_id": req["capability_id"],
+                         "stage": item.stage,
+                         "resources": list(item.capability.resources)}
+        if path == "/api/approvals":
+            requester = kernel.principals.get(req.get("requester_id"))
+            approver = kernel.principals.get(req.get("approver_id"))
+            if requester is None or approver is None:
+                raise ValueError(
+                    "requester/approver is not registered")
+            effect = _effect_from(req.get("effect"),
+                                  requester.principal_id)
+            approval = kernel.approve_effect(
+                effect, requester, approver,
+                signature_hex=req.get("signature_hex"))
+            return 201, {"status": "approved",
+                         "approval_id": approval.approval_id,
+                         "effective_risk": approval.effective_risk,
+                         "expires_at": approval.expires_at}
+        if path == "/api/reconcile":
+            from .categories import Evidence
+            row = req.get("evidence") or {}
+            evidence = Evidence(
+                row["evidence_id"], row["kind"], row["subject_id"],
+                row.get("payload", {}),
+                created_at=row.get("created_at", time.time()),
+                verified=True, verification=row.get("verification"))
+            result = kernel.reconcile_unknown(
+                req["effect_id"], evidence, req["resolution"])
+            return 200, result
+        if path == "/api/adapter-bindings":
+            result = kernel.bind_adapter_principal(
+                req["adapter"], req["principal_id"],
+                admin_signature_hex=req.get("admin_signature_hex"))
+            return 201, {"status": "bound", **result}
+        if path == "/api/learning/outcome":
+            principal = kernel.principals.get(req.get("principal_id"))
+            if principal is None:
+                raise ValueError("principal is not registered")
+            result = kernel.record_later_outcome_signed(
+                req["decision_id"], req["outcome"], principal,
+                req.get("signature_hex"), req.get("nonce"),
+                req.get("issued_at"))
+            return 200, {"status": "recorded", **result}
+        if path == "/api/learning/propose":
+            principal = kernel.principals.get(req.get("principal_id"))
+            if principal is None:
+                raise ValueError("principal is not registered")
+            result = kernel.propose_evolution_signed(
+                principal, req.get("signature_hex"), req.get("nonce"),
+                req.get("issued_at"),
+                min_failures=int(req.get("min_failures", 3)))
+            return 200, {"status": "proposed", **result}
+        if path == "/api/shell/mutate":
+            principal = kernel.principals.get(req.get("principal_id"))
+            if principal is None:
+                raise ValueError("principal is not registered")
+            result = kernel.mutate_shell_signed(
+                req["context"], principal, req.get("signature_hex"),
+                req.get("nonce"), req.get("issued_at"))
+            return 200, {"status": "mutated", **result}
+        return 404, {"error": "not found"}
+
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *a): pass
+        def log_message(self, *a):
+            pass
+
         def _auth_ok(self) -> bool:
             h = self.headers.get("Authorization", "")
             if not h.startswith("Bearer ") or not h[7:]:
                 return False
             digest = hashlib.sha256(h[7:].encode()).hexdigest()
             return hmac.compare_digest(digest, token_hash_hex.lower())
+
         def _send(self, code, body: bytes, content_type: str):
             try:
                 self.send_response(code)
@@ -132,14 +338,20 @@ def make_server(kernel: Kernel, token_hash_hex: str, host: str | None = None,
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass  # client went away; server keeps serving
+
         def _json(self, code, obj):
-            self._send(code, json.dumps(obj).encode(), "application/json")
+            self._send(code, json.dumps(obj).encode(),
+                       "application/json")
+
         def _unauthorized(self):
-            return self._json(401, {"error": "unauthorized (fail closed)"})
+            return self._json(401,
+                              {"error": "unauthorized (fail closed)"})
+
         def do_GET(self):
             path = urlparse(self.path).path
             if path in ("/", "/index.html"):
-                return self._send(200, index_html, "text/html; charset=utf-8")
+                return self._send(200, index_html,
+                                  "text/html; charset=utf-8")
             if path == "/api/status":
                 if not self._auth_ok():
                     return self._unauthorized()
@@ -147,39 +359,56 @@ def make_server(kernel: Kernel, token_hash_hex: str, host: str | None = None,
             if path == "/api/audit/verify":
                 if not self._auth_ok():
                     return self._unauthorized()
-                ok, why = kernel.audit.verify()
-                return self._json(200, {"ok": ok, "detail": why,
-                                        "entries": len(kernel.audit.entries)})
+                st = kernel.status()
+                return self._json(200, {
+                    "ok": st["audit_ok"], "chain_ok": st["chain_ok"],
+                    "anchor_ok": st["anchor_ok"],
+                    "detail": st["audit_detail"],
+                    "anchor_detail": st["anchor_detail"],
+                    "entries": st["audit_entries"]})
             return self._json(404, {"error": "not found"})
+
         def do_POST(self):
             path = urlparse(self.path).path
-            if path != "/api/submit":
+            if path not in _POST_PATHS:
                 return self._json(404, {"error": "not found"})
             if not self._auth_ok():
                 return self._unauthorized()
             ctype = self.headers.get("Content-Type", "")
             if ctype and "application/json" not in ctype:
-                return self._json(415, {"error": "Content-Type must be application/json"})
+                return self._json(
+                    415, {"error": "Content-Type must be "
+                                   "application/json"})
             try:
                 length = int(self.headers.get("Content-Length", ""))
             except ValueError:
-                return self._json(411, {"error": "Content-Length required"})
+                return self._json(411,
+                                  {"error": "Content-Length required"})
             if length < 0 or length > MAX_REQUEST_BYTES:
                 return self._json(413, {"error": "request too large"})
             raw = self.rfile.read(length) if length else b""
             try:
                 req = parse_request_json(raw)
             except Exception as e:
-                return self._json(400, {"status": "denied",
-                                        "reason": f"malformed request: {e}",
-                                        "effect_id": None, "output": None})
-            result = submitter.handle_request(req)
-            code = {"executed": 200, "denied": 403,
-                    "unknown_outcome": 202}.get(result["status"], 200)
+                return self._json(400, {
+                    "status": "denied",
+                    "reason": f"malformed request: {e}",
+                    "effect_id": None, "output": None})
+            try:
+                code, result = dispatch(path, req)
+            except (UaoxxxError, ValueError, KeyError, TypeError) as e:
+                return self._json(403, {"status": "denied",
+                                        "reason": str(e)})
+            except Exception as e:  # fail closed, never crash handler
+                return self._json(500, {
+                    "status": "error",
+                    "reason": f"internal error (fail closed): {e}"})
             return self._json(code, result)
+
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True
     return server
+
 
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()

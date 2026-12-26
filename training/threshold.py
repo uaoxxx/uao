@@ -173,7 +173,7 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
         if rng.random() >= 0.04:
             ops = (OPERATIONS + new_ops) if rng.random() < 0.85 \
                 else rng.sample(OPERATIONS + new_ops, 5)
-            ttl = rng.choice([-1, 2, 3600, 3600, 3600])
+            ttl = rng.choice([1, 2, 3600, 3600, 3600])  # expiring (L-06)
             authority = grant_authority(
                 kernel, admin_key, principal.principal_id, ops,
                 resources=[r for r in resources if r] if rng.random() < 0.85
@@ -271,7 +271,7 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
                 kernel.reconciler.reconcile(
                     effect, signed_evidence(f"{prefix}-ev-{i}", "receipt",
                                             effect.effect_id,
-                                            {"resolution": resolution}),
+                                            {"resolution": resolution}, approver_key),
                     resolution)
                 reconciliation = f"reconciled_{resolution}"
                 kernel.audit.append("reconciled", principal.principal_id,
@@ -364,15 +364,21 @@ def select_threshold(model, validation: list[dict], replay: list[dict]) -> dict:
 
 
 def _side(model, records, replay):
-    from .evaluate import accuracy, balanced_accuracy, monotonic_violations
+    from .evaluate import (accuracy, balanced_accuracy,
+                           monotonic_violations, replay_report)
     mono = monotonic_violations(model, records)
     return {"decision_threshold": model.decision_threshold,
             "shift": accuracy(model, records),
             "shift_balanced": balanced_accuracy(model, records),
-            "replay": accuracy(model, replay),
+            "replay": replay_report(model, replay),  # M-01 distinct count
             "monotonic_passed": mono["passed"],
             "monotonic_violations": (len(mono["sign_violations"])
-                                     + mono["perturbation_violations"])}
+                                     + mono["perturbation_violations"]),
+            # M-02: guaranteed by construction for projected models.
+            "monotonic_guaranteed_by_construction":
+                mono["guaranteed_by_construction"],
+            "monotonic_effective_checks": mono["effective_checks"],
+            "monotonic_no_op_checks": mono["no_op_checks"]}
 
 
 def _axes_disjoint_assertions():

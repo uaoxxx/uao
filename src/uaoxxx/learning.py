@@ -25,7 +25,7 @@ Hardening:
   An unscoped active tighten forces approval for every operation.
 """
 from __future__ import annotations
-import time, uuid
+import threading, time, uuid
 from dataclasses import dataclass, field
 from .categories import (Principal, RISK_LEVELS, canonical_json,
                          require_finite)
@@ -143,6 +143,15 @@ class ShadowReplay:
             record.status = "shadow_replayed"
         return result
 
+# M-06 memory caps: decision/outcome/record registries are bounded.
+# Oldest *completed* decisions (with a later outcome) are pruned
+# first; a later outcome for a pruned decision fails closed as
+# unknown.  Audit entries are exempt (hash-chain invariant, see
+# audit.AuditChain) and are persisted durably in official mode.
+MAX_DECISIONS = 10_000
+MAX_OUTCOMES = 10_000
+MAX_RECORDS = 10_000
+
 class KernelLearning:
     def __init__(self):
         self.records: dict[str, LearningRecord] = {}
@@ -150,6 +159,9 @@ class KernelLearning:
         self.replay_engine = ShadowReplay()
         self.decisions: dict[str, dict] = {}   # decision_id -> decision
         self.outcomes: list[dict] = []  # decisions paired with LATER outcomes
+        self._lock = threading.RLock()
+        # Kernel hook: persist after record/outcome mutations (C-02).
+        self.on_change = None
         # Optional live reference to kernel.principals, wired by Kernel.
         self.principals: dict[str, Principal] | None = None
         self.attested_human_ids: dict[str, str] | None = None  # N-02
@@ -161,7 +173,20 @@ class KernelLearning:
                            level, action, operation=operation, min_risk=min_risk,
                            require_approval=require_approval)
         self.safety.check(r)
-        self.records[r.record_id] = r
+        with self._lock:
+            if len(self.records) >= MAX_RECORDS:
+                # Prune oldest non-active record; never an active guard.
+                for rid, old in list(self.records.items()):
+                    if old.status != "active":
+                        del self.records[rid]
+                        break
+                else:
+                    raise LearningError(
+                        "learning record registry at capacity with "
+                        "only active records; fail closed (M-06)")
+            self.records[r.record_id] = r
+        if self.on_change is not None:
+            self.on_change()
         return r
     # --- decision accuracy from later outcomes only (K-13) ---
     def record_decision(self, decision: str, context: str = "",
@@ -169,18 +194,38 @@ class KernelLearning:
         if decision not in ("accept", "reject"):
             raise LearningError(f"unknown decision {decision!r}")
         did = decision_id or uuid.uuid4().hex
-        if did in self.decisions:
-            raise LearningError("decision_id already recorded")
-        d = {"decision_id": did, "decision": decision, "context": context,
-             "at": time.time(), "outcome": None, "correct": None}
-        self.decisions[did] = d
-        return d
+        with self._lock:
+            if did in self.decisions:
+                raise LearningError("decision_id already recorded")
+            if len(self.decisions) >= MAX_DECISIONS:
+                self._prune_decisions()
+            d = {"decision_id": did, "decision": decision,
+                 "context": context, "at": time.time(),
+                 "outcome": None, "correct": None}
+            self.decisions[did] = d
+            return d
+
+    def _prune_decisions(self) -> None:
+        """M-06: drop oldest completed decisions, then oldest overall,
+        until below cap.  Caller holds the lock."""
+        for did in [k for k, v in self.decisions.items()
+                    if v.get("outcome") is not None]:
+            if len(self.decisions) < MAX_DECISIONS:
+                return
+            del self.decisions[did]
+        while len(self.decisions) >= MAX_DECISIONS and self.decisions:
+            del self.decisions[next(iter(self.decisions))]
     def record_later_outcome(self, decision_id: str, outcome: str) -> dict:
         """Attach ground truth that arrived after the decision.
 
         ``outcome`` is "success"/"failure" for an accepted effect, or
         "should_accept"/"should_reject" as ground truth for either.
         """
+        with self._lock:
+            return self._record_later_outcome_locked(decision_id, outcome)
+
+    def _record_later_outcome_locked(self, decision_id: str,
+                                     outcome: str) -> dict:
         d = self.decisions.get(decision_id)
         if d is None:
             raise LearningError("later outcome for unknown decision (fail closed)")
@@ -196,6 +241,12 @@ class KernelLearning:
              "outcome": outcome, "context": d["context"], "at": time.time(),
              "correct": correct, "later": True}
         self.outcomes.append(o)
+        if len(self.outcomes) > MAX_OUTCOMES:
+            del self.outcomes[:len(self.outcomes) - MAX_OUTCOMES]
+        if self.on_change is not None:
+            # RLock in kernel persist makes this safe under our lock;
+            # snapshot() re-enters via the same RLock.
+            self.on_change()
         return o
     def record_outcome(self, decision: str, outcome: str, context: str = "") -> dict:
         """Legacy pairing API: caller supplies a decision *and* its later
@@ -274,6 +325,8 @@ class KernelLearning:
                     f"relaxation at {r.level} requires {need} distinct "
                     "human Ed25519 signature(s)")
         r.status = "active"
+        if self.on_change is not None:
+            self.on_change()
         return r
     def active_tightenings(self) -> list[dict]:
         """Structured tighten scope of active records, for policy (K-17)."""
@@ -281,6 +334,43 @@ class KernelLearning:
                  "require_approval": r.require_approval}
                 for r in self.records.values()
                 if r.status == "active" and r.action == "tighten"]
+    def active_relaxations(self) -> list[dict]:
+        """Structured scope of active relax records (M-08).
+
+        A relax record has a real but strictly bounded effect: it can
+        only cancel/cap a *derived* guard added by an active tighten
+        record for the same operation (see policy.PolicyEngine).
+        It can never lower the kernel operation floor, the approval
+        thresholds, authority bounds or any L0 constraint.
+        Activation already required shadow replay + distinct human
+        Ed25519 signature(s) (L1: one, L2: two)."""
+        return [{"operation": r.operation, "min_risk": r.min_risk,
+                 "require_approval": r.require_approval,
+                 "level": r.level}
+                for r in self.records.values()
+                if r.status == "active"
+                and r.action == "relax_derived_guard"]
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {
+                "records": [dict(vars(r))
+                            for r in self.records.values()],
+                "decisions": [dict(d)
+                              for d in self.decisions.values()],
+                "outcomes": [dict(o) for o in self.outcomes],
+            }
+
+    def restore(self, data: dict) -> None:
+        with self._lock:
+            self.records = {}
+            for row in data.get("records", []):
+                r = LearningRecord(**row)
+                self.records[r.record_id] = r
+            self.decisions = {d["decision_id"]: dict(d)
+                              for d in data.get("decisions", [])}
+            self.outcomes = [dict(o) for o in data.get("outcomes", [])]
+
     def revoke(self, record_id: str, reason: str) -> LearningRecord:
         r = self._get(record_id)
         r.status = "revoked"

@@ -51,7 +51,36 @@ def commit_message(root: str | None = None, candidate: str | None = None,
         return f"{candidate}: joint training cycle {cycle} (candidates + manifests)"
     if candidate:
         return f"{candidate}: joint training candidate (candidates + manifests)"
-    return "training candidates + manifests (no cycle manifest found)"
+    # H-08: the published flat layout has manifests/ but no per-cycle
+    # directory. Never claim "no cycle manifest" when manifests exist;
+    # derive candidate/cycle from the flat manifests when possible.
+    manifests = os.path.join(root or ROOT, "artifacts", "hf", "model",
+                             "manifests")
+    flat = []
+    if os.path.isdir(manifests):
+        flat = [n for n in sorted(os.listdir(manifests))
+                if n.endswith(".json")]
+    # training_report names the newest candidate being uploaded;
+    # promotion.json names latest (candidate-0004), a different thing.
+    for name in ("training_report.json",
+                 "published_bundle_signature.json", "promotion.json"):
+        if name in flat:
+            try:
+                with open(os.path.join(manifests, name)) as f:
+                    obj = json.load(f)
+            except (OSError, ValueError):
+                continue
+            cand, cyc = obj.get("candidate"), obj.get("cycle")
+            if cand and cyc is not None:
+                return (f"{cand}: joint training cycle {cyc} "
+                        "(candidates + manifests, flat published layout)")
+            if cand:
+                return (f"{cand}: joint training candidate "
+                        "(candidates + manifests, flat published layout)")
+    if flat:
+        return ("training candidates + manifests "
+                "(flat published manifest layout)")
+    return "training candidates + manifests (no manifest found)"
 
 
 def main(argv=None, root: str | None = None) -> int:

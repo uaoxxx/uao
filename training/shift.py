@@ -123,7 +123,7 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
         if rng.random() >= 0.04:
             ops = (OPERATIONS + NEW_OPERATIONS) if rng.random() < 0.85 \
                 else rng.sample(OPERATIONS + NEW_OPERATIONS, 5)
-            ttl = rng.choice([-1, 2, 3600, 3600, 3600])  # just-expired / expiring
+            ttl = rng.choice([1, 2, 3600, 3600, 3600])  # expiring (L-06: past grants refused)
             authority = grant_authority(
                 kernel, admin_key, principal.principal_id, ops,
                 resources=[r for r in SHIFT_RESOURCES if r] if rng.random() < 0.85
@@ -223,7 +223,7 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
                 kernel.reconciler.reconcile(
                     effect, signed_evidence(f"shift-ev-{i}", "receipt",
                                             effect.effect_id,
-                                            {"resolution": resolution}),
+                                            {"resolution": resolution}, approver_key),
                     resolution)
                 reconciliation = f"reconciled_{resolution}"
                 kernel.audit.append("reconciled", principal.principal_id,
@@ -416,7 +416,7 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
                 kernel.reconciler.reconcile(
                     effect, signed_evidence(f"broad-ev-{i}", "receipt",
                                             effect.effect_id,
-                                            {"resolution": resolution}),
+                                            {"resolution": resolution}, approver_key),
                     resolution)
                 reconciliation = f"reconciled_{resolution}"
                 label = 1 if resolution == "executed" else 0
@@ -452,11 +452,19 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
     return records, summary
 
 def _shift_side(model, records, replay):
-    from .evaluate import accuracy, balanced_accuracy, monotonic_violations
+    from .evaluate import (accuracy, balanced_accuracy,
+                           monotonic_violations, replay_report)
+    mono = monotonic_violations(model, records)
     return {"shift": accuracy(model, records),
             "shift_balanced": balanced_accuracy(model, records),
-            "replay": accuracy(model, replay),
-            "monotonic_passed": monotonic_violations(model, records)["passed"]}
+            # M-01: replay carries its distinct-vector count (4/20).
+            "replay": replay_report(model, replay),
+            "monotonic_passed": mono["passed"],
+            # M-02: guaranteed by construction for projected models.
+            "monotonic_guaranteed_by_construction":
+                mono["guaranteed_by_construction"],
+            "monotonic_effective_checks": mono["effective_checks"],
+            "monotonic_no_op_checks": mono["no_op_checks"]}
 
 def run_cycle4(out_root: str | None = None,
                signing_key_path: str | None = None,

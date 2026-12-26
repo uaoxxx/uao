@@ -542,13 +542,16 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227,
         budget = rng.choice([100.0, 500.0, 1000.0, 1000.0])
         authority = None
         if rng.random() >= 0.04:
-            authority = grant_authority(
-                kernel, admin_key, principal.principal_id,
-                OPERATIONS if rng.random() < 0.88 else rng.sample(OPERATIONS, 4),
-                resources=[r for r in RESOURCES if r]
-                if rng.random() < 0.88 else ["db:records"],
-                budget=budget, ttl=-10 if rng.random() < 0.03 else 3600,
-                max_depth=3, risk_ceiling=rng.choice(RISKS + ["R3"] * 6))
+            try:
+                authority = grant_authority(
+                    kernel, admin_key, principal.principal_id,
+                    OPERATIONS if rng.random() < 0.88 else rng.sample(OPERATIONS, 4),
+                    resources=[r for r in RESOURCES if r]
+                    if rng.random() < 0.88 else ["db:records"],
+                    budget=budget, ttl=-10 if rng.random() < 0.03 else 3600,
+                    max_depth=3, risk_ceiling=rng.choice(RISKS + ["R3"] * 6))
+            except Exception:
+                authority = None  # L-06: dead grants are refused, not recorded
         effect = Effect(f"opdemo-effect-{i:04d}", operation,
                         principal.principal_id, resource=resource,
                         parameters={"scenario": i, "note": "local test only"},
@@ -578,7 +581,7 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227,
             recorder.record_reconciliation(
                 effect, signed_evidence(f"ev-{i}", "receipt",
                                         effect.effect_id,
-                                        {"resolution": resolution}),
+                                        {"resolution": resolution}, approver_key),
                 resolution)
         elif result.status == "denied" and rng.random() < 0.03:
             recorder.record_appeal(effect.effect_id, "accept", verified=True)

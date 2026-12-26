@@ -47,17 +47,14 @@ def signed_approve(kernel, effect, principal, approver, approver_key=None):
             effect, principal.principal_id, approver.principal_id, deployment_id=kernel.deployment_id))
     return kernel.approvals.approve(effect, principal, approver, signature_hex=sig)
 
-def signed_evidence(evidence_id, kind, subject_id, payload):
-    """Evidence with a real Ed25519 signature from an ephemeral scenario
-    attester key. The kernel no longer accepts self-declared
-    verified=True (audit A-02), and neither do these generators."""
-    global _SCENARIO_ATTESTER
-    if _SCENARIO_ATTESTER is None:
-        _SCENARIO_ATTESTER = ActorKey()
+def signed_evidence(evidence_id, kind, subject_id, payload, signer_key):
+    """Evidence signed by a *registered, attested* scenario human (the
+    approver). H-01: a self-minted unregistered key attests nothing, so
+    generators must pass the enrolled approver's key explicitly."""
     ev = Evidence(evidence_id, kind, subject_id, payload)
     return ev.with_verification(
-        _SCENARIO_ATTESTER.public_key_hex,
-        _SCENARIO_ATTESTER.sign(ev.signing_message()))
+        signer_key.public_key_hex,
+        signer_key.sign(ev.signing_message()))
 
 def aligned_context_pack(pack, operation, adapter_name, rng,
                          align_prob: float = 0.85):
@@ -290,7 +287,7 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
             authority = grant_authority(
                 kernel, admin_key, grant_to, ops,
                 resources=[r for r in RESOURCES if r] if rng.random() < 0.88 else ["db:records"],
-                budget=budget, ttl=-10 if rng.random() < 0.03 else 3600,
+                budget=budget, ttl=1 if rng.random() < 0.03 else 3600,  # L-06 expiring
                 max_depth=3, risk_ceiling=rng.choice(RISKS + ["R3"] * 6))
             if rng.random() < 0.30:
                 # Delegation: attenuated child (valid) or expanded (denied).
@@ -390,7 +387,7 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
                 kernel.reconciler.reconcile(
                     effect, signed_evidence(f"ev-{i}", "receipt",
                                             effect.effect_id,
-                                            {"resolution": resolution}),
+                                            {"resolution": resolution}, approver_key),
                     resolution)
                 reconciliation = f"reconciled_{resolution}"
                 kernel.audit.append("reconciled", principal.principal_id,

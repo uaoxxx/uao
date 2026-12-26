@@ -61,8 +61,10 @@ class TestS01PersistedDeploymentId(unittest.TestCase):
         # deployment_ids, so the second refuses it.
         admin_key, bob_key = ActorKey(), ActorKey()
         with tempfile.TemporaryDirectory() as d:
-            k1 = official_kernel(state_path=os.path.join(d, "a.db"))
-            k2 = official_kernel(state_path=os.path.join(d, "b.db"))
+            k1 = official_kernel(state_path=os.path.join(d, "a.db"),
+                                 skip_kernel_lock=True)
+            k2 = official_kernel(state_path=os.path.join(d, "b.db"),
+                                 skip_kernel_lock=True)
             self.assertNotEqual(k1.deployment_id, k2.deployment_id)
             self.assertEqual(k1.deployment_id_source,
                              "persisted_state_store")
@@ -88,28 +90,32 @@ class TestS01PersistedDeploymentId(unittest.TestCase):
             # Persisted: reopening the same state store keeps the id.
             dep1 = k1.deployment_id
             k1.close(); k2.close()
-            k1b = official_kernel(state_path=os.path.join(d, "a.db"))
+            k1b = official_kernel(state_path=os.path.join(d, "a.db"),
+                                  skip_kernel_lock=True)
             self.assertEqual(k1b.deployment_id, dep1)
             k1b.close()
 
     def test_explicit_id_persisted_and_conflict_refused(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "s.db")
-            k = official_kernel(state_path=path, deployment_id=f"prod-{uuid.uuid4().hex[:8]}")
+            k = official_kernel(state_path=path, skip_kernel_lock=True,
+                                deployment_id=f"prod-{uuid.uuid4().hex[:8]}")
             self.assertTrue(k.deployment_id.startswith("prod-"))
             self.assertEqual(k.deployment_id_source, "explicit")
             dep = k.deployment_id
             k.close()
-            k = official_kernel(state_path=path)
+            k = official_kernel(state_path=path, skip_kernel_lock=True)
             self.assertEqual(k.deployment_id, dep)
             k.close()
             with self.assertRaises(ValueError):
                 official_kernel(state_path=path,
+                                skip_kernel_lock=True,
                                 deployment_id="prod-2")
 
     def test_ephemeral_official_ids_are_random_not_derived(self):
-        a, b = official_kernel(ephemeral=True), official_kernel(
-            ephemeral=True)
+        a, b = official_kernel(ephemeral=True,
+                               skip_kernel_lock=True), official_kernel(
+            ephemeral=True, skip_kernel_lock=True)
         self.assertNotEqual(a.deployment_id, b.deployment_id)
         self.assertTrue(a.deployment_id.startswith("dep-ephemeral-"))
 

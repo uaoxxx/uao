@@ -95,3 +95,25 @@ jobs:
   (حماية الفرع غير متاحة لمستودع خاص بلا خطة Pro حسب التدقيق).
 - مصير `latest` المرفوض ببوابة المشروع، وإعادة قياس الدورات 4–6،
   وبيانات إنتاج حقيقية.
+
+## خطوة مالك جديدة: توقيع kernel.lock (فرع kernel-lock-signing)
+
+على الفرع المحلي `kernel-lock-signing` صار الإقلاع الرسمي يشترط
+توقيعك Ed25519 على `kernel.lock` في ملف منفصل `kernel.lock.sig`
+(مفتاح عام مثبّت في الكود `PINNED_KERNEL_LOCK_PUBLIC_KEY_HEX`).
+القفل على الفرع مُعاد توليده و**غير موقّع بعد** عمدًا، فـ
+`verify-lock` و`release-check.sh` وCI حمراء متوقعًا حتى تنفّذ:
+
+1. على الفرع: `PYTHONPATH=src python -m uaoxxx.cli sign-lock
+   kernel.lock --key <مسار PEM الخاص بك>` — كلمة المرور تُقرأ
+   بـgetpass فقط (لا argv ولا متغير بيئة)، والأمر يرفض التوقيع
+   إن لم تطابق البصمة ملفات النواة الحالية أو لم يكن المفتاح
+   هو المثبّت في الكود.
+2. Commit لملف `kernel.lock.sig` الناتج على الفرع.
+3. في GitHub: Settings ← Secrets and variables ← Actions ←
+   Variables: أنشئ `KERNEL_LOCK_PUBKEY` بقيمة المفتاح العام
+   المثبّت في الكود (مفتاح عام، ليس سرًا)؛ خطوة CI تفشل إن
+   كان فارغًا أو مختلفًا عن ثابت الكود، وخطوة فحص الإصدار
+   تستعمله عبر `UAOXXX_PINNED_KERNEL_KEY_HEX`.
+4. ادفع `.github/workflows/training.yml` المحدّث على الفرع
+   (صلاحية workflows عندك لا عند التكامل).

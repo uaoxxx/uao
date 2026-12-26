@@ -231,14 +231,16 @@ class TestP04DurableByDefault(unittest.TestCase):
             state = os.path.join(d, "sub", "state.db")
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                rc = main(["demo", "--state-path", state])
+                rc = main(["demo", "--state-path", state,
+                           "--skip-kernel-lock"])
             self.assertEqual(rc, 0)
             self.assertTrue(os.path.exists(state))
             self.assertIn('"durable_state": true', out.getvalue())
             err = io.StringIO()
             with contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(err):
-                rc = main(["demo", "--ephemeral"])
+                rc = main(["demo", "--ephemeral",
+                           "--skip-kernel-lock"])
             self.assertEqual(rc, 0)
             self.assertIn("--ephemeral", err.getvalue())
 

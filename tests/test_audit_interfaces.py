@@ -528,7 +528,7 @@ class TestCLI(unittest.TestCase):
                 cli.main(["--help"])
         help_text = out.getvalue()
         for cmd in ("status", "demo", "kernel-fingerprint", "kernel-lock",
-                    "verify-lock", "serve"):
+                    "sign-lock", "verify-lock", "serve"):
             self.assertIn(cmd, help_text)
 
 class TestShellMutation(unittest.TestCase):

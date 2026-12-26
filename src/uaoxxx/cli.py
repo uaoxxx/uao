@@ -1,4 +1,5 @@
-"""CLI: status | demo | kernel-fingerprint | kernel-lock | verify-lock | serve
+"""CLI: status | demo | kernel-fingerprint | kernel-lock | sign-lock |
+verify-lock | serve
 
 These are all the commands that exist (O-07: the old docstring advertised
 two commands that were never implemented).
@@ -31,12 +32,25 @@ an already-bootstrapped state file it refuses instead of minting a
 new genesis admin.
 
 Kernel lock + weights (H-02/C-03): official paths verify
-``kernel.lock`` at boot (``--kernel-lock`` path; explicit
-tests/development bypass ``--skip-kernel-lock``, warned) and load
+``kernel.lock`` AND the owner's Ed25519 signature over it
+(``kernel.lock.sig``; trusted key pinned in code, overridable only
+by ``UAOXXX_PINNED_KERNEL_KEY_HEX``) at boot (``--kernel-lock``
+path; explicit tests/development bypass ``--skip-kernel-lock``,
+warned and announced in status) and load
 verified published weights from ``--model-dir`` (default
 ``UAOXXX_MODEL_DIR`` or ``artifacts/hf/model``; ``--no-model`` runs
 in declared rules mode, as does absent/corrupt weights -- see
 ``status`` model_mode/model_reason).
+
+Signing the lock (owner only): ``uaoxxx sign-lock kernel.lock
+--key <pem>`` writes ``kernel.lock.sig``.  The PEM passphrase is
+read with ``getpass`` only — never argv (visible in ``ps``) and
+never the environment.  Signing refuses when the lock fingerprint
+does not match the current kernel files or when the key's public
+half is not the trusted pinned key, so it cannot mint a signature
+official boot would reject.  ``kernel-lock`` (regenerate) warns
+that the new lock is unsigned; ``verify-lock`` checks fingerprint
+AND signature and exits 1 if either fails.
 
 Deployment identity (S-01): these official paths never derive
 ``deployment_id`` from the genesis admin key.  It is explicit
@@ -47,18 +61,22 @@ sharing one admin key refuse each other's signatures.  With
 generated instead (warned: signatures do not survive restart).
 """
 from __future__ import annotations
-import argparse, json, os, sys, time, uuid
+import argparse, getpass, json, os, sys, time, uuid
 from .categories import Authority, Effect, Principal, canonical_json
 from .client import ActorKey, enroll_principal, grant_authority, sign_request
 from .kernel import Kernel, official_kernel
-from .kernel_lock import kernel_fingerprint, write_lock, verify_lock
+from .kernel_lock import (canonical_lock_bytes, default_sig_path,
+                          kernel_fingerprint,
+                          resolve_pinned_kernel_lock_key, verify_lock,
+                          verify_lock_signature, write_lock)
 
 def _kernel(args, read_only: bool = False) -> Kernel:
     """Official-run-path kernel (P-04/S-01): durable state and a
     persisted-or-explicit deployment_id by default; ephemeral is
     an explicit opt-in with a random per-process deployment_id."""
     if getattr(args, "skip_kernel_lock", False):
-        print("warning: --skip-kernel-lock: kernel.lock NOT verified "
+        print("warning: --skip-kernel-lock: kernel.lock fingerprint "
+              "AND owner signature NOT verified "
               "(tests/development bypass only, H-02)", file=sys.stderr)
     common = dict(
         model_dir="" if getattr(args, "no_model", False)
@@ -79,6 +97,96 @@ def _kernel(args, read_only: bool = False) -> Kernel:
         state_path=getattr(args, "state_path", None),
         deployment_id=getattr(args, "deployment_id", None),
         read_only=read_only, **common)
+
+def _load_signing_key(pem_path: str, password: str):
+    """Load an Ed25519 private key from a PEM file.  ``password``
+    comes from getpass only (the caller never takes it from argv or
+    the environment); an empty password means an unencrypted PEM."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey)
+    with open(pem_path, "rb") as f:
+        data = f.read()
+    key = serialization.load_pem_private_key(
+        data, password=password.encode() if password else None)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError(
+            "signing key is not Ed25519; refusing to sign kernel.lock")
+    return key
+
+def _public_key_hex(key) -> str:
+    from cryptography.hazmat.primitives import serialization
+    return key.public_key().public_bytes(
+        serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw).hex()
+
+def _build_lock_signature(lock: dict, key) -> dict:
+    """The ``kernel.lock.sig`` document for ``lock`` signed by
+    ``key`` (an Ed25519 private key): signature over the canonical
+    lock bytes, bound to the lock fingerprint."""
+    return {"alg": "ed25519",
+            "public_key_hex": _public_key_hex(key),
+            "signature_hex": key.sign(
+                canonical_lock_bytes(lock)).hex(),
+            "kernel_fingerprint": lock["kernel_fingerprint"]}
+
+def _sign_lock(args) -> int:
+    # Refuse to sign a lock that does not match the current kernel
+    # files: the owner signs a deliberate, verified lock, never a
+    # stale or transplanted one.
+    try:
+        fingerprint_ok = verify_lock(args.path)
+    except Exception as e:
+        print(f"error: kernel.lock verification failed at "
+              f"{args.path}: {e}; refusing to sign", file=sys.stderr)
+        return 1
+    if not fingerprint_ok:
+        print(f"error: kernel.lock fingerprint mismatch at "
+              f"{args.path}: kernel files differ from the locked "
+              "fingerprint; refusing to sign. Regenerate with "
+              "`uaoxxx kernel-lock kernel.lock` only as a "
+              "deliberate kernel change, review it, then sign.",
+              file=sys.stderr)
+        return 1
+    # Passphrase via getpass only: never argv, never environment.
+    password = getpass.getpass(
+        "Passphrase for kernel-lock signing key (empty if the PEM "
+        "is unencrypted): ")
+    try:
+        key = _load_signing_key(args.key, password)
+    except Exception as e:
+        print(f"error: cannot load Ed25519 signing key from "
+              f"{args.key}: {e}", file=sys.stderr)
+        return 2
+    finally:
+        password = ""
+    try:
+        pinned, source = resolve_pinned_kernel_lock_key()
+    except Exception as e:
+        print(f"error: {e}; refusing to sign", file=sys.stderr)
+        return 1
+    if _public_key_hex(key) != pinned:
+        print("error: signing key's public half does not match the "
+              f"trusted pinned kernel-lock key (source: {source}); "
+              "official boot would refuse this signature — not "
+              "writing kernel.lock.sig", file=sys.stderr)
+        return 1
+    with open(args.path) as f:
+        lock = json.load(f)
+    sig = _build_lock_signature(lock, key)
+    sig_path = default_sig_path(args.path)
+    tmp_path = sig_path + ".tmp"
+    with open(tmp_path, "w") as f:
+        json.dump(sig, f, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp_path, sig_path)
+    print(json.dumps({"signed": True, "lock": args.path,
+                      "sig": sig_path,
+                      "public_key_hex": sig["public_key_hex"],
+                      "kernel_fingerprint":
+                          sig["kernel_fingerprint"],
+                      "kernel_lock_key_source": source}, indent=2))
+    return 0
 
 def _demo(kernel: Kernel | None = None) -> dict:
     k = kernel if kernel is not None else official_kernel(ephemeral=True)
@@ -142,7 +250,8 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(
         prog="uaoxxx", allow_abbrev=False,
         description="uaoxxx kernel/shell CLI. Commands: status, demo, "
-                    "kernel-fingerprint, kernel-lock, verify-lock, serve.")
+                    "kernel-fingerprint, kernel-lock, sign-lock, "
+                    "verify-lock, serve.")
     sub = p.add_subparsers(
         dest="cmd", required=True,
         parser_class=lambda **kw: argparse.ArgumentParser(allow_abbrev=False, **kw))
@@ -184,15 +293,35 @@ def main(argv=None) -> int:
         parser.add_argument(
             "--skip-kernel-lock", action="store_true",
             help="explicit tests/development bypass of kernel.lock "
-                 "boot verification (warned, H-02)")
+                 "fingerprint + owner-signature boot verification "
+                 "(warned, announced in status, H-02)")
         return parser
     _state_args(sub.add_parser("status", help="print kernel status JSON"))
     _state_args(sub.add_parser(
         "demo", help="run a signed echo effect through the gateway"))
     sub.add_parser("kernel-fingerprint", help="print the kernel fingerprint")
-    lk = sub.add_parser("kernel-lock", help="write a kernel.lock file")
+    lk = sub.add_parser(
+        "kernel-lock",
+        help="write a kernel.lock file (unsigned until the owner "
+             "signs it with sign-lock; official boot refuses an "
+             "unsigned lock)")
     lk.add_argument("path")
-    vf = sub.add_parser("verify-lock", help="verify a kernel.lock file")
+    sl = sub.add_parser(
+        "sign-lock",
+        help="owner only: sign a kernel.lock, writing "
+             "kernel.lock.sig; PEM passphrase via getpass only "
+             "(never argv/environment)",
+        description="Owner only: sign a kernel.lock, writing "
+                    "kernel.lock.sig beside it. The PEM passphrase "
+                    "is read with getpass only — never argv, "
+                    "never the environment.")
+    sl.add_argument("path")
+    sl.add_argument("--key", required=True,
+                    help="path to the owner's Ed25519 private-key PEM")
+    vf = sub.add_parser(
+        "verify-lock",
+        help="verify a kernel.lock fingerprint AND its owner "
+             "signature (kernel.lock.sig); exit 1 if either fails")
     vf.add_argument("path")
     sv = sub.add_parser(
         "serve", help="serve the local authenticated HTTP API + Web UI; "
@@ -227,9 +356,38 @@ def main(argv=None) -> int:
         print(kernel_fingerprint())
     elif args.cmd == "kernel-lock":
         print(json.dumps(write_lock(args.path), indent=2))
+        print("warning: القفل الجديد غير موقّع؛ الإقلاع الرسمي "
+              "سيرفض حتى يوقّعه المالك "
+              "(uaoxxx sign-lock kernel.lock --key <pem>)",
+              file=sys.stderr)
+    elif args.cmd == "sign-lock":
+        return _sign_lock(args)
     elif args.cmd == "verify-lock":
-        ok = verify_lock(args.path)
-        print(json.dumps({"lock_valid": ok}))
+        fingerprint_ok = False
+        signature_ok = False
+        key_source = None
+        errors = []
+        try:
+            fingerprint_ok = bool(verify_lock(args.path))
+            if not fingerprint_ok:
+                errors.append(
+                    "kernel.lock fingerprint mismatch: kernel "
+                    "files differ from the locked fingerprint")
+        except Exception as e:
+            errors.append(f"kernel.lock verification failed: {e}")
+        try:
+            key_source = verify_lock_signature(args.path)
+            signature_ok = True
+        except Exception as e:
+            errors.append(
+                f"kernel.lock signature verification failed: {e}")
+        ok = fingerprint_ok and signature_ok
+        print(json.dumps(
+            {"lock_valid": ok,
+             "fingerprint_valid": fingerprint_ok,
+             "signature_valid": signature_ok,
+             "kernel_lock_key_source": key_source,
+             "errors": errors}, indent=2))
         return 0 if ok else 1
     elif args.cmd == "serve":
         return _serve(args)

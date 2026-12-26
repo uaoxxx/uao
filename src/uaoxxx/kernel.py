@@ -124,10 +124,18 @@ paths: later outcomes and evolution proposals via signed API/CLI
 payloads, shell mutation via signed attested-human requests (M-07).
 
 Kernel lock (H-02): ``official_kernel`` (hence CLI serve/demo/
-status) verifies ``kernel.lock`` at boot and refuses on mismatch.
+status) verifies ``kernel.lock`` at boot and refuses on mismatch,
+then verifies the owner's Ed25519 signature over the lock
+(``kernel.lock.sig``, trusted key pinned in code in
+``kernel_lock.py``; explicit argument, then
+``UAOXXX_PINNED_KERNEL_KEY_HEX``, then the code constant — never a
+key file beside the lock) and refuses on a missing/invalid
+signature: regenerating the lock after tampering no longer boots.
 The explicit, documented bypass for tests/development only is
 ``skip_kernel_lock=True`` / CLI ``--skip-kernel-lock`` /
-``UAOXXX_SKIP_KERNEL_LOCK=1``, announced in ``status()``.
+``UAOXXX_SKIP_KERNEL_LOCK=1``, announced in ``status()``
+(``kernel_lock_skipped`` + warning; the trusted-key source is
+announced as ``kernel_lock_key_source``: arg/env/code).
 """
 from __future__ import annotations
 import hashlib, hmac, json, os, secrets, stat, threading, time, uuid
@@ -140,7 +148,8 @@ from .crypto import verify_ed25519
 from .errors import AuditError, MutationError, ValidationError
 from .gateway import ToolGateway
 from .inbox import CapabilityInbox
-from .kernel_lock import KERNEL_ABI, kernel_fingerprint, verify_lock
+from .kernel_lock import (KERNEL_ABI, kernel_fingerprint, verify_lock,
+                          verify_lock_signature)
 from .models import default_model_dir, load_model_bundle
 from .learning import KernelLearning
 from .evolution import EvolutionEngine, MetricTracker
@@ -602,6 +611,8 @@ def official_kernel(state_path: str | None = None,
                     model_dir: str | None = None,
                     pinned_model_key_hex: str | None = None,
                     kernel_lock_path: str | None = None,
+                    kernel_lock_sig_path: str | None = None,
+                    pinned_kernel_lock_key_hex: str | None = None,
                     skip_kernel_lock: bool = False,
                     anchor_key_file: str | None = None,
                     **kwargs) -> "Kernel":
@@ -616,9 +627,16 @@ def official_kernel(state_path: str | None = None,
     opt-in to in-memory state with a random per-process id.
 
     ``kernel.lock`` is verified at boot (H-02) and a mismatch or a
-    missing lock refuses startup; ``skip_kernel_lock=True`` (or
-    ``UAOXXX_SKIP_KERNEL_LOCK=1``) is the explicit tests/development
-    bypass and is announced in status.  Published weights load from
+    missing lock refuses startup; the owner's signature over the
+    lock (``kernel.lock.sig`` beside it, or
+    ``kernel_lock_sig_path``) is verified immediately after, against
+    the trusted key from ``pinned_kernel_lock_key_hex`` (argument,
+    tests with a temporary key), else
+    ``UAOXXX_PINNED_KERNEL_KEY_HEX``, else the code-pinned constant
+    — a missing/invalid signature refuses startup just the same.
+    ``skip_kernel_lock=True`` (or ``UAOXXX_SKIP_KERNEL_LOCK=1``) is
+    the explicit tests/development bypass of both checks and is
+    announced in status.  Published weights load from
     ``model_dir`` (default: ``UAOXXX_MODEL_DIR`` or the repo
     ``artifacts/hf/model``); pass ``model_dir=""`` to disable and
     run in declared rules mode.
@@ -626,8 +644,11 @@ def official_kernel(state_path: str | None = None,
     skip = skip_kernel_lock or \
         os.environ.get("UAOXXX_SKIP_KERNEL_LOCK") == "1"
     lock_verified: bool | None = None
+    signature_verified: bool | None = None
+    key_source: str | None = None
     if skip:
         lock_verified = False
+        signature_verified = False
     else:
         lock_path = _resolve_kernel_lock(kernel_lock_path)
         if lock_path is None:
@@ -648,8 +669,24 @@ def official_kernel(state_path: str | None = None,
                 "kernel files differ from the locked fingerprint; "
                 "official startup refused (H-02). Regenerate with "
                 "`uaoxxx kernel-lock kernel.lock` only as a "
-                "deliberate kernel change.")
+                "deliberate kernel change, then have the owner "
+                "re-sign it (`uaoxxx sign-lock kernel.lock --key "
+                "<pem>`).")
+        # A matching fingerprint is not enough: whoever tampered
+        # with a kernel file can regenerate the lock.  The owner's
+        # signature over the lock is what they cannot forge.
+        try:
+            key_source = verify_lock_signature(
+                lock_path, sig_path=kernel_lock_sig_path,
+                pinned_hex=pinned_kernel_lock_key_hex)
+        except Exception as e:
+            raise MutationError(
+                f"kernel.lock signature verification failed at "
+                f"{lock_path}: {e}; official startup refused "
+                "(H-02). Tests/development may pass "
+                "skip_kernel_lock=True / --skip-kernel-lock.") from e
         lock_verified = True
+        signature_verified = True
     if model_dir is None:
         model_dir = default_model_dir()
     elif model_dir == "":
@@ -657,6 +694,9 @@ def official_kernel(state_path: str | None = None,
     common = dict(model_dir=model_dir,
                   pinned_model_key_hex=pinned_model_key_hex,
                   kernel_lock_verified=lock_verified,
+                  kernel_lock_signature_verified=signature_verified,
+                  kernel_lock_key_source=key_source,
+                  kernel_lock_skipped=bool(skip),
                   anchor_key_file=anchor_key_file)
     if ephemeral:
         dep = deployment_id or os.environ.get("UAOXXX_DEPLOYMENT_ID") \
@@ -676,6 +716,9 @@ class Kernel:
                  model_dir: str | None = None,
                  pinned_model_key_hex: str | None = None,
                  kernel_lock_verified: bool | None = None,
+                 kernel_lock_signature_verified: bool | None = None,
+                 kernel_lock_key_source: str | None = None,
+                 kernel_lock_skipped: bool = False,
                  read_only: bool = False,
                  anchor_key_file: str | None = None,
                  anchor_key: bytes | None = None):
@@ -688,6 +731,10 @@ class Kernel:
         self._deployment_id_source = ("explicit"
                                       if self._deployment_id else None)
         self.kernel_lock_verified = kernel_lock_verified
+        self.kernel_lock_signature_verified = \
+            kernel_lock_signature_verified
+        self.kernel_lock_key_source = kernel_lock_key_source
+        self.kernel_lock_skipped = kernel_lock_skipped
         self._registry_lock = threading.RLock()
         self._persist_cond = threading.Condition(threading.RLock())
         self._tx_local = threading.local()
@@ -904,7 +951,13 @@ class Kernel:
                                    len(self._principals) if restored else 0,
                                "model_mode": self.model_bundle.mode,
                                "kernel_lock_verified":
-                                   self.kernel_lock_verified})
+                                   self.kernel_lock_verified,
+                               "kernel_lock_signature_verified":
+                                   self.kernel_lock_signature_verified,
+                               "kernel_lock_key_source":
+                                   self.kernel_lock_key_source,
+                               "kernel_lock_skipped":
+                                   self.kernel_lock_skipped})
         if self.state_store is None and not read_only:
             self.anchor.anchor(self.audit)
         elif self.state_store is not None and not read_only:
@@ -2307,6 +2360,10 @@ class Kernel:
         audit_ok = chain_ok and anchor_ok
         status = {"abi": self.abi, "kernel_fingerprint": self.fingerprint,
                 "kernel_lock_verified": self.kernel_lock_verified,
+                "kernel_lock_signature_verified":
+                    self.kernel_lock_signature_verified,
+                "kernel_lock_key_source": self.kernel_lock_key_source,
+                "kernel_lock_skipped": self.kernel_lock_skipped,
                 "principals": len(self._principals),
                 "authorities": len(self._authorities),
                 "admin_principal_id": self.admin_principal_id,
@@ -2358,6 +2415,7 @@ class Kernel:
         status.update(self.model_bundle.status())
         if self.kernel_lock_verified is False:
             status["kernel_lock_warning"] = (
-                "kernel.lock verification was explicitly skipped "
+                "kernel.lock fingerprint AND owner-signature "
+                "verification were explicitly skipped "
                 "(tests/development bypass, H-02)")
         return status

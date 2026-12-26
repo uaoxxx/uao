@@ -49,6 +49,7 @@ class TestR51Isolation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             k = official_kernel(
                 state_path=os.path.join(d, "s.db"),
+                skip_kernel_lock=True,
                 deployment_id=f"iso-{uuid.uuid4().hex[:8]}")
             try:
                 genesis(k)
@@ -73,6 +74,7 @@ class TestR52HwmKeyedByStatePath(unittest.TestCase):
                 state = os.path.join(d, name, "s.db")
                 os.makedirs(os.path.dirname(state))
                 k = official_kernel(state_path=state,
+                                    skip_kernel_lock=True,
                                     deployment_id=dep)
                 try:
                     genesis(k)
@@ -90,7 +92,8 @@ class TestR52HwmKeyedByStatePath(unittest.TestCase):
             dep = f"prod-{uuid.uuid4().hex[:8]}"
             state = os.path.join(d, "state", "s.db")
             os.makedirs(os.path.dirname(state))
-            k = official_kernel(state_path=state, deployment_id=dep)
+            k = official_kernel(state_path=state, deployment_id=dep,
+                            skip_kernel_lock=True)
             genesis(k)
             mark = k.status()["anchor_hwm_path"]
             k.close()
@@ -99,7 +102,8 @@ class TestR52HwmKeyedByStatePath(unittest.TestCase):
             os.unlink(state)
             os.unlink(state + ".anchor.json")
             with self.assertRaises(AuditError) as ctx:
-                official_kernel(state_path=state, deployment_id=dep)
+                official_kernel(state_path=state, deployment_id=dep,
+                            skip_kernel_lock=True)
             msg = str(ctx.exception)
             self.assertIn("intentional reinstall", msg)
             self.assertIn(mark, msg)
@@ -107,7 +111,8 @@ class TestR52HwmKeyedByStatePath(unittest.TestCase):
             # mark file (recorded owner decision), then reinstall
             # at the same path boots as a fresh deployment.
             os.unlink(mark)
-            k = official_kernel(state_path=state, deployment_id=dep)
+            k = official_kernel(state_path=state, deployment_id=dep,
+                            skip_kernel_lock=True)
             try:
                 genesis(k)
                 self.assertEqual(k.deployment_id, dep)
@@ -119,7 +124,8 @@ class TestR52HwmKeyedByStatePath(unittest.TestCase):
             dep = f"prod-{uuid.uuid4().hex[:8]}"
             state = os.path.join(d, "state", "s.db")
             os.makedirs(os.path.dirname(state))
-            k = official_kernel(state_path=state, deployment_id=dep)
+            k = official_kernel(state_path=state, deployment_id=dep,
+                            skip_kernel_lock=True)
             genesis(k)
             mark = k.status()["anchor_hwm_path"]
             k.close()
@@ -131,7 +137,8 @@ class TestR52HwmKeyedByStatePath(unittest.TestCase):
                     dep.encode()).hexdigest()[:24])
             self.assertNotEqual(legacy, mark)
             os.replace(mark, legacy)
-            k = official_kernel(state_path=state, deployment_id=dep)
+            k = official_kernel(state_path=state, deployment_id=dep,
+                            skip_kernel_lock=True)
             try:
                 self.assertIn("pre-R5-2",
                               k.status()["anchor_warning"])

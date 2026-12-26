@@ -233,11 +233,11 @@ src+training)، الكود 22 وحدة/5139 سطرًا.
 بـHOME نظيف + release-check). «أُصلح محليًا» يعني في الشجرة المحلية
 بانتظار دفع/رفع الأب أو المالك كما هو مذكور، لا أنه منشور.
 الأعداد الحالية وقت كتابة هذا القسم: اختبارات
-<!-- docnum:tests -->348<!-- /docnum -->، كود
+<!-- docnum:tests -->362<!-- /docnum -->، كود
 <!-- docnum:src_modules -->23<!-- /docnum --> وحدة /
-<!-- docnum:src_lines -->9329<!-- /docnum --> سطرًا، تغطية
+<!-- docnum:src_lines -->9678<!-- /docnum --> سطرًا، تغطية
 <!-- docnum:coverage_pct -->79<!-- /docnum -->%
-(<!-- docnum:statements -->7097<!-- /docnum --> عبارة) — مولّدة بـ
+(<!-- docnum:statements -->7225<!-- /docnum --> عبارة) — مولّدة بـ
 `scripts/update_doc_numbers.py --run-coverage`، والمنسّق يعيد تشغيله
 بالأرقام النهائية بعد استقرار الكود.
 

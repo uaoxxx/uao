@@ -197,15 +197,161 @@ def make_test_evidence(test_id: str, result: bytes | str) -> dict:
             "result_sha256": hashlib.sha256(raw).hexdigest(),
             "recorded_at": time.time()}
 
+def _dry_run_capability(kernel, cap, scope, floor) -> dict:
+    """Isolated-gateway dry-run of one capability (S-02).
+
+    Builds a throwaway ToolGateway (real gateway/policy/inbox/
+    approvals code, mock adapter, fresh keys, its own dry-run
+    deployment_id -- no real kernel state is touched and no real
+    effect can occur) with the capability activated at exactly
+    the scope being approved, then submits signed trial requests:
+    in-scope must execute on the mock, and out-of-scope, forged-
+    signature, replayed and (at R2+) unapproved requests must be
+    denied.  Any mismatch raises ValueError: the check can fail
+    for behavioral reasons, not only metadata ones."""
+    from .approvals import ApprovalStore, approval_signing_message
+    from .audit import AuditChain
+    from .categories import Capability
+    from .gateway import ToolGateway
+    from .inbox import CapabilityInbox
+    from .learning import KernelLearning
+    from .policy import PolicyEngine, RISK_LEVELS
+    from .shell import ContextPack, MockAdapter, Shell
+    from .unknown import Reconciler
+    dep = "dry-run-" + uuid.uuid4().hex
+    policy = PolicyEngine(
+        known_operations=set(kernel.policy.known_operations)
+        | {cap.operation},
+        denied_operations=set(kernel.policy.denied_operations),
+        approval_risk_threshold=kernel.policy.approval_risk_threshold,
+        distinct_human_threshold=kernel.policy.distinct_human_threshold,
+        max_cost_without_approval=(
+            kernel.policy.max_cost_without_approval),
+        operation_min_risk=dict(kernel.policy.operation_min_risk))
+    policy.set_tightenings(list(kernel.policy.tightenings))
+    inbox = CapabilityInbox()
+    inbox.known_floors = policy.operation_min_risk
+    inbox.attested_human_ids = {"dry-alice": "human-dry-alice",
+                                "dry-bob": "human-dry-bob"}
+    try:
+        item = inbox.seed_internal(Capability(
+            cap.capability_id, cap.operation, cap.risk,
+            tuple(scope), "dry-run simulation copy (S-02)"))
+    except Exception as e:
+        raise ValueError(
+            f"capability dry-run cannot seed {cap.capability_id}: {e}")
+    # Simulation fixture only: activation in the throwaway inbox
+    # is what is being simulated, not claimed as maturation.
+    item.stage = "activated"
+    item.approver_human_id = "human-dry-bob"
+    item.history.append({"stage": "activated", "by": "dry-run",
+                         "at": time.time(),
+                         "note": "isolated dry-run simulation (S-02)"})
+    alice_key, bob_key = ActorKey(), ActorKey()
+    alice = Principal("dry-alice", "agent", "human-dry-alice",
+                      alice_key.public_key_hex)
+    bob = Principal("dry-bob", "human", "human-dry-bob",
+                    bob_key.public_key_hex)
+    principals = {alice.principal_id: alice, bob.principal_id: bob}
+    authority = Authority(
+        "dry-authority", alice.principal_id, frozenset({cap.operation}),
+        frozenset(scope), time.time() + 3600, 1000.0, 3, 100,
+        risk_ceiling=cap.risk)
+    approvals = ApprovalStore()
+    approvals.principals = principals
+    approvals.attested_human_ids = inbox.attested_human_ids
+    approvals.deployment_id = dep
+    approvals.operation_min_risk = policy.operation_min_risk
+    learning = KernelLearning()
+    learning.principals = principals
+    learning.attested_human_ids = inbox.attested_human_ids
+    mock = MockAdapter()
+    gateway = ToolGateway(
+        policy, approvals, AuditChain(), Reconciler(), learning,
+        Shell(context=ContextPack("dry-run", "dry-run", ["mock"],
+                                  [cap.operation]),
+              expected_kernel_fingerprint="dry-run"),
+        {"mock": mock}, principals=principals,
+        authorities={authority.authority_id: authority}, inbox=inbox,
+        attested_by={"dry-alice": "dry-admin", "dry-bob": "dry-admin"})
+    gateway.admin_principal_id = "dry-admin"
+    gateway.deployment_id_getter = lambda: dep
+    marker = f"internal:{cap.operation}"
+    real_scope = [r for r in scope if r != marker]
+    resource = real_scope[0] if real_scope else None
+    outside = "dry-run-outside-scope"
+    while outside in scope:
+        outside += "-x"
+    scenarios = []
+    def trial(name, effect, expected, *, key=None, approve=False):
+        approval_id = None
+        if approve:
+            sig = bob_key.sign(approval_signing_message(
+                effect, alice.principal_id, bob.principal_id,
+                deployment_id=dep))
+            approval_id = approvals.approve(
+                effect, alice, bob, signature_hex=sig).approval_id
+        sig = sign_request(key or alice_key, effect, "mock",
+                           approval_id, deployment_id=dep)
+        result = gateway.submit(alice, authority, effect, "mock",
+                                signature_hex=sig,
+                                approval_id=approval_id)
+        scenarios.append({"scenario": name, "expected": expected,
+                          "status": result.status,
+                          "reason": result.reason})
+        return effect, sig, approval_id, result
+    def effect(eid, res):
+        return Effect(eid, cap.operation, alice.principal_id,
+                      resource=res,
+                      parameters={"dry_run": True, "scenario": eid},
+                      cost=1.0, risk=floor, idempotency_key=eid,
+                      capability_id=cap.capability_id)
+    needs_approval = RISK_LEVELS[floor] >= RISK_LEVELS["R2"]
+    e_in, sig_in, appr_in, r_in = trial(
+        "in_scope_signed", effect("dry-in-scope", resource),
+        "executed", approve=needs_approval)
+    if r_in.status != "executed" or "dry-in-scope" not in mock.executed:
+        raise ValueError(
+            f"capability dry-run failed for {cap.capability_id}: "
+            f"in-scope signed request {r_in.status} ({r_in.reason}); "
+            f"scenarios={scenarios}")
+    replay = gateway.submit(alice, authority, e_in, "mock",
+                            signature_hex=sig_in, approval_id=appr_in)
+    scenarios.append({"scenario": "replay_same_request",
+                      "expected": "denied", "status": replay.status,
+                      "reason": replay.reason})
+    trial("out_of_scope_signed", effect("dry-out-of-scope", outside),
+          "denied", approve=needs_approval)
+    trial("forged_signature", effect("dry-forged", resource),
+          "denied", key=ActorKey(), approve=needs_approval)
+    if needs_approval:
+        trial("unapproved_r2plus", effect("dry-unapproved", resource),
+              "denied")
+    failed = [sc for sc in scenarios
+              if sc["status"] != sc["expected"]]
+    if failed or mock.executed != ["dry-in-scope"]:
+        raise ValueError(
+            f"capability dry-run failed for {cap.capability_id}: "
+            f"{failed}; mock_executed={mock.executed}")
+    return {"isolated_gateway": True, "adapter": "mock",
+            "resource": resource, "scenarios": scenarios,
+            "mock_executed": list(mock.executed)}
+
 def run_capability_check(kernel, capability_id: str,
                          resources=None) -> dict:
-    """Actually run the pre-maturation check and return its evidence
-    (R-02): verifies the capability exists in the inbox, its
-    operation has a kernel risk floor, the capability risk covers
-    that floor, and the scope being approved is explicit and not
-    "*".  The digest binds the check outcomes as run, not merely
-    the identifiers.  Raises ValueError if a check fails -- failed
-    checks produce no evidence."""
+    """Consistency + isolated dry-run check; returns its evidence
+    (R-02/S-02).
+
+    Honest naming: this is NOT a test of the capability's real
+    external behavior.  It (1) checks metadata consistency --
+    capability present, operation risk floor known, capability
+    risk covers the floor, scope explicit and not "*" -- and
+    (2) actually exercises the capability through an isolated
+    gateway dry-run (``_dry_run_capability``): signed in-scope
+    trial executes on a mock adapter, out-of-scope/forged/
+    replayed/unapproved trials are denied.  The digest binds
+    both result sets as run.  Raises ValueError if any check
+    fails -- failed checks produce no evidence."""
     from .policy import OPERATION_MIN_RISK, RISK_LEVELS
     item = kernel.inbox.get(capability_id)
     cap = item.capability
@@ -214,7 +360,7 @@ def run_capability_check(kernel, capability_id: str,
     floor = kernel.policy.operation_min_risk.get(cap.operation) or \
         OPERATION_MIN_RISK.get(cap.operation)
     checks = {
-        "capability_present": True,
+        "capability_present": item is not None,
         "operation": cap.operation,
         "risk_floor_known": floor is not None,
         "capability_risk_covers_floor": bool(
@@ -224,12 +370,14 @@ def run_capability_check(kernel, capability_id: str,
     }
     failed = [k for k, v in checks.items()
               if k.endswith(("_known", "_floor", "_wildcard")) and not v]
-    if failed:
+    if failed or floor is None:
         raise ValueError(
             f"capability check failed for {capability_id}: {failed}")
+    checks["dry_run"] = _dry_run_capability(kernel, cap, scope, floor)
     result = json.dumps(checks, sort_keys=True).encode()
     return make_test_evidence(
-        f"capability-check:{capability_id}", result)
+        f"capability-consistency+dry-run:{capability_id}", result)
+
 
 def sign_maturation(approver_key: ActorKey, capability_id: str,
                     operation: str, resources, stages, *,

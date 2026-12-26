@@ -86,7 +86,7 @@ class TestQ01SignedMaturation(unittest.TestCase):
         self.assertTrue(matured.detail["maturation_nonce"])
         self.assertEqual(
             matured.detail["test_evidence"]["test_id"],
-            "capability-check:internal:pay")
+            "capability-consistency+dry-run:internal:pay")
 
     def test_wrong_key_and_rescope_tamper_refused(self):
         k, _ak, alice_key, bob_key, _admin, _alice, bob, _auth = \

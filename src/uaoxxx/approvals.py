@@ -78,6 +78,12 @@ class ApprovalStore:
         # id may be derived from the genesis admin enrolled later).
         self.deployment_id: str | None = None
         self.deployment_id_getter = None
+        # Live reference to kernel policy floors, wired by Kernel
+        # (S-02 dry-run exposed this): runtime-onboarded operations
+        # carry their floor in policy.operation_min_risk, not the
+        # global table, and approvals must evaluate at that floor
+        # instead of refusing the operation as unknown.
+        self.operation_min_risk: dict[str, str] | None = None
 
     def _deployment_id(self) -> str | None:
         if self.deployment_id_getter is not None:
@@ -116,7 +122,8 @@ class ApprovalStore:
             raise ApprovalError("effect principal does not match requester")
         # Effective risk: kernel floor, optionally raised (never lowered)
         # by a caller that knows about tightenings.
-        eff = effective_risk_for(effect.operation, effect.risk)
+        eff = effective_risk_for(effect.operation, effect.risk,
+                                 self.operation_min_risk)
         if eff is None:
             raise ApprovalError("unknown operation (fail closed)")
         if effective_risk is not None:
@@ -201,7 +208,8 @@ class ApprovalStore:
         # The risk the approval was granted at must cover the risk now
         # being exercised (a tightening since approval cannot be bypassed
         # with a stale lower-risk approval).
-        eff = effective_risk_for(effect.operation, effect.risk)
+        eff = effective_risk_for(effect.operation, effect.risk,
+                                 self.operation_min_risk)
         if eff is None:
             raise ApprovalError("unknown operation (fail closed)")
         if effective_risk is not None and effective_risk in RISK_LEVELS \

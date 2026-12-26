@@ -16,25 +16,41 @@ state file (``--state-path``, else ``UAOXXX_STATE_PATH``, else
 ``~/.local/state/uaoxxx/gateway-state.sqlite3``) so replay/budget
 protection survives restart.  In-memory ephemeral state requires
 the explicit ``--ephemeral`` opt-in and prints a warning.
+
+Deployment identity (S-01): these official paths never derive
+``deployment_id`` from the genesis admin key.  It is explicit
+(``--deployment-id`` / ``UAOXXX_DEPLOYMENT_ID``) or generated once
+and persisted in the durable state store, so two environments
+sharing one admin key refuse each other's signatures.  With
+``--ephemeral`` and no explicit id a random per-process id is
+generated instead (warned: signatures do not survive restart).
 """
 from __future__ import annotations
 import argparse, json, os, sys, time, uuid
 from .categories import Authority, Effect, Principal, canonical_json
 from .client import ActorKey, enroll_principal, grant_authority, sign_request
-from .kernel import Kernel, default_state_path
+from .kernel import Kernel, official_kernel
 from .kernel_lock import kernel_fingerprint, write_lock, verify_lock
 
-def _state_path(args) -> str | None:
-    """Durable by default (P-04); ephemeral only on explicit opt-in."""
+def _kernel(args) -> Kernel:
+    """Official-run-path kernel (P-04/S-01): durable state and a
+    persisted-or-explicit deployment_id by default; ephemeral is
+    an explicit opt-in with a random per-process deployment_id."""
     if getattr(args, "ephemeral", False):
         print("warning: --ephemeral: gateway replay/budget state is "
-              "in-memory only and will NOT survive restart (P-04)",
+              "in-memory only and will NOT survive restart (P-04); "
+              "deployment_id is random per-process unless "
+              "--deployment-id/UAOXXX_DEPLOYMENT_ID is set (S-01)",
               file=sys.stderr)
-        return None
-    return getattr(args, "state_path", None) or default_state_path()
+        return official_kernel(
+            deployment_id=getattr(args, "deployment_id", None),
+            ephemeral=True)
+    return official_kernel(
+        state_path=getattr(args, "state_path", None),
+        deployment_id=getattr(args, "deployment_id", None))
 
-def _demo(state_path: str | None = None) -> dict:
-    k = Kernel(state_path=state_path)
+def _demo(kernel: Kernel | None = None) -> dict:
+    k = kernel if kernel is not None else official_kernel(ephemeral=True)
     # P-02 role separation: a genesis admin (trust root, never
     # executes) enrolls and grants the demo agent alice.
     admin_key = ActorKey()
@@ -61,7 +77,7 @@ def _serve(args) -> int:
         return 2
     from .api import make_server, token_hash
     from .shell import register_shell_adapters
-    kernel = Kernel(state_path=_state_path(args))
+    kernel = _kernel(args)
     # H-03: wire http/webhook/openai adapters only when configured.
     register_shell_adapters(
         kernel,
@@ -97,6 +113,12 @@ def main(argv=None) -> int:
                  "UAOXXX_STATE_PATH or ~/.local/state/uaoxxx/"
                  "gateway-state.sqlite3)")
         parser.add_argument(
+            "--deployment-id", default=None,
+            help="explicit deployment_id binding every signature "
+                 "(default: UAOXXX_DEPLOYMENT_ID, else generated "
+                 "once and persisted in the state store; never "
+                 "derived from the admin key on official paths, S-01)")
+        parser.add_argument(
             "--ephemeral", action="store_true",
             help="explicit opt-in to in-memory state that does not "
                  "survive restart (warned, P-04)")
@@ -122,10 +144,9 @@ def main(argv=None) -> int:
                          "(default: UAOXXX_API_TOKEN)")
     args = p.parse_args(argv)
     if args.cmd == "status":
-        print(json.dumps(Kernel(state_path=_state_path(args)).status(),
-                         indent=2))
+        print(json.dumps(_kernel(args).status(), indent=2))
     elif args.cmd == "demo":
-        print(json.dumps(_demo(_state_path(args)), indent=2,
+        print(json.dumps(_demo(_kernel(args)), indent=2,
                          ensure_ascii=False))
     elif args.cmd == "kernel-fingerprint":
         print(kernel_fingerprint())

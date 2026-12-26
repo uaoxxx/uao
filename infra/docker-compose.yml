@@ -12,6 +12,13 @@ services:
       # P-04: durable gateway state on a named volume, so replay/
       # budget protection survives container restart.
       UAOXXX_STATE_PATH: "/var/lib/uaoxxx/gateway-state.sqlite3"
+      # S-01: deployment_id is generated once and persisted in
+      # that state store (on this volume), never derived from the
+      # genesis admin key -- two environments sharing one admin
+      # key refuse each other's signatures.  Do NOT copy the
+      # kernelstate volume between environments, or set a distinct
+      # explicit id per environment instead, e.g.:
+      # UAOXXX_DEPLOYMENT_ID: "prod-1"  # must differ per environment
     ports: ["127.0.0.1:8765:8765"]
     volumes: ["kernelstate:/var/lib/uaoxxx"]
     read_only: true

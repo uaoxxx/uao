@@ -34,6 +34,16 @@ still should ship it properly:
 with web/index.html moved/copied under src/uaoxxx/web/.
 
 This is a local service, not a public API (stdlib http.server).
+
+Deployment identity (S-01): the official serve path (cli.py)
+builds the kernel via ``kernel.official_kernel`` -- explicit
+``--deployment-id``/``UAOXXX_DEPLOYMENT_ID`` or a random id
+persisted in the durable state store, never derived from the
+genesis admin key.  Embedders calling ``make_server`` directly
+should pass such a kernel; ``/api/status`` announces
+``deployment_id_source`` and warns when the programmatic
+admin-key-derived fallback is in effect (shared across
+deployments with the same admin key).
 """
 from __future__ import annotations
 import hashlib, hmac, json, os

@@ -197,9 +197,11 @@ def validate_test_evidence(evidence) -> dict:
 
     Requires passed=True, a non-empty test_id, a sha256 hex digest
     of the test result/log, and a finite recorded_at timestamp.
-    The kernel checks shape and digest format only; it cannot prove
-    an external test actually ran -- that honesty limit is explicit
-    in STATUS/ARCHITECTURE.  No default evidence is ever invented."""
+    The kernel checks shape and digest format only (including
+    refusing trivial repeated-character digests and evidence
+    older than a year, S-04); it cannot prove an external test
+    actually ran -- that honesty limit is explicit in
+    STATUS/ARCHITECTURE.  No default evidence is ever invented."""
     if not isinstance(evidence, dict):
         raise InboxError(
             "tested stage requires caller test evidence (Q-03); "
@@ -217,6 +219,15 @@ def validate_test_evidence(evidence) -> dict:
         raise InboxError(
             "test evidence result_sha256 is the zero digest; no test "
             "result hashes to it (R-03)")
+    if len(set(digest)) == 1:
+        # S-04: "111...1", "aaa...a" etc. are as fabricated as the
+        # zero digest; no real result hashes to a single repeated
+        # hex character.  This refuses trivial digests only -- a
+        # determined approver can still sign a plausible-looking
+        # invented digest (declared honesty limit, S-04).
+        raise InboxError(
+            "test evidence result_sha256 is a trivial repeated-"
+            "character digest; no test result hashes to it (S-04)")
     recorded_at = evidence.get("recorded_at")
     if not isinstance(recorded_at, (int, float)) or \
             isinstance(recorded_at, bool) or \
@@ -231,4 +242,12 @@ def validate_test_evidence(evidence) -> dict:
         raise InboxError(
             "test evidence recorded_at is implausibly in the future "
             "(R-03)")
+    if recorded_at < time.time() - 365 * 24 * 3600:
+        # S-04: evidence older than a year (e.g. recorded_at=1.0,
+        # 1970) is not evidence about the capability being matured
+        # now.  Freshness of shape only: within the window the
+        # kernel still cannot prove the external run happened.
+        raise InboxError(
+            "test evidence recorded_at is older than one year; "
+            "stale evidence does not mature a capability (S-04)")
     return evidence

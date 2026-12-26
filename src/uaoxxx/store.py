@@ -16,7 +16,7 @@ meta consistently — that needs the external anchor (K-22) stored
 elsewhere.
 """
 from __future__ import annotations
-import json, os, sqlite3
+import json, os, sqlite3, time, uuid
 from dataclasses import asdict
 from .audit import AuditChain, AuditEntry, GENESIS, _entry_from_dict
 from .errors import AuditError
@@ -149,10 +149,52 @@ class GatewayStateStore:
             "nonce TEXT PRIMARY KEY, capability_id TEXT NOT NULL,"
             " signature_sha256 TEXT NOT NULL, consumed_at REAL NOT NULL)")
         self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS deployment_identity ("
+            "id INTEGER PRIMARY KEY CHECK (id = 1),"
+            " deployment_id TEXT NOT NULL, created_at REAL NOT NULL)")
+        self.conn.execute(
             "CREATE TABLE IF NOT EXISTS authority_usage ("
             "authority_id TEXT PRIMARY KEY, calls INTEGER NOT NULL,"
             " spent REAL NOT NULL)")
         self.conn.commit()
+
+    def deployment_id(self, explicit: str | None = None) -> str:
+        """This state file's deployment identity (S-01).
+
+        Generated once (random, NOT derived from any key) and
+        persisted, so two official deployments sharing one genesis
+        admin key still have different deployment_ids and refuse
+        each other's signatures.  An explicit id is recorded on
+        first use; a later explicit id that differs from the
+        persisted one is refused rather than silently re-binding
+        every signature to a new deployment."""
+        cur = self.conn.cursor()
+        try:
+            cur.execute("BEGIN IMMEDIATE")
+            row = cur.execute(
+                "SELECT deployment_id FROM deployment_identity "
+                "WHERE id = 1").fetchone()
+            if row is not None:
+                if explicit is not None and explicit != row[0]:
+                    cur.execute("ROLLBACK")
+                    raise ValueError(
+                        "explicit deployment_id differs from the id "
+                        "persisted in this state store (S-01); "
+                        "refusing to re-bind the deployment")
+                cur.execute("COMMIT")
+                return row[0]
+            dep = explicit or ("dep-" + uuid.uuid4().hex)
+            cur.execute(
+                "INSERT INTO deployment_identity VALUES (1, ?, ?)",
+                (dep, time.time()))
+            cur.execute("COMMIT")
+            return dep
+        except Exception:
+            try:
+                cur.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise
 
     def consume_grant_nonce(self, nonce: str, authority_id: str,
                             signature_sha256: str, now: float) -> bool:

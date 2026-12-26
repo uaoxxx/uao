@@ -52,14 +52,25 @@ the approver's public Principal object approves nothing, there is
 no public unaudited ``inbox.advance`` path, and every maturation
 and refusal is audited with the signature digest.
 
-Deployment binding (R-01): every signature the kernel verifies --
-enrollment/attestation, authority registration, grants, delegation
-links, approvals, execution requests, capability maturation --
-covers this deployment's ``deployment_id``.  It is configured
-explicitly (``Kernel(deployment_id=...)`` / ``UAOXXX_DEPLOYMENT_ID``)
-or derived from the genesis admin's public key, and announced in
-``status()``.  A signature minted for another deployment (same
-human, same key, different genesis admin) is refused here.
+Deployment binding (R-01/S-01): every signature the kernel
+verifies -- enrollment/attestation, authority registration,
+grants, delegation links, approvals, execution requests,
+capability maturation -- covers this deployment's
+``deployment_id``, announced in ``status()`` with its source.
+Official run paths (CLI serve/demo/status, API via CLI serve,
+docker-compose) either configure it explicitly
+(``--deployment-id`` / ``UAOXXX_DEPLOYMENT_ID``) or generate a
+random one once and persist it in the durable state store, so
+two deployments sharing one genesis admin key still refuse each
+other's signatures.  Only a programmatic ``Kernel()`` with no
+explicit id and no state store falls back to deriving the id
+from the genesis admin's public key -- and that fallback is a
+declared limit, announced as ``deployment_id_source:
+derived_admin_key_fallback`` with a warning in ``status()``:
+two such kernels sharing the admin key share the id and DO
+accept each other's signatures.  The unqualified claim "a
+signature for one deployment is refused in another" is true
+only for explicit or persisted ids (or different admin keys).
 Signature expiry is capped (R-05): grant and maturation approvals
 expire at most ``MAX_SIGNATURE_TTL_SECONDS`` (7 days) out.
 
@@ -106,7 +117,12 @@ def _principal_dict(p: Principal) -> dict:
 MAX_SIGNATURE_TTL_SECONDS = 7 * 24 * 3600  # R-05 expiry cap
 
 def derive_deployment_id(admin_public_key_hex: str) -> str:
-    """Deployment id derived from the genesis admin key (R-01)."""
+    """Fallback deployment id derived from the genesis admin key.
+
+    S-01: programmatic use only (no explicit id, no state store).
+    Two deployments sharing the admin key derive the SAME id and
+    accept each other's signatures; official run paths persist a
+    random id in the state store instead (see module docstring)."""
     return "dep-" + hashlib.sha256(
         ("uaoxxx-deployment:" + admin_public_key_hex).encode()
     ).hexdigest()[:32]
@@ -202,6 +218,29 @@ def maturation_signing_message(capability_id: str, operation: str,
             "expires_at": expires_at,
             "test_evidence": test_evidence}})
 
+def official_kernel(state_path: str | None = None,
+                    deployment_id: str | None = None,
+                    ephemeral: bool = False, **kwargs) -> "Kernel":
+    """Kernel for official run paths (CLI serve/demo/status, API
+    embedders, docker-compose entrypoint) -- S-01/P-04.
+
+    Durable by default: ``state_path`` defaults to
+    ``default_state_path()`` and the deployment_id is explicit
+    (arg/env) or generated once and persisted in that state
+    store, never derived from the admin key.  ``ephemeral=True``
+    is the explicit opt-in to in-memory state; with no explicit
+    deployment_id a random per-process id is generated (never
+    the admin-key derivation), so two ephemeral environments
+    sharing an admin key still refuse each other's signatures --
+    at the declared cost that signatures do not survive restart.
+    """
+    if ephemeral:
+        dep = deployment_id or os.environ.get("UAOXXX_DEPLOYMENT_ID") \
+            or ("dep-ephemeral-" + uuid.uuid4().hex)
+        return Kernel(deployment_id=dep, **kwargs)
+    return Kernel(state_path=state_path or default_state_path(),
+                  deployment_id=deployment_id, **kwargs)
+
 class Kernel:
     abi = KERNEL_ABI
     def __init__(self, operations=DEFAULT_OPERATIONS,
@@ -209,10 +248,14 @@ class Kernel:
                  state_path: str | None = None,
                  genesis_admin: Principal | None = None,
                  deployment_id: str | None = None):
-        # R-01: explicit deployment id wins (arg, then env); otherwise
-        # derived from the genesis admin key when enrolled.
+        # R-01/S-01: explicit deployment id wins (arg, then env).
+        # With a state store it is persisted (or a random one is
+        # generated and persisted) below; only without either does
+        # the derived-from-admin-key fallback apply.
         self._deployment_id = deployment_id or \
             os.environ.get("UAOXXX_DEPLOYMENT_ID") or None
+        self._deployment_id_source = ("explicit"
+                                      if self._deployment_id else None)
         # Operations without a risk floor may be listed here, but policy
         # denies them as unknown until a floor is registered in
         # policy.operation_min_risk (fail closed, K-02).
@@ -260,9 +303,21 @@ class Kernel:
         # Durable replay/usage state (N-03) when configured.
         state_path = state_path or os.environ.get("UAOXXX_STATE_PATH") or None
         self.state_store = GatewayStateStore(state_path) if state_path else None
+        if self.state_store is not None:
+            # S-01: official/durable deployments get a random id
+            # generated once and persisted in the state store, so
+            # sharing a genesis admin key across environments does
+            # not make their signatures interchangeable.  An
+            # explicit id is persisted on first use and a later
+            # conflicting explicit id is refused by the store.
+            self._deployment_id = self.state_store.deployment_id(
+                self._deployment_id)
+            if self._deployment_id_source is None:
+                self._deployment_id_source = "persisted_state_store"
         # Wire the live registries into every component that must
         # authenticate against them rather than trust the caller.
         self.approvals.deployment_id_getter = lambda: self.deployment_id
+        self.approvals.operation_min_risk = self.policy.operation_min_risk
         self.approvals.principals = self.principals
         self.approvals.attested_human_ids = self.attested_human_ids
         self.learning.principals = self.principals
@@ -283,6 +338,8 @@ class Kernel:
                           {"abi": self.abi,
                            "fingerprint": self.fingerprint,
                            "deployment_id": self.deployment_id,
+                           "deployment_id_source":
+                               self.deployment_id_source,
                            "durable_state": bool(self.state_store)})
         self.anchor.anchor(self.audit)
         if genesis_admin is not None:
@@ -296,15 +353,31 @@ class Kernel:
 
     @property
     def deployment_id(self) -> str | None:
-        """This deployment's signature-binding id (R-01): explicit
-        configuration, else derived from the genesis admin's key.
-        None only before genesis with no explicit id -- in which
-        state no signed enrollment/grant/etc. can verify anyway."""
+        """This deployment's signature-binding id (R-01/S-01):
+        explicit configuration, else the random id persisted in
+        the state store, else -- programmatic fallback only --
+        derived from the genesis admin's key (see
+        ``deployment_id_source``; that fallback is shared by every
+        deployment using the same admin key).  None only before
+        genesis with no explicit/persisted id."""
         if self._deployment_id:
             return self._deployment_id
         admin = self._admin()
         if admin is not None and admin.public_key_ed25519:
             return derive_deployment_id(admin.public_key_ed25519)
+        return None
+
+    @property
+    def deployment_id_source(self) -> str | None:
+        """Where ``deployment_id`` came from (S-01):
+        ``explicit`` | ``persisted_state_store`` |
+        ``derived_admin_key_fallback`` (shared across deployments
+        with the same admin key -- declared limit) | None before
+        genesis with no id at all."""
+        if self._deployment_id_source:
+            return self._deployment_id_source
+        if self.deployment_id is not None:
+            return "derived_admin_key_fallback"
         return None
 
     # -- read-only registry views (P-06) -------------------------------
@@ -658,6 +731,16 @@ class Kernel:
                 "authorities": len(self._authorities),
                 "admin_principal_id": self.admin_principal_id,
                 "deployment_id": self.deployment_id,
+                "deployment_id_source": self.deployment_id_source,
+                "deployment_id_warning": (
+                    "deployment_id derived from the genesis admin "
+                    "key (S-01 fallback): another deployment with "
+                    "the same admin key and no explicit/persisted "
+                    "id shares this id and accepts its signatures; "
+                    "configure --deployment-id/"
+                    "UAOXXX_DEPLOYMENT_ID or a durable state_path"
+                    if self.deployment_id_source ==
+                    "derived_admin_key_fallback" else None),
                 "durable_state": bool(self.state_store),
                 "audit_entries": len(self.audit.entries),
                 "audit_ok": ok, "audit_detail": why,

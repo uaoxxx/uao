@@ -4,8 +4,8 @@
 - قراءة الحزمتين كاملتين (73 ملفًا)؛ مدقق v2: 50/50، مدقق v3: 179/179.
 - توليف وتصميم: 9 وثائق في docs/ (ROADMAP/GAPS/CONTRADICTIONS/LEARNING_AND_EVOLUTION
   + ARCHITECTURE/DESIGN_KERNEL/DESIGN_SHELL/DESIGN_LEARNING/DESIGN_METRICS).
-- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->23<!-- /docnum --> وحدة، <!-- docnum:src_lines -->8590<!-- /docnum --> سطر Python (`src/uaoxxx/`).
-- الاختبارات: <!-- docnum:tests -->321<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->81<!-- /docnum -->% (src+training، <!-- docnum:statements -->6543<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
+- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->23<!-- /docnum --> وحدة، <!-- docnum:src_lines -->9009<!-- /docnum --> سطر Python (`src/uaoxxx/`).
+- الاختبارات: <!-- docnum:tests -->330<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->81<!-- /docnum -->% (src+training، <!-- docnum:statements -->6708<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
 - تدقيق عدائي خارجي: 108 عيوب + قسم 9 (11) + قسم 10 (7، عاليان) + قسم 11 (6) وقسم 12 (6) وقسم 13 (4، منخفضة/معلوماتية: معرّف نشر محفوظ للمسارات الرسمية، محاكاة dry-run لدليل النضوج) عولجت محليًا باختبارات عدائية؛ Q-05/Q-06/R-06 واشتقاق معرّف النشر البرمجي حدود معلنة لا إصلاح. انظر docs/AUDIT_REMEDIATION.md. لا ادعاء مطلق بضمانات مركزية — إعادة فحص مستقلة بعد القسم 13 لم تحدث. أرقام دورات 4–6 ملوثة (T-05) وتحتاج إعادة قياس.
 - وثائق جذر: README/STATUS/SECURITY/METRICS/LEARNING/OWNER_QUESTIONS/PROGRESS/
   MILESTONES/CHANGELOG + pyproject.toml + kernel.lock + release-check.sh (يمرّ).
@@ -138,3 +138,13 @@ GitHub/HF. تحفظ: الميزات الحاسمة شبه حتمية لأن ال
 (2.23→2.41ms على 3000 طلب)، latest المرفوض بالبوابة غير معتمد
 وقت التشغيل والنموذج تضييق فقط بلا ادعاء تحسين قرار. رفع HF
 و.github وحذف مكرر web على GitHub عند الأب/المالك.
+
+بعد إعادة التدقيق الثالثة (2026-12-26، R3-1..R3-6 على 8c88d46):
+عبارة «العبث بالحالة يرفض الإقلاع» المطلقة كانت غير صحيحة (anchor
+غير موقَّع وجداول استخدام/بصمات غير مربوطة). عولج محليًا: anchor
+مُمَكْيَن HMAC بمفتاح خارج مجلد الحالة، إعادة حساب
+الاستخدام/البصمات/nonces من سلسلة التدقيق عند الإقلاع، flock على
+ملف القاعدة نفسه وتراجع ذاكرة عند رفض الحفظ، وحارسا ويب/workflow
+صارمان. محليًا 330/330 بـHOME نظيف وrelease-check rc=0؛ CI المنشور
+أحمر حتى خطوتي المالك في docs/OWNER_GITHUB_STEPS.md. كاتب قرص يملك
+مفتاح الـanchor يهزم الحماية — KMS/transparency log قرار مالك.

@@ -582,7 +582,16 @@ class ToolGateway:
             intent = {"effect": effect.effect_id,
                       "adapter": adapter_name,
                       "decision_id": decision_id,
-                      "fingerprint": fingerprint}
+                      "fingerprint": fingerprint,
+                      # R3-2/R3-3: the chain itself proves what was
+                      # reserved, so boot can recompute usage /
+                      # consumed fingerprints from it and refuse
+                      # zeroed/deleted consumption tables.
+                      "idempotency_key": effect.idempotency_key,
+                      "authority_charges": [
+                          {"authority_id": a.authority_id,
+                           "cost": effect.cost}
+                          for a in usage_authorities]}
             if model_proposal is not None:
                 intent["model_proposal"] = model_proposal
             try:

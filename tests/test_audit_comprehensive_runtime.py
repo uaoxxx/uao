@@ -796,23 +796,29 @@ class TestMediumLowItems(unittest.TestCase):
         self.assertEqual(result["status"], "denied", result)
 
     def test_m15_release_check_exec_bit_in_git_index(self):
-        # Re-audit 2026-12-26 (published-main claims): the published
-        # snapshot carries release-check.sh as 100644 and a snapshot
-        # push cannot set the exec bit, so requiring 100755 in the
-        # git index made CI red on the published tree (one of the
-        # two failures behind the false "291/291" claim).  What
-        # actually matters is that every documented/automated entry
-        # point invokes the script through bash, which needs no
-        # exec bit.  Assert exactly that, from the files themselves.
-        script = os.path.join(ROOT, "release-check.sh")
-        self.assertTrue(os.path.isfile(script),
-                        "release-check.sh missing")
+        # Strict guard (reaudit R3-6): NOT weakened to pass on the
+        # published snapshot.  Locally the git index carries 100755
+        # and .github/workflows runs `bash release-check.sh` with
+        # pinned dependencies, so this passes here.  On published
+        # main it FAILS until the owner pastes the updated workflow
+        # (docs/OWNER_GITHUB_STEPS.md) -- CI stays red until then,
+        # by design; weakening this guard is what R3-5/R3-6 flagged.
+        import subprocess
+        out = subprocess.run(
+            ["git", "ls-files", "-s", "release-check.sh"],
+            cwd=ROOT, capture_output=True, text=True)
+        if out.returncode == 0 and out.stdout.strip():
+            mode = out.stdout.split()[0]
+            self.assertEqual(
+                mode, "100755",
+                "release-check.sh must be 100755 in the git index "
+                f"(got {mode}); on published main this needs the "
+                "owner workflow/exec-bit step "
+                "(docs/OWNER_GITHUB_STEPS.md)")
         with open(os.path.join(ROOT, "README.md"),
                   encoding="utf-8") as f:
             readme = f.read()
-        self.assertIn("bash release-check.sh", readme,
-                      "README must invoke via bash (no exec bit "
-                      "needed on the published snapshot)")
+        self.assertIn("bash release-check.sh", readme)
         workflows = os.path.join(ROOT, ".github", "workflows")
         self.assertTrue(os.path.isdir(workflows),
                         ".github/workflows missing")
@@ -822,19 +828,27 @@ class TestMediumLowItems(unittest.TestCase):
                 with open(os.path.join(workflows, name),
                           encoding="utf-8") as f:
                     workflow_text += f.read()
-        self.assertIn("bash release-check.sh", workflow_text,
-                      "CI workflow must invoke via bash (no exec "
-                      "bit needed on the published snapshot)")
-        # And no entry point may rely on the exec bit instead.
-        for text, where in ((readme, "README.md"),
-                            (workflow_text, ".github/workflows")):
-            for line in text.splitlines():
-                stripped = line.strip().lstrip("- ").strip()
-                if stripped.startswith("./release-check.sh"):
-                    self.fail(
-                        f"{where} invokes ./release-check.sh, which "
-                        "needs the exec bit the published snapshot "
-                        f"does not carry: {line!r}")
+        self.assertIn(
+            "bash release-check.sh", workflow_text,
+            "CI workflow must run bash release-check.sh; published "
+            "main lacks it until the owner pastes the updated "
+            "workflow (docs/OWNER_GITHUB_STEPS.md, R3-6)")
+        self.assertIn(
+            "requirements-dev.txt", workflow_text,
+            "CI must install pinned dependencies (R3-6/L-10)")
+        for line in workflow_text.splitlines():
+            stripped = line.strip()
+            if "pip install" in stripped and \
+                    "requirements" not in stripped and \
+                    "--upgrade pip" not in stripped:
+                self.fail(
+                    f"unpinned pip install in CI workflow: {line!r} "
+                    "(R3-6/L-10)")
+        with open(os.path.join(ROOT, "requirements.txt"),
+                  encoding="utf-8") as f:
+            req = f.read()
+        self.assertRegex(req, r"(?m)^cryptography==\d",
+                         "cryptography must be pinned (L-10)")
 
     def test_m16_gateway_docstring_matches_steps(self):
         import uaoxxx.gateway as gw
@@ -872,37 +886,26 @@ class TestMediumLowItems(unittest.TestCase):
         MockAdapter(fail_mode="ambiguous")  # known modes still work
 
     def test_l16_single_web_source(self):
-        # Re-audit 2026-12-26 (L-16 / published-main claims): the
-        # duplicate web/index.html was deleted locally but is still
-        # on GitHub -- a snapshot push cannot delete files, so
-        # removing the duplicate from the published tree is an
-        # OWNER step (delete web/index.html on GitHub), not
-        # something this test can demand of a published snapshot.
-        # What this guard can and does demand: the packaged copy is
-        # the source the API serves, and IF the duplicate is present
-        # (published snapshot) it must be byte-identical to the
-        # packaged copy, so the two can never silently diverge.
-        # Absence of the duplicate (local tree / after the owner
-        # deletes it) is equally acceptable.
+        # Strict guard (reaudit R3-5): ONE web source.  The earlier
+        # weakening (accept two byte-identical copies) is reverted:
+        # locally web/index.html is deleted and this passes; on
+        # published main the duplicate still exists, so this FAILS
+        # there until the owner deletes web/index.html on GitHub
+        # (snapshot push cannot delete; docs/OWNER_GITHUB_STEPS.md).
+        # CI red until that owner step is the honest signal.
         packaged = os.path.join(ROOT, "src", "uaoxxx", "web",
                                 "index.html")
         self.assertTrue(os.path.exists(packaged))
         duplicate = os.path.join(ROOT, "web", "index.html")
-        if os.path.exists(duplicate):
-            with open(duplicate, "rb") as f:
-                duplicate_bytes = f.read()
-            with open(packaged, "rb") as f:
-                packaged_bytes = f.read()
-            self.assertEqual(
-                duplicate_bytes, packaged_bytes,
-                "web/index.html duplicate diverges from the "
-                "packaged src/uaoxxx/web/index.html (L-16); "
-                "deleting the duplicate on GitHub is an owner "
-                "step because a snapshot push cannot delete it")
+        self.assertFalse(
+            os.path.exists(duplicate),
+            "web/index.html duplicate exists (L-16/R3-5): single "
+            "source is src/uaoxxx/web/index.html; deleting the "
+            "duplicate on GitHub is an owner step "
+            "(docs/OWNER_GITHUB_STEPS.md)")
         from uaoxxx.api import _resolve_web_index
         self.assertEqual(_resolve_web_index("/nonexistent-anywhere"),
                          open(packaged, "rb").read())
-
 
 if __name__ == "__main__":
     unittest.main()

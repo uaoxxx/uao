@@ -220,7 +220,12 @@ class TestNR2TamperRefusal(unittest.TestCase):
             json.dump(anchor, open(state + ".anchor.json", "w"))
             with self.assertRaises(AuditError) as cm:
                 Kernel(state_path=state)
-            self.assertIn("grant signature", str(cm.exception))
+            # R3-1: the HMAC anchor refusal now fires before the
+            # grant-signature re-verification; either is a refusal.
+            self.assertTrue(
+                "anchor HMAC" in str(cm.exception)
+                or "grant signature" in str(cm.exception),
+                str(cm.exception))
 
     def test_tail_truncation_meta_rewrite_anchor_deleted_refused(self):
         with tempfile.TemporaryDirectory() as d:

@@ -23,13 +23,27 @@ an attacker with write access to the whole disk can rewrite DB and
 anchor consistently -- that needs an external transparency log/WORM,
 documented as a gap, not claimed here.
 
-Single writer (reaudit N-R1): a writer ``GatewayStateStore`` holds
-an exclusive non-blocking ``flock`` on ``<path>.writer.lock`` for its
-lifetime; a second writer (same or another process) is refused with
-``StateLockedError`` instead of corrupting the live kernel's chain.
-``read_only=True`` opens SQLite ``mode=ro``, creates nothing, and
-refuses every mutation -- that is what ``uaoxxx status`` uses, so a
-diagnostic command cannot disturb a live server.
+Single writer (reaudit N-R1, R3-4): a writer store holds an
+exclusive non-blocking ``flock`` on the DATABASE FILE ITSELF for its
+lifetime -- not on a sidecar ``<path>.writer.lock`` (deleting that
+file used to admit a second live writer, R3-4; a symlink alias now
+locks the same inode too).  A second writer (same or another
+process) is refused with ``StateLockedError`` instead of corrupting
+the live kernel's chain.  ``read_only=True`` opens SQLite
+``mode=ro``, creates nothing, and refuses every mutation -- that is
+what ``uaoxxx status`` uses, so a diagnostic command cannot disturb
+a live server.
+
+Consumption bound to the chain (R3-2/R3-3):
+``verify_consumption_against_chain`` recomputes consumed
+fingerprints/idempotency keys, cumulative authority usage and
+consumed grant/maturation nonces from the audit chain's
+``dispatch_intent``/grant/maturation entries and refuses boot when
+the tables hold LESS than the chain proves was consumed (zeroed
+usage, deleted fingerprints).  Tables holding MORE is allowed:
+reservation precedes the intent entry, so a crash/failure between
+them leaves a consumed-but-unexecuted reservation, which only
+restricts further -- fail-safe, never a bypass.
 
 Incremental persistence (N-R5): audit entries are append-only (only
 new rows inserted), learning decisions/outcomes/records are upserted
@@ -194,6 +208,39 @@ def _append_chain_tx(conn: sqlite3.Connection, entries_table: str,
                      "head_hash": chain.head_hash}, sort_keys=True),))
 
 
+def _acquire_writer_lock(path: str):
+    """flock the database file itself (R3-4), held for the store's
+    lifetime.  Returns the open fd; raises StateLockedError when a
+    live writer already holds it.  Deleting any sidecar file cannot
+    release this lock, and a symlink alias locks the same inode."""
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        os.close(fd)
+        raise StateLockedError(
+            f"state file {path!r} already has a live writer "
+            "(another kernel/serve process); second writer "
+            "refused -- use `uaoxxx status` (read-only) for "
+            "diagnostics or stop the first writer (N-R1/R3-4)") from e
+    return fd
+
+
+def _release_writer_lock_fd(fd) -> None:
+    if fd is None:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
 class AuditStore:
     """Standalone audit-chain SQLite store (K-21), thread-safe."""
 
@@ -203,23 +250,9 @@ class AuditStore:
         self._lock = threading.RLock()
         self._writer_lock_fh = None
         if not read_only:
-            # N-R1: exactly one writer per state file, across
-            # processes AND within one process (flock is per open
-            # file description).  Refuse loudly; never share.
-            parent = os.path.dirname(os.path.abspath(path))
-            os.makedirs(parent, exist_ok=True)
-            fh = open(path + ".writer.lock", "a+")
-            try:
-                fcntl.flock(fh.fileno(),
-                            fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as e:
-                fh.close()
-                raise StateLockedError(
-                    f"state file {path!r} already has a live writer "
-                    "(another kernel/serve process); second writer "
-                    "refused -- use `uaoxxx status` (read-only) for "
-                    "diagnostics or stop the first writer (N-R1)") from e
-            self._writer_lock_fh = fh
+            # N-R1/R3-4: exactly one writer per state file, flock
+            # on the database file itself (see _acquire_writer_lock).
+            self._writer_lock_fh = _acquire_writer_lock(path)
         try:
             self.conn = _connect(path, read_only=read_only)
         except BaseException:
@@ -236,13 +269,8 @@ class AuditStore:
                 "(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
 
     def _release_writer_lock(self) -> None:
-        fh, self._writer_lock_fh = self._writer_lock_fh, None
-        if fh is not None:
-            try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
-            fh.close()
+        fd, self._writer_lock_fh = self._writer_lock_fh, None
+        _release_writer_lock_fd(fd)
 
     def save(self, chain: AuditChain) -> int:
         if self.read_only:
@@ -307,23 +335,9 @@ class GatewayStateStore:
         self._lock = threading.RLock()
         self._writer_lock_fh = None
         if not read_only:
-            # N-R1: exactly one writer per state file, across
-            # processes AND within one process (flock is per open
-            # file description).  Refuse loudly; never share.
-            parent = os.path.dirname(os.path.abspath(path))
-            os.makedirs(parent, exist_ok=True)
-            fh = open(path + ".writer.lock", "a+")
-            try:
-                fcntl.flock(fh.fileno(),
-                            fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as e:
-                fh.close()
-                raise StateLockedError(
-                    f"state file {path!r} already has a live writer "
-                    "(another kernel/serve process); second writer "
-                    "refused -- use `uaoxxx status` (read-only) for "
-                    "diagnostics or stop the first writer (N-R1)") from e
-            self._writer_lock_fh = fh
+            # N-R1/R3-4: exactly one writer per state file, flock
+            # on the database file itself (see _acquire_writer_lock).
+            self._writer_lock_fh = _acquire_writer_lock(path)
         try:
             self.conn = _connect(path, read_only=read_only)
         except BaseException:
@@ -377,13 +391,8 @@ class GatewayStateStore:
                 self.conn.execute(ddl)
 
     def _release_writer_lock(self) -> None:
-        fh, self._writer_lock_fh = self._writer_lock_fh, None
-        if fh is not None:
-            try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
-            fh.close()
+        fd, self._writer_lock_fh = self._writer_lock_fh, None
+        _release_writer_lock_fd(fd)
 
     def _require_writer(self, what: str) -> None:
         if self.read_only:
@@ -564,6 +573,106 @@ class GatewayStateStore:
                 raise AuditError(
                     "security snapshot is not an object (fail closed)")
             return snapshot, chain, digest, self._load_learning(snapshot)
+
+    def verify_consumption_against_chain(self, chain: AuditChain) -> None:
+        """R3-2/R3-3: tables must hold at least what the chain proves.
+
+        Recompute from audit entries: dispatch_intent carries the
+        request fingerprint, idempotency key and the exact authority
+        charges reserved before dispatch; authority_grant /
+        capability_matured carry their single-use nonces.  Zeroing
+        ``authority_usage`` (R3-2) or deleting consumed fingerprints
+        (R3-3) therefore refuses boot instead of re-arming signed
+        caps / replaying an executed request.  Extra table rows are
+        allowed (reservation precedes the intent entry; a failure
+        between them consumes without executing -- fail-safe).
+        Pre-R3 intent entries lack charge/idempotency detail: their
+        fingerprints are still checked, their usage is a declared
+        migration limit (docs/AUDIT_REMEDIATION.md R3)."""
+        exp_fp: dict[str, str | None] = {}
+        exp_usage: dict[str, dict] = {}
+        exp_grant_nonces: set[str] = set()
+        exp_maturation_nonces: set[str] = set()
+        for e in chain.entries:
+            d = e.detail or {}
+            if e.event == "dispatch_intent":
+                fp = d.get("fingerprint")
+                if isinstance(fp, str) and fp:
+                    exp_fp[fp] = d.get("idempotency_key")
+                for charge in d.get("authority_charges") or []:
+                    if not isinstance(charge, dict):
+                        raise AuditError(
+                            "dispatch_intent authority_charges "
+                            "malformed (fail closed, R3-2)")
+                    aid, cost = charge.get("authority_id"), \
+                        charge.get("cost")
+                    if not isinstance(aid, str) or \
+                            not isinstance(cost, (int, float)) or \
+                            isinstance(cost, bool):
+                        raise AuditError(
+                            "dispatch_intent authority charge "
+                            "malformed (fail closed, R3-2)")
+                    u = exp_usage.setdefault(
+                        aid, {"calls": 0, "spent": 0.0})
+                    u["calls"] += 1
+                    u["spent"] += float(cost)
+            elif e.event == "authority_grant":
+                if isinstance(d.get("grant_nonce"), str):
+                    exp_grant_nonces.add(d["grant_nonce"])
+            elif e.event == "capability_matured":
+                if isinstance(d.get("maturation_nonce"), str):
+                    exp_maturation_nonces.add(d["maturation_nonce"])
+        with self._lock:
+            def rows(table, cols):
+                if not self._table_exists(table):
+                    return []
+                return self.conn.execute(
+                    f"SELECT {cols} FROM {table}").fetchall()
+            have_fp = {r[0]: r[1] for r in rows(
+                "consumed_fingerprints",
+                "fingerprint, idempotency_key")}
+            have_idem = {r[0]: r[1] for r in rows(
+                "consumed_idempotency",
+                "idempotency_key, fingerprint")}
+            have_usage = {r[0]: {"calls": r[1], "spent": r[2]}
+                          for r in rows(
+                              "authority_usage",
+                              "authority_id, calls, spent")}
+            have_grant = {r[0] for r in rows(
+                "consumed_grant_nonces", "nonce")}
+            have_maturation = {r[0] for r in rows(
+                "consumed_maturation_nonces", "nonce")}
+        for fp, idem in exp_fp.items():
+            if fp not in have_fp:
+                raise AuditError(
+                    "consumed fingerprint proven by the audit chain "
+                    "is missing from consumed_fingerprints (deleted "
+                    "replay protection; boot refused, R3-3)")
+            if idem is not None and have_idem.get(idem) != fp:
+                raise AuditError(
+                    "consumed idempotency key proven by the audit "
+                    "chain is missing/mismatched in "
+                    "consumed_idempotency (boot refused, R3-3)")
+        for aid, exp in exp_usage.items():
+            have = have_usage.get(aid, {"calls": 0, "spent": 0.0})
+            if have["calls"] < exp["calls"] or \
+                    have["spent"] < exp["spent"] - 1e-9:
+                raise AuditError(
+                    f"authority_usage for {aid!r} holds "
+                    f"calls={have['calls']} spent={have['spent']} "
+                    f"but the audit chain proves calls={exp['calls']} "
+                    f"spent={exp['spent']} were reserved (zeroed/"
+                    "rolled-back usage; boot refused, R3-2)")
+        if not exp_grant_nonces <= have_grant:
+            raise AuditError(
+                "consumed grant nonce proven by the audit chain is "
+                "missing from consumed_grant_nonces (boot refused, "
+                "R3-3)")
+        if not exp_maturation_nonces <= have_maturation:
+            raise AuditError(
+                "consumed maturation nonce proven by the audit chain "
+                "is missing from consumed_maturation_nonces (boot "
+                "refused, R3-3)")
 
     # -- single-use nonces ----------------------------------------------
     def _consume_nonce(self, table: str, nonce: str, subject: str,

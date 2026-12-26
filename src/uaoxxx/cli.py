@@ -18,8 +18,8 @@ nothing.  All default to a
 durable SQLite state file (``--state-path``, else
 ``UAOXXX_STATE_PATH``, else
 ``~/.local/state/uaoxxx/gateway-state.sqlite3``) holding the FULL
-security state + audit chain, with an anchor file beside it
-(``<state>.anchor.json``); restart restores principals/authorities/
+security state + audit chain, with an HMAC-authenticated anchor file beside it
+(``<state>.anchor.json``, key outside the state dir, R3-1); restart restores principals/authorities/
 approvals/inbox/audit and a different-key genesis is refused.
 In-memory ephemeral state requires the explicit ``--ephemeral``
 opt-in and prints a warning.
@@ -64,6 +64,7 @@ def _kernel(args, read_only: bool = False) -> Kernel:
         model_dir="" if getattr(args, "no_model", False)
         else getattr(args, "model_dir", None),
         kernel_lock_path=getattr(args, "kernel_lock", None),
+        anchor_key_file=getattr(args, "anchor_key_file", None),
         skip_kernel_lock=getattr(args, "skip_kernel_lock", False))
     if getattr(args, "ephemeral", False):
         print("warning: --ephemeral: security state is in-memory "
@@ -173,6 +174,13 @@ def main(argv=None) -> int:
             "--kernel-lock", default=None,
             help="kernel.lock path verified at boot (default: "
                  "UAOXXX_KERNEL_LOCK, ./kernel.lock, repo root)")
+        parser.add_argument(
+            "--anchor-key-file", default=None,
+            help="anchor HMAC key file, OUTSIDE the state "
+                 "directory (default: UAOXXX_ANCHOR_KEY_FILE or "
+                 "~/.config/uaoxxx/anchor.key, generated 600 on "
+                 "first boot of a fresh deployment; missing key "
+                 "on an existing deployment refuses boot, R3-1)")
         parser.add_argument(
             "--skip-kernel-lock", action="store_true",
             help="explicit tests/development bypass of kernel.lock "

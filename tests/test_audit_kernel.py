@@ -530,7 +530,11 @@ class TestContextInboxAudit(unittest.TestCase):
             e = effect()
             k.gateway.submit(alice, auth, e, "mock",
                              signature_hex=sign(key, e, deployment_id=k.deployment_id))
-            self.assertTrue(ExternalAnchor(path=path).verify_against(k.audit)[0])
+            # R3-1: the anchor is HMAC-authenticated with a key
+            # outside the state dir; a bare keyless reader cannot
+            # verify (or forge) it, the kernel's keyed anchor can.
+            self.assertFalse(ExternalAnchor(path=path).verify_against(k.audit)[0])
+            self.assertTrue(k.anchor.verify_against(k.audit)[0])
             k.audit.entries = k.audit.entries[:-1]  # tail truncation
             self.assertTrue(k.audit.verify()[0])     # bare chain: consistent
             self.assertFalse(k.status()["anchor_ok"])  # anchored: caught

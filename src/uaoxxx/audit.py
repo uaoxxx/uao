@@ -6,6 +6,15 @@ additionally detects truncation/rollback and deletion of the tail, which a
 bare chain cannot. Anchoring here is a local file abstraction; production
 anchoring (transparency log / WORM) is documented as a gap, not claimed.
 
+Keyed anchor (reaudit R3-1): when a key is configured the anchor snapshot
+carries an HMAC-SHA256 over its canonical body, keyed by a secret held
+OUTSIDE the state directory (kernel.py resolves/generates it in a separate
+config directory, mode 600).  Rewriting the anchor file beside the state
+DB -- the R3-1 tail-erasure attack -- then fails verification at boot,
+because the forger does not hold the key.  Honest limit: a disk writer
+who ALSO obtains the anchor key defeats this; that needs an external
+KMS/transparency log/WORM, an owner decision, not claimed here.
+
 Honesty about roots (K-10/K-22): ``verify()`` with no expected head/length
 checks only internal consistency — a truncated or wholly forged chain is
 internally consistent.  Full verification is ``verify(expected_head=...,
@@ -15,7 +24,7 @@ every gateway audit append, and ``Kernel.status`` reports the anchored
 check, so the anchor is actually used rather than decorative.
 """
 from __future__ import annotations
-import hashlib, json, math, os, threading, time
+import hashlib, hmac, json, math, os, threading, time
 from dataclasses import dataclass, field, asdict
 from .categories import canonical_json, require_finite
 from .errors import AuditError, ValidationError
@@ -154,11 +163,59 @@ class ExternalAnchor:
     extra fields merged into every snapshot -- the security-state
     digest and deployment_id -- so the on-disk anchor beside the
     state file binds the snapshot as well as the chain head
-    (C-02/C-05/H-12)."""
+    (C-02/C-05/H-12).
+
+    ``key`` (R3-1): HMAC key held outside the state directory.
+    Snapshots written with a key carry ``hmac_sha256``; loading one
+    with a key configured REQUIRES a valid HMAC -- an unsigned or
+    re-written anchor is refused, never silently re-anchored.
+    ``allow_unsigned_legacy`` is the explicit one-time owner
+    migration for pre-R3 unsigned anchors (kernel gates it behind
+    an env opt-in and announces it); it never applies when an HMAC
+    is present but invalid."""
     path: str | None = None
+    key: bytes | None = field(default=None, repr=False)
+    key_source: str | None = None
+    allow_unsigned_legacy: bool = False
     _snapshot: dict | None = field(default=None, repr=False)
     extra_provider = None
     _lock = threading.RLock()
+    def _sign(self, snap: dict) -> dict:
+        if self.key:
+            body = {k: v for k, v in snap.items()
+                    if k != "hmac_sha256"}
+            body["anchor_auth"] = "hmac-sha256"
+            snap = dict(body)
+            snap["hmac_sha256"] = hmac.new(
+                self.key, canonical_json(body),
+                hashlib.sha256).hexdigest()
+        return snap
+    def _verify_auth(self, snap: dict) -> None:
+        mac = snap.get("hmac_sha256")
+        if self.key:
+            if not isinstance(mac, str) or not mac:
+                if self.allow_unsigned_legacy:
+                    return
+                raise AuditError(
+                    "anchor snapshot is unsigned but an anchor key "
+                    "is configured; refusing a re-written/legacy "
+                    "anchor (R3-1) -- restore the signed anchor, or "
+                    "migrate explicitly after manual verification "
+                    "(UAOXXX_ANCHOR_MIGRATE_UNSIGNED=1)")
+            body = {k: v for k, v in snap.items()
+                    if k != "hmac_sha256"}
+            expected = hmac.new(self.key, canonical_json(body),
+                                hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(mac, expected):
+                raise AuditError(
+                    "anchor HMAC verification failed; anchor was "
+                    "re-written without the anchor key (R3-1, "
+                    "fail closed)")
+        elif mac is not None:
+            raise AuditError(
+                "anchor snapshot is HMAC-authenticated but no "
+                "anchor key is configured to verify it (R3-1, "
+                "fail closed)")
     def anchor(self, chain: AuditChain) -> dict:
         # Fast path: a previous snapshot already verified the prefix;
         # verify only the tail past it (anchoring after every gateway
@@ -168,8 +225,21 @@ class ExternalAnchor:
         try:
             prior = self.load()
         except (AuditError, ValueError, OSError):
+            if self.path and os.path.exists(self.path):
+                # R3-1: an existing anchor that does not verify
+                # (forged/unsigned/malformed) is never silently
+                # overwritten by re-anchoring the live chain.
+                raise
             prior = None
         entries = list(chain.entries)
+        if prior is not None and (
+                len(entries) < prior["length"] or
+                (prior["length"] > 0 and
+                 entries[prior["length"] - 1].entry_hash !=
+                 prior["head_hash"])):
+            raise AuditError(
+                "refusing to re-anchor a chain that rolls back the "
+                "anchored prefix (truncation/replacement, R3-1)")
         if prior is not None and 0 < prior["length"] <= len(entries) \
                 and entries[prior["length"] - 1].entry_hash == \
                 prior["head_hash"]:
@@ -192,6 +262,7 @@ class ExternalAnchor:
             extra = self.extra_provider()
             if isinstance(extra, dict):
                 snap.update(extra)
+        snap = self._sign(snap)
         with self._lock:
             self._snapshot = snap
             if self.path:
@@ -215,6 +286,7 @@ class ExternalAnchor:
                 or snap["length"] < 0 \
                 or not isinstance(snap.get("head_hash"), str):
             raise AuditError("anchor snapshot malformed (fail closed)")
+        self._verify_auth(snap)
         return snap
     def verify_against(self, chain: AuditChain) -> tuple[bool, str]:
         try:

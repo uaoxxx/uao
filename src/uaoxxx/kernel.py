@@ -90,11 +90,18 @@ Durable security state (comprehensive audit C-02/C-05/H-12): with a
 attestations, approvals, capability inbox, reconciler/unknown
 outcomes, adapter bindings, learning records/decisions and the
 hash-chained audit log -- is persisted in the state store on every
-audited mutation, with an anchor file beside the state file
-(``<state>.anchor.json``) binding chain head + snapshot digest.
-Restart restores it; tampering or tail truncation is detected at
-boot and refused (AuditError); a new genesis admin with a different
-key on a persisted deployment is refused.  A programmatic
+audited mutation, with an HMAC-authenticated anchor file beside
+the state file (``<state>.anchor.json``) binding chain head +
+snapshot digest, keyed by a secret held OUTSIDE the state directory
+(R3-1; ``UAOXXX_ANCHOR_KEY_FILE`` or ``~/.config/uaoxxx/anchor.key``,
+generated 600 only for a fresh deployment -- a missing key or a
+re-written anchor on an existing deployment refuses boot).
+Consumption tables (usage/fingerprints/nonces) are recomputed from
+the audit chain at boot, so zeroing/deleting them refuses boot too
+(R3-2/R3-3).  Restart restores state; a new genesis admin with a
+different key on a persisted deployment is refused.  Honest limit:
+a disk writer who also holds the anchor key defeats this -- KMS /
+transparency log / WORM is an owner decision.  A programmatic
 ``Kernel()`` without ``state_path`` remains in-memory, as declared
 by ``status()["durable_state"] == False``.
 
@@ -115,7 +122,7 @@ The explicit, documented bypass for tests/development only is
 ``UAOXXX_SKIP_KERNEL_LOCK=1``, announced in ``status()``.
 """
 from __future__ import annotations
-import hashlib, os, threading, time, uuid
+import hashlib, os, secrets, stat, threading, time, uuid
 from types import MappingProxyType
 from .approvals import ApprovalStore
 from .audit import AuditChain, ExternalAnchor
@@ -227,6 +234,126 @@ def default_state_path() -> str:
         os.path.expanduser("~"), ".local", "state")
     return os.path.join(base, "uaoxxx", "gateway-state.sqlite3")
 
+def default_anchor_key_path() -> str:
+    """Anchor HMAC key location (R3-1): a config directory SEPARATE
+    from the state directory, so write access to the state dir alone
+    cannot forge the anchor.  ``UAOXXX_ANCHOR_KEY_FILE`` wins;
+    otherwise ``$XDG_CONFIG_HOME/uaoxxx/anchor.key`` or
+    ``~/.config/uaoxxx/anchor.key``."""
+    env = os.environ.get("UAOXXX_ANCHOR_KEY_FILE")
+    if env:
+        return env
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
+        os.path.expanduser("~"), ".config")
+    return os.path.join(base, "uaoxxx", "anchor.key")
+
+
+def _load_anchor_key(path: str) -> bytes:
+    """Load an anchor key file; refuse loose permissions/short keys."""
+    try:
+        st = os.stat(path)
+    except OSError as e:
+        raise AuditError(
+            f"anchor key file {path!r} unreadable ({e}); boot "
+            "refused (R3-1) -- restore the key from backup or set "
+            "UAOXXX_ANCHOR_KEY_FILE to its location") from e
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        raise AuditError(
+            f"anchor key file {path!r} is group/other-accessible "
+            f"(mode {stat.S_IMODE(st.st_mode):o}); chmod 600 it -- "
+            "boot refused (R3-1)")
+    with open(path, "rb") as f:
+        raw = f.read().strip()
+    try:
+        key = bytes.fromhex(raw.decode())
+    except (ValueError, UnicodeDecodeError):
+        key = raw
+    if len(key) < 32:
+        raise AuditError(
+            f"anchor key in {path!r} is shorter than 32 bytes; "
+            "boot refused (R3-1)")
+    return key
+
+
+def _generate_anchor_key(path: str) -> bytes:
+    """Generate a fresh anchor key: dir 700, file 600, O_EXCL."""
+    parent = os.path.dirname(os.path.abspath(path))
+    try:
+        os.makedirs(parent, exist_ok=True)
+        try:
+            os.chmod(parent, 0o700)
+        except OSError:
+            pass
+        key = secrets.token_bytes(32)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.write(fd, (key.hex() + "\n").encode())
+        finally:
+            os.close(fd)
+    except FileExistsError:
+        return _load_anchor_key(path)  # racing first boot won
+    except OSError as e:
+        raise AuditError(
+            f"cannot create anchor key file {path!r} ({e}); set "
+            "UAOXXX_ANCHOR_KEY_FILE to a writable path OUTSIDE the "
+            "state directory -- boot refused (R3-1)") from e
+    return key
+
+
+def _resolve_anchor_key(state_path: str | None, anchor_path: str | None,
+                        explicit_file: str | None,
+                        explicit_key: bytes | None,
+                        read_only: bool):
+    """(key, source, key_file) for the durable anchor (R3-1).
+
+    Rules: explicit key bytes win (tests/embedders); else the key
+    file (explicit arg, env, or the default config path).  The key
+    file must NOT live in the state/anchor directory.  A fresh
+    deployment (no state file, no anchor yet) generates the key
+    (writer only); an EXISTING deployment with a missing key file
+    refuses boot -- generating a new key there would silently
+    re-anchor possibly-tampered state.  Read-only never generates.
+    """
+    if explicit_key is not None:
+        if len(explicit_key) < 32:
+            raise AuditError("explicit anchor key shorter than 32 "
+                             "bytes; boot refused (R3-1)")
+        return explicit_key, "explicit", None
+    if state_path is None and anchor_path is None:
+        # Ephemeral/in-memory: per-process key, declared in status.
+        return secrets.token_bytes(32), "ephemeral", None
+    key_file = explicit_file or default_anchor_key_path()
+    source = ("explicit_file" if explicit_file else
+              "env" if os.environ.get("UAOXXX_ANCHOR_KEY_FILE")
+              else "default_config")
+    state_dir = os.path.dirname(os.path.abspath(
+        state_path or anchor_path))
+    if os.path.dirname(os.path.abspath(key_file)) == state_dir:
+        raise AuditError(
+            f"anchor key file {key_file!r} is inside the state "
+            "directory; the key must live OUTSIDE it or a state-dir "
+            "writer can forge the anchor (R3-1) -- set "
+            "UAOXXX_ANCHOR_KEY_FILE to a separate config path")
+    if os.path.exists(key_file):
+        return _load_anchor_key(key_file), source, key_file
+    existing = (state_path and os.path.exists(state_path)) or \
+        (anchor_path and os.path.exists(anchor_path))
+    if existing or read_only:
+        raise AuditError(
+            f"anchor key file {key_file!r} missing for an existing "
+            "persisted deployment; boot refused (R3-1) -- restore "
+            "the key from backup or set UAOXXX_ANCHOR_KEY_FILE; "
+            "refusing to generate a new key and silently "
+            "re-anchor possibly-tampered state")
+    return _generate_anchor_key(key_file), source, key_file
+
+
+def _chain_of(entries):
+    chain = AuditChain()
+    chain.entries = list(entries)
+    return chain
+
+
 def maturation_signing_message(capability_id: str, operation: str,
                                resources, stages, *,
                                approver_id: str, nonce: str,
@@ -335,6 +462,7 @@ def official_kernel(state_path: str | None = None,
                     pinned_model_key_hex: str | None = None,
                     kernel_lock_path: str | None = None,
                     skip_kernel_lock: bool = False,
+                    anchor_key_file: str | None = None,
                     **kwargs) -> "Kernel":
     """Kernel for official run paths (CLI serve/demo/status, API
     embedders, docker-compose entrypoint) -- S-01/P-04/C-02/C-03/H-02.
@@ -387,7 +515,8 @@ def official_kernel(state_path: str | None = None,
         model_dir = None
     common = dict(model_dir=model_dir,
                   pinned_model_key_hex=pinned_model_key_hex,
-                  kernel_lock_verified=lock_verified)
+                  kernel_lock_verified=lock_verified,
+                  anchor_key_file=anchor_key_file)
     if ephemeral:
         dep = deployment_id or os.environ.get("UAOXXX_DEPLOYMENT_ID") \
             or ("dep-ephemeral-" + uuid.uuid4().hex)
@@ -406,7 +535,9 @@ class Kernel:
                  model_dir: str | None = None,
                  pinned_model_key_hex: str | None = None,
                  kernel_lock_verified: bool | None = None,
-                 read_only: bool = False):
+                 read_only: bool = False,
+                 anchor_key_file: str | None = None,
+                 anchor_key: bytes | None = None):
         # R-01/S-01: explicit deployment id wins (arg, then env).
         # With a state store it is persisted (or a random one is
         # generated and persisted) below; only without either does
@@ -418,6 +549,7 @@ class Kernel:
         self.kernel_lock_verified = kernel_lock_verified
         self._registry_lock = threading.RLock()
         self._persist_cond = threading.Condition(threading.RLock())
+        self._tx_local = threading.local()
         self._persisting = False
         self._persist_dirty = False
         self._last_state_digest: str | None = None
@@ -475,21 +607,48 @@ class Kernel:
                                         "mock-model"),
             openai_api_key=os.environ.get("OPENAI_API_KEY") or None)
         # Durable state (N-03/C-02/C-05) when configured.  The anchor
-        # lives beside the state file by default (H-12).
+        # lives beside the state file by default (H-12) but is
+        # HMAC-authenticated with a key held OUTSIDE the state
+        # directory (R3-1), resolved BEFORE the store creates the
+        # state file so "existing deployment, missing key" refuses
+        # instead of generating a key and re-anchoring.
         state_path = state_path or \
             os.environ.get("UAOXXX_STATE_PATH") or None
         self.state_path = state_path
-        if read_only and state_path and not os.path.isfile(state_path):
+        if anchor_path is None and state_path:
+            anchor_path = state_path + ".anchor.json"
+        self._state_file_missing = bool(
+            read_only and state_path
+            and not os.path.isfile(state_path))
+        if self._state_file_missing:
             # Diagnostic on a never-booted deployment: report fresh
-            # state, create nothing (N-R1).
-            self._state_file_missing = True
+            # state, create nothing, need no anchor key (N-R1).
+            self._anchor_key_source = "none_fresh_readonly"
+            self._anchor_key_file = None
+            anchor_key_resolved = None
+        else:
+            anchor_key_resolved, self._anchor_key_source, \
+                self._anchor_key_file = _resolve_anchor_key(
+                    state_path, anchor_path, anchor_key_file,
+                    anchor_key, read_only)
+        migrate_unsigned = \
+            os.environ.get("UAOXXX_ANCHOR_MIGRATE_UNSIGNED") == "1" \
+            and not read_only
+        if migrate_unsigned:
+            self._anchor_warning = (
+                "UAOXXX_ANCHOR_MIGRATE_UNSIGNED=1: accepting a "
+                "pre-R3 unsigned anchor ONCE and re-anchoring it "
+                "HMAC-signed; owner must have verified the chain "
+                "manually first (R3-1 migration)")
+        self.anchor = ExternalAnchor(
+            path=anchor_path, key=anchor_key_resolved,
+            key_source=self._anchor_key_source,
+            allow_unsigned_legacy=migrate_unsigned)
+        if self._state_file_missing:
             self.state_store = None
         else:
             self.state_store = GatewayStateStore(
                 state_path, read_only=read_only) if state_path else None
-        if anchor_path is None and state_path:
-            anchor_path = state_path + ".anchor.json"
-        self.anchor = ExternalAnchor(path=anchor_path)
         self.anchor.extra_provider = lambda: {
             "state_sha256": self._last_state_digest,
             "deployment_id": self._deployment_id}
@@ -504,6 +663,10 @@ class Kernel:
                     self.state_store.load_security_state()
                 if snapshot is not None:
                     self._verify_anchor_at_boot(chain, digest)
+                    # R3-2/R3-3: usage/fingerprints/nonces tables
+                    # must hold at least what the chain proves.
+                    self.state_store.verify_consumption_against_chain(
+                        chain)
                     self._restore_snapshot(snapshot, chain, learning_state)
                     self.audit.entries = list(chain.entries)
                     self._last_state_digest = digest
@@ -982,6 +1145,12 @@ class Kernel:
             raise AuditError(
                 "read-only kernel cannot persist state (N-R1)")
         if self.state_store is None:
+            return
+        if getattr(self._tx_local, "defer", False):
+            # Inside _transact: the transaction's final persist is
+            # the atomic one; on_change hooks must not persist (or
+            # fail) mid-mutation (R3-4).
+            self._mark_persist_dirty()
             return
         with self._persist_cond:
             if self._persisting:
@@ -1480,38 +1649,100 @@ class Kernel:
                 f"read-only kernel refuses {what} (N-R1: status "
                 "diagnostics never mutate state)")
 
+    def _transact(self, fn):
+        """Mutation + persist, atomic in memory (R3-4).
+
+        If the mutation succeeds in memory but persisting it is
+        refused (e.g. the stored chain moved under a second writer,
+        or the anchor no longer verifies), in-memory state rolls
+        back to the exact pre-mutation snapshot -- a 403 must not
+        leave principals/authorities changed in memory while disk
+        says otherwise.  A mutation that itself raises keeps the
+        prior behaviour (its audited refusal stays in the chain).
+        Single-use nonces consumed in the store before a persist
+        failure stay consumed: fail-safe, never a replay window."""
+        with self._registry_lock:
+            saved_snapshot = self._snapshot()
+            saved_entries = list(self.audit.entries)
+            saved_learning = self.learning.snapshot()
+            saved_digest = self._last_state_digest
+            saved_admin = self.admin_principal_id
+            self._tx_local.defer = True
+            try:
+                result = fn()
+            finally:
+                self._tx_local.defer = False
+            try:
+                self._persist()
+            except BaseException:
+                self.audit.entries = saved_entries
+                self._restore_snapshot(
+                    saved_snapshot,
+                    _chain_of(saved_entries),
+                    saved_learning)
+                self.admin_principal_id = saved_admin
+                self.gateway.admin_principal_id = saved_admin
+                self._last_state_digest = saved_digest
+                raise
+            return result
+
     # Registry mutations serialised so durable snapshots are
-    # consistent under concurrent gateway/API threads (C-01/C-02).
+    # consistent under concurrent gateway/API threads (C-01/C-02),
+    # and rolled back in memory when persistence refuses (R3-4).
     def register_principal(self, *args, **kwargs):
         self._require_writer("principal registration")
-        with self._registry_lock:
-            result = self._register_principal_impl(*args, **kwargs)
-        self._persist()
-        return result
+        return self._transact(
+            lambda: self._register_principal_impl(*args, **kwargs))
 
     def register_authority(self, *args, **kwargs):
         self._require_writer("authority registration")
-        with self._registry_lock:
-            result = self._register_authority_impl(*args, **kwargs)
-        self._persist()
-        return result
+        return self._transact(
+            lambda: self._register_authority_impl(*args, **kwargs))
 
     def grant(self, *args, **kwargs):
         self._require_writer("authority grant")
-        with self._registry_lock:
-            result = self._grant_impl(*args, **kwargs)
-        self._persist()
-        return result
+        return self._transact(
+            lambda: self._grant_impl(*args, **kwargs))
 
     def mature_capability(self, *args, **kwargs):
         self._require_writer("capability maturation")
-        with self._registry_lock:
-            result = self._mature_capability_impl(*args, **kwargs)
-        self._persist()
-        return result
+        return self._transact(
+            lambda: self._mature_capability_impl(*args, **kwargs))
+
+    # Official-path operations go through _transact too (R3-4):
+    # memory rolls back when persistence refuses.
+    def approve_effect(self, *args, **kwargs):
+        return self._transact(
+            lambda: self._approve_effect_impl(*args, **kwargs))
+
+    def discover_capability(self, *args, **kwargs):
+        return self._transact(
+            lambda: self._discover_capability_impl(*args, **kwargs))
+
+    def bind_adapter_principal(self, *args, **kwargs):
+        return self._transact(
+            lambda: self._bind_adapter_principal_impl(*args, **kwargs))
+
+    def reconcile_unknown(self, *args, **kwargs):
+        return self._transact(
+            lambda: self._reconcile_unknown_impl(*args, **kwargs))
+
+    def record_later_outcome_signed(self, *args, **kwargs):
+        return self._transact(
+            lambda: self._record_later_outcome_signed_impl(
+                *args, **kwargs))
+
+    def propose_evolution_signed(self, *args, **kwargs):
+        return self._transact(
+            lambda: self._propose_evolution_signed_impl(
+                *args, **kwargs))
+
+    def mutate_shell_signed(self, *args, **kwargs):
+        return self._transact(
+            lambda: self._mutate_shell_signed_impl(*args, **kwargs))
 
     # -- official-path operations (C-04/M-07/H-01) ---------------------
-    def approve_effect(self, effect, requester: Principal,
+    def _approve_effect_impl(self, effect, requester: Principal,
                        approver: Principal,
                        signature_hex: str | None = None):
         """Create a fingerprint-bound approval (official path):
@@ -1525,10 +1756,9 @@ class Kernel:
              "effect": effect.effect_id,
              "requester": requester.principal_id,
              "effective_risk": approval.effective_risk})
-        self._persist()
         return approval
 
-    def discover_capability(self, capability, discoverer: Principal,
+    def _discover_capability_impl(self, capability, discoverer: Principal,
                             signature_hex: str | None = None):
         """Signed capability discovery into the inbox (official path)."""
         self._require_writer("capability discovery")
@@ -1552,10 +1782,9 @@ class Kernel:
             {"capability_id": capability.capability_id,
              "operation": capability.operation,
              "resources": list(capability.resources)})
-        self._persist()
         return item
 
-    def bind_adapter_principal(self, adapter_name: str,
+    def _bind_adapter_principal_impl(self, adapter_name: str,
                                principal_id: str, *,
                                admin_signature_hex: str | None = None):
         """Admin-signed binding of an adapter to the registered
@@ -1576,10 +1805,9 @@ class Kernel:
         self.audit.append(
             "adapter_principal_bound", self.admin_principal_id,
             {"adapter": adapter_name, "principal_id": principal_id})
-        self._persist()
         return {"adapter": adapter_name, "principal_id": principal_id}
 
-    def reconcile_unknown(self, effect_or_id, evidence,
+    def _reconcile_unknown_impl(self, effect_or_id, evidence,
                           resolution: str) -> dict:
         """Official reconciliation (H-01): bound evidence only --
         adapter-bound registered key or distinct attested human.
@@ -1616,7 +1844,6 @@ class Kernel:
                 self._maybe_propose_evolution()
             except Exception:
                 outcome = None  # already paired; reconciliation stands
-        self._persist()
         return {"effect_id": effect.effect_id,
                 "status": "reconciled", "resolution": resolution,
                 "reconciled_by": unknown.reconciled_by,
@@ -1637,7 +1864,7 @@ class Kernel:
                  "description": step.description})
         return step
 
-    def record_later_outcome_signed(self, decision_id: str,
+    def _record_later_outcome_signed_impl(self, decision_id: str,
                                     outcome: str, principal: Principal,
                                     signature_hex: str | None,
                                     nonce: str, issued_at: float) -> dict:
@@ -1674,14 +1901,13 @@ class Kernel:
             {"decision_id": decision_id, "outcome": outcome,
              "correct": result["correct"]})
         step = self._maybe_propose_evolution()
-        self._persist()
         return {"outcome": result,
                 "evolution_proposal": (
                     {"step_id": step.step_id, "record_id": step.record_id,
                      "kind": step.kind} if step else None),
                 "decision_accuracy": self.learning.decision_accuracy()}
 
-    def propose_evolution_signed(self, principal: Principal,
+    def _propose_evolution_signed_impl(self, principal: Principal,
                                  signature_hex: str | None,
                                  nonce: str, issued_at: float,
                                  min_failures: int = 3) -> dict:
@@ -1708,7 +1934,6 @@ class Kernel:
             raise ValidationError("evolution proposal signature invalid")
         self._consumed_outcome_nonces.add(nonce)
         step = self._maybe_propose_evolution(min_failures=min_failures)
-        self._persist()
         return {"evolution_proposal": (
             {"step_id": step.step_id, "record_id": step.record_id,
              "kind": step.kind, "status": step.status}
@@ -1716,7 +1941,7 @@ class Kernel:
             "incorrect_decisions": sum(
                 1 for o in self.learning.outcomes if not o["correct"])}
 
-    def mutate_shell_signed(self, context_name: str, actor: Principal,
+    def _mutate_shell_signed_impl(self, context_name: str, actor: Principal,
                             signature_hex: str | None, nonce: str,
                             issued_at: float) -> dict:
         """Signed shell mutation (M-07): attested human reshapes the
@@ -1760,7 +1985,6 @@ class Kernel:
             {"from_context": mutation.from_context,
              "to_context": mutation.to_context,
              "kernel_fingerprint": mutation.kernel_fingerprint_after})
-        self._persist()
         return {"from_context": mutation.from_context,
                 "to_context": mutation.to_context,
                 "environment": target.environment,
@@ -1804,6 +2028,10 @@ class Kernel:
                 "durable_security_state": bool(self.state_store),
                 "state_path": self.state_path,
                 "anchor_path": self.anchor.path,
+                "anchor_auth": ("hmac-sha256" if self.anchor.key
+                                else "none"),
+                "anchor_key_source": self._anchor_key_source,
+                "anchor_key_file": self._anchor_key_file,
                 "anchor_warning": self._anchor_warning,
                 "legacy_state": self._legacy_state,
                 "audit_entries": len(self.audit.entries),

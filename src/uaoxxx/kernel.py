@@ -671,6 +671,24 @@ def official_kernel(state_path: str | None = None,
                 "set --kernel-lock/UAOXXX_KERNEL_LOCK); official "
                 "startup refused (H-02). Tests/development may pass "
                 "skip_kernel_lock=True / --skip-kernel-lock.")
+        # N-03 (re-audit 5ed7d6c): a PYTHONPATH-shadowed package
+        # must not verify itself against the real tree's lock.
+        # When the lock sits in a tree with src/uaoxxx, the loaded
+        # package must BE that directory; a package loaded from
+        # elsewhere refuses.  (Replacing the whole tree + lock is
+        # outside in-process self-verification; see kernel_lock
+        # module docstring -- external verifier is an owner call.)
+        _expected_pkg = os.path.join(
+            os.path.dirname(os.path.abspath(lock_path)),
+            "src", "uaoxxx")
+        if os.path.isdir(_expected_pkg) and \
+                os.path.realpath(os.path.dirname(
+                    os.path.abspath(__file__))) != \
+                os.path.realpath(_expected_pkg):
+            raise MutationError(
+                "loaded uaoxxx package is not the locked tree "
+                f"({_expected_pkg}); official startup refused "
+                "(N-03, PYTHONPATH shadowing)")
         try:
             ok = verify_lock(lock_path)
         except Exception as e:

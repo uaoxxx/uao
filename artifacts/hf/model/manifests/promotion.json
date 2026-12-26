@@ -23,9 +23,9 @@
       "candidate-0005": {
         "checks": {
           "cycle6_floors_on_shift6": false,
-          "h10_hand_rule_gate_on_held_out": true,
+          "h10_hand_rule_gate_on_held_out": false,
           "h10_hand_rule_gate_on_shift6": false,
-          "promotion_threshold_vs_candidate_0001_on_held_out": true
+          "promotion_threshold_vs_candidate_0001_on_held_out": false
         },
         "decision_thresholds": {
           "domestic_model": 0.5,
@@ -36,9 +36,9 @@
       "candidate-0006": {
         "checks": {
           "cycle6_floors_on_shift6": true,
-          "h10_hand_rule_gate_on_held_out": true,
+          "h10_hand_rule_gate_on_held_out": false,
           "h10_hand_rule_gate_on_shift6": false,
-          "promotion_threshold_vs_candidate_0001_on_held_out": true
+          "promotion_threshold_vs_candidate_0001_on_held_out": false
         },
         "decision_thresholds": {
           "domestic_model": 0.5,
@@ -50,10 +50,9 @@
     "status": "evaluated"
   },
   "record_type": "no_latest_approved",
-  "recorded_at": "2026-12-26T16:05:13Z",
-  "regeneration_note": "Re-signed 2026-12-26 (re-audit N-05) only to point at the regenerated remeasure report; decision unchanged: no latest approved, system runs on rules.",
+  "recorded_at": "2026-12-26T22:29:43Z",
   "remeasure_report": "manifests/remeasure_4_6_report.json",
-  "remeasure_report_sha256": "5846a1bd925a051715711b04b30fb61ec676c18a589c2e27a192c3c23c9b5d8d",
+  "remeasure_report_sha256": "a2e8d0debadd208dc1ce0ab3aa0042244e7c2ac8afa38e1d0ab1277091e878c9",
   "removed_latest": {
     "candidate_0004_preserved_under": "candidates/ with its contamination history; historical promotion declaration preserved at manifests/promotions/promotion-candidate-0004.json",
     "previous_latest_candidate": "candidate-0004",
@@ -69,6 +68,6 @@
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "378a2e5b9ca71c7b3fa7b7178c5cf329b08b282d16f73fbc5365299d3a44c8ad8185646ada31ebe72057e1da773e8e29aca01e7d1a57108b6894c7108bc85209"
+    "signature_hex": "16dd7d306b71bbfa6f1c66733efef322a77f2ea3d54f8140665cebd8aafc3ca97ea707f851b5bfb70a6f140265efbd86d9adc903d6b6cb7bdd9c65fb601fdb06"
   }
 }

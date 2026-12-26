@@ -1230,7 +1230,7 @@
     }
   },
   "gate_passing_candidates": [],
-  "generated_at_unix": 1798301113.0544665,
+  "generated_at_unix": 1798324183.3948278,
   "hand_rule_h10": {
     "held_out": {
       "accuracy": {
@@ -1745,6 +1745,8 @@
           "domestic_model"
         ]
       },
+      "held_out_checks_valid_for_promotion": true,
+      "invalid_checks": [],
       "passed": false,
       "promotion_threshold": {
         "candidate_0001_held_out": {
@@ -1772,15 +1774,21 @@
           "min_delta_points": 3.0,
           "rule": "recommend promotion only if BOTH models gain >= +3.0 points vs candidate-0001/latest on the same held-out, OR one gains >= +3.0 and the other does not regress; AND monotonic violations == 0 AND replay == 100% for both"
         }
+      },
+      "raw_checks": {
+        "cycle6_floors_on_shift6": true,
+        "h10_hand_rule_gate_on_held_out": false,
+        "h10_hand_rule_gate_on_shift6": false,
+        "promotion_threshold_vs_candidate_0001_on_held_out": true
       }
     },
     "candidate-0005": {
       "bundle": "candidate_0005_margin_threshold",
       "checks": {
         "cycle6_floors_on_shift6": false,
-        "h10_hand_rule_gate_on_held_out": true,
+        "h10_hand_rule_gate_on_held_out": false,
         "h10_hand_rule_gate_on_shift6": false,
-        "promotion_threshold_vs_candidate_0001_on_held_out": true
+        "promotion_threshold_vs_candidate_0001_on_held_out": false
       },
       "cycle6_floors": {
         "checks": {
@@ -1936,6 +1944,11 @@
           "domestic_model"
         ]
       },
+      "held_out_checks_valid_for_promotion": false,
+      "invalid_checks": [
+        "h10_hand_rule_gate_on_held_out",
+        "promotion_threshold_vs_candidate_0001_on_held_out"
+      ],
       "passed": false,
       "promotion_threshold": {
         "candidate_0001_held_out": {
@@ -1963,15 +1976,21 @@
           "min_delta_points": 3.0,
           "rule": "recommend promotion only if BOTH models gain >= +3.0 points vs candidate-0001/latest on the same held-out, OR one gains >= +3.0 and the other does not regress; AND monotonic violations == 0 AND replay == 100% for both"
         }
+      },
+      "raw_checks": {
+        "cycle6_floors_on_shift6": false,
+        "h10_hand_rule_gate_on_held_out": true,
+        "h10_hand_rule_gate_on_shift6": false,
+        "promotion_threshold_vs_candidate_0001_on_held_out": true
       }
     },
     "candidate-0006": {
       "bundle": "candidate_0006_margin_threshold",
       "checks": {
         "cycle6_floors_on_shift6": true,
-        "h10_hand_rule_gate_on_held_out": true,
+        "h10_hand_rule_gate_on_held_out": false,
         "h10_hand_rule_gate_on_shift6": false,
-        "promotion_threshold_vs_candidate_0001_on_held_out": true
+        "promotion_threshold_vs_candidate_0001_on_held_out": false
       },
       "cycle6_floors": {
         "checks": {
@@ -2127,6 +2146,11 @@
           "domestic_model"
         ]
       },
+      "held_out_checks_valid_for_promotion": false,
+      "invalid_checks": [
+        "h10_hand_rule_gate_on_held_out",
+        "promotion_threshold_vs_candidate_0001_on_held_out"
+      ],
       "passed": false,
       "promotion_threshold": {
         "candidate_0001_held_out": {
@@ -2154,10 +2178,15 @@
           "min_delta_points": 3.0,
           "rule": "recommend promotion only if BOTH models gain >= +3.0 points vs candidate-0001/latest on the same held-out, OR one gains >= +3.0 and the other does not regress; AND monotonic violations == 0 AND replay == 100% for both"
         }
+      },
+      "raw_checks": {
+        "cycle6_floors_on_shift6": true,
+        "h10_hand_rule_gate_on_held_out": true,
+        "h10_hand_rule_gate_on_shift6": false,
+        "promotion_threshold_vs_candidate_0001_on_held_out": true
       }
     }
   },
-  "regeneration_note": "Regenerated and re-signed 2026-12-26 (re-audit R6 N-05): the M-17 decision_threshold correction to published candidate weights (candidate-0005 orchestrator 0.22->0.42, candidate-0004 thresholds written in) changed 3 weights files after the original report was signed, leaving 3 stale published_weights_sha256 fingerprints and making the signed report non-reproducible. This report is recomputed from the same original records/recipes; weights and biases unchanged; only the fingerprints (and this note / generated_at) differ. No latest is approved; the system runs on rules.",
   "report": "remeasure_4_6",
   "sets": {
     "cycle6_fresh_training": {
@@ -2550,7 +2579,7 @@
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "2121484ff80d8e0778bc5f80628602f3966369e1777037a7bf9a9e3925558a1536e767d6eb99ab901830fdb59af82c55e9c6d06eb1d4119ca996fd3480bba20a"
+    "signature_hex": "983832bfe2f3cb673685e614de1d6e987a9da220a2219ae43f5b5e042360fed8604044b1d39a89e931d0ee6bdcbf7b42aa0107cec3d7914183acd26576606c0e"
   },
   "supersedes": [
     "manifests/shift_report.json",
@@ -2976,9 +3005,14 @@
           "context_adapter": {
             "agent": -0.8894517921509781,
             "company": -0.5827999690733494,
+            "factory": 0.0,
+            "home": 0.0,
+            "hospital": 0.0,
             "human": -0.7867063085383137,
             "industrial": -1.0451987706301977,
+            "lab": 0.0,
             "model": -0.747969411853231,
+            "state": 0.0,
             "tool": -0.8765225575185784
           },
           "decision_threshold": 0.5,
@@ -3306,9 +3340,14 @@
           "context_adapter": {
             "agent": -0.7941340910015846,
             "company": -0.642986768199545,
+            "factory": 0.0,
+            "home": 0.0,
+            "hospital": 0.0,
             "human": -0.7299053050118194,
             "industrial": -1.0790716391444015,
+            "lab": 0.0,
             "model": -0.6787199944755284,
+            "state": 0.0,
             "tool": -0.8937282218408937
           },
           "decision_threshold": 0.5,
@@ -3593,9 +3632,14 @@
           "context_adapter": {
             "agent": -0.7742402505702242,
             "company": -0.6531782086948283,
+            "factory": 0.0,
+            "home": 0.0,
+            "hospital": 0.0,
             "human": -0.8617255174015164,
             "industrial": -0.94647526748131,
+            "lab": 0.0,
             "model": -0.6849188859836022,
+            "state": 0.0,
             "tool": -0.9478156306550246
           },
           "decision_threshold": 0.5,

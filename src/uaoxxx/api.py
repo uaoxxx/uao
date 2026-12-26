@@ -246,9 +246,15 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             # configure UAOXXX_GENESIS_PUBLIC_KEY_HEX (the genesis
             # admin's Ed25519 public key, hex) before first boot --
             # documented in README/SECURITY/compose.  There is no
-            # environment override back to first-comer genesis:
-            # whoever controls the process environment must not be
-            # able to re-open root-admin selection.
+            # environment override back to first-comer genesis.
+            # Honest limit (N-06): this expected key itself comes
+            # from operator environment/config, unlike the
+            # code-pinned lock/model keys -- whoever controls the
+            # deployment environment BEFORE first boot chooses the
+            # genesis admin.  That is an operator trust decision
+            # (pin it in deployment config / owner question), not
+            # something in-process code can remove; after genesis
+            # completes it is one-time and cannot be re-opened.
             expected = (expected_genesis_public_key_hex or
                         os.environ.get(
                             "UAOXXX_GENESIS_PUBLIC_KEY_HEX") or "")

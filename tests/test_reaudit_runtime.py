@@ -103,27 +103,21 @@ class TestNR1SingleWriter(unittest.TestCase):
                        UAOXXX_GENESIS_PUBLIC_KEY_HEX=
                        admin_key.public_key_hex,
                        UAOXXX_API_TOKEN="test-token-0123456789-abcdefghij-klmnop")
+            # N-05: deterministic under CPU load -- a genuinely
+            # free port (no fixed-port collision between parallel
+            # runs) and ONE server start (the old port-0-then-
+            # restart dance raced the state lock).
+            import socket as _socket
+            _s = _socket.socket(); _s.bind(("127.0.0.1", 0))
+            port = _s.getsockname()[1]; _s.close()
             proc = subprocess.Popen(
                 [sys.executable, "-m", "uaoxxx.cli", "serve",
-                 "--port", "0", "--state-path", state,
+                 "--port", str(port), "--state-path", state,
                  "--skip-kernel-lock", "--no-model"],
                 cwd=os.path.join(os.path.dirname(__file__), ".."),
                 env=env, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True)
             try:
-                # Port 0 is not announced usefully; use a fixed free
-                # port instead by restarting if needed.
-                proc.terminate()
-                proc.wait(timeout=10)
-                port = 18765
-                proc = subprocess.Popen(
-                    [sys.executable, "-m", "uaoxxx.cli", "serve",
-                     "--port", str(port), "--state-path", state,
-                     "--skip-kernel-lock", "--no-model"],
-                    cwd=os.path.join(os.path.dirname(__file__), ".."),
-                    env=env, stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT, text=True)
-
                 def http(path, method="GET", body=None):
                     req = urllib.request.Request(
                         f"http://127.0.0.1:{port}{path}",
@@ -132,17 +126,25 @@ class TestNR1SingleWriter(unittest.TestCase):
                         headers={"Authorization": "Bearer test-token-0123456789-abcdefghij-klmnop",
                                  "Content-Type": "application/json"})
                     try:
-                        with urllib.request.urlopen(req, timeout=10) as r:
+                        with urllib.request.urlopen(req, timeout=30) as r:
                             return r.status, json.loads(r.read())
                     except urllib.error.HTTPError as e:
                         return e.code, json.loads(e.read() or b"{}")
 
-                for _ in range(100):
+                # Generous deadline, fail fast if server died:
+                # under parallel mutation runs on 2 cores the old
+                # 10s window produced false failures (N-05).
+                code, st = None, None
+                deadline = time.time() + 120
+                while time.time() < deadline:
+                    if proc.poll() is not None:
+                        self.fail("serve process exited early rc="
+                                  f"{proc.returncode}")
                     try:
                         code, st = http("/api/status")
                         break
                     except Exception:
-                        time.sleep(0.1)
+                        time.sleep(0.2)
                 self.assertEqual(code, 200, st)
                 dep = st["deployment_id"]
                 ak, lk = admin_key, ActorKey()

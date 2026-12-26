@@ -33,7 +33,15 @@ jobs:
         run: PYTHONPATH=src:. python scripts/update_doc_numbers.py --check
       - name: Verify local weights manifest and bundle signature
         run: PYTHONPATH=src:. python scripts/verify_local_artifacts.py
+      - name: Kernel lock key matches owner variable
+        env:
+          UAOXXX_PINNED_KERNEL_KEY_HEX: ${{ vars.KERNEL_LOCK_PUBKEY }}
+        run: |
+          test -n "${{ vars.KERNEL_LOCK_PUBKEY }}"
+          PYTHONPATH=src python -c "import sys,uaoxxx.kernel_lock as k; sys.exit(0 if k.PINNED_KERNEL_LOCK_PUBLIC_KEY_HEX=='${{ vars.KERNEL_LOCK_PUBKEY }}' else 1)"
       - name: Release check (tests + kernel.lock + demo + benchmark smoke)
+        env:
+          UAOXXX_PINNED_KERNEL_KEY_HEX: ${{ vars.KERNEL_LOCK_PUBKEY }}
         run: bash release-check.sh
       - name: Coverage (reported, not gated)
         run: |

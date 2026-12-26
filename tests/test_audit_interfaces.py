@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Authority, Effect, Principal, canonical_json
-from uaoxxx.client import (ActorKey, enroll_principal,
+from uaoxxx.client import (run_capability_check, ActorKey, enroll_principal,
                            register_principal_with_authority, sign_request,
                            mature_capability)
 from uaoxxx.errors import MutationError, UnknownOutcomeError
@@ -51,7 +51,7 @@ def make_kernel(ops=("echo",), ceiling="R1", with_authority=True):
         item = k.inbox._items.get(f"internal:{op}")
         if item is not None and item.stage == "proposed":
             mature_capability(k, bob_key, bob, f"internal:{op}",
-                                resources=["r1"])
+                                resources=["r1"], test_evidence=run_capability_check(k, f"internal:{op}", ["r1"]))
     return k, key, p, auth
 
 def effect(op="echo", risk="R1", cost=0.0, params=None):
@@ -85,7 +85,8 @@ class TestIPC(unittest.TestCase):
     def test_i01_registered_authority_executes(self):
         k, key, _, _ = make_kernel()
         with ipc_server(k) as (server, sock):
-            c = KernelClient(sock, "alice", key, server.service_public_key_hex)
+            c = KernelClient(sock, "alice", key, server.service_public_key_hex,
+                                 deployment_id=k.deployment_id)
             resp = c.submit_effect("echo", {"msg": "hi"})
             self.assertEqual(resp["payload"]["status"], "executed")
             self.assertTrue(resp["service_signature_valid"])
@@ -96,7 +97,7 @@ class TestIPC(unittest.TestCase):
         before = len(k.audit.entries)
         with ipc_server(k) as (_, sock):
             payload = raw_ipc(sock, json.dumps(
-                build_signed_request(key, "alice", effect())).encode())
+                build_signed_request(key, "alice", effect(), deployment_id=k.deployment_id)).encode())
             self.assertEqual(payload["status"], "denied")
             self.assertIn("no authority registered", payload["reason"])
         self.assertEqual(k.adapters["mock"].executed, [])
@@ -109,7 +110,7 @@ class TestIPC(unittest.TestCase):
         with ipc_server(k) as (_, sock):
             req = build_signed_request(stranger, "mallory",
                                        Effect(uuid.uuid4().hex, "pay", "mallory",
-                                              None, {}, 0.0, "R1"))
+                                              None, {}, 0.0, "R1"), deployment_id=k.deployment_id)
             payload = raw_ipc(sock, json.dumps(req).encode())
             self.assertEqual(payload["status"], "denied")
         self.assertGreater(len(k.audit.entries), before)
@@ -118,13 +119,13 @@ class TestIPC(unittest.TestCase):
         k, key, _, _ = make_kernel(ops=("echo",))
         with ipc_server(k) as (_, sock):
             payload = raw_ipc(sock, json.dumps(
-                build_signed_request(key, "alice", effect("pay"))).encode())
+                build_signed_request(key, "alice", effect("pay"), deployment_id=k.deployment_id)).encode())
             self.assertEqual(payload["status"], "denied")
         self.assertEqual(k.adapters["mock"].executed, [])
 
     def test_i02_replay_same_signed_bytes_denied(self):
         k, key, _, _ = make_kernel()
-        raw = json.dumps(build_signed_request(key, "alice", effect())).encode()
+        raw = json.dumps(build_signed_request(key, "alice", effect(), deployment_id=k.deployment_id)).encode()
         with ipc_server(k) as (_, sock):
             first = raw_ipc(sock, raw)
             second = raw_ipc(sock, raw)
@@ -138,14 +139,14 @@ class TestIPC(unittest.TestCase):
     def test_i02_stale_request_denied(self):
         k, key, _, _ = make_kernel()
         req = build_signed_request(key, "alice", effect(),
-                                   issued_at=time.time() - 100_000)
+                                   issued_at=time.time() - 100_000, deployment_id=k.deployment_id)
         payload = SignedSubmitter(k).handle_request(req)
         self.assertEqual(payload["status"], "denied")
         self.assertIn("stale", payload["reason"])
 
     def test_i03_adapter_inside_signature(self):
         k, key, _, _ = make_kernel()
-        req = build_signed_request(key, "alice", effect(), adapter="mock")
+        req = build_signed_request(key, "alice", effect(), adapter="mock", deployment_id=k.deployment_id)
         req["adapter"] = "mcp"  # tamper after signing
         with ipc_server(k) as (_, sock):
             payload = raw_ipc(sock, json.dumps(req).encode())
@@ -154,14 +155,14 @@ class TestIPC(unittest.TestCase):
             # ...while a legitimately signed adapter choice is honoured
             # (mcp is allowed in the default lab context).
             ok = raw_ipc(sock, json.dumps(build_signed_request(
-                key, "alice", effect(), adapter="mcp")).encode())
+                key, "alice", effect(), adapter="mcp", deployment_id=k.deployment_id)).encode())
             self.assertEqual(ok["status"], "executed")
             self.assertEqual(ok["output"]["jsonrpc"], "2.0")
 
     def test_x01_ipc_bad_signature_denied(self):
         # Mutation killed: removing the IPC signature check.
         k, key, _, _ = make_kernel()
-        req = build_signed_request(key, "alice", effect())
+        req = build_signed_request(key, "alice", effect(), deployment_id=k.deployment_id)
         req["signature"] = "00" * 64
         with ipc_server(k) as (_, sock):
             payload = raw_ipc(sock, json.dumps(req).encode())
@@ -169,13 +170,13 @@ class TestIPC(unittest.TestCase):
         self.assertEqual(k.adapters["mock"].executed, [])
         # Wrong key entirely (valid signature, wrong signer) also denied.
         k2, _, _, _ = make_kernel()
-        req2 = build_signed_request(ActorKey(), "alice", effect())
+        req2 = build_signed_request(ActorKey(), "alice", effect(), deployment_id=k.deployment_id)
         self.assertEqual(SignedSubmitter(k2).handle_request(req2)["status"], "denied")
 
     def test_i04_non_finite_or_string_cost_denied(self):
         for bad_cost in ("nan", "inf", "-inf", True, -1, None):
             k, key, _, _ = make_kernel()
-            req = build_signed_request(key, "alice", effect())
+            req = build_signed_request(key, "alice", effect(), deployment_id=k.deployment_id)
             req["effect"]["cost"] = bad_cost
             req.pop("signature")
             req["signature"] = key.sign(canonical_json(req))  # validly signed, bad cost
@@ -200,7 +201,8 @@ class TestIPC(unittest.TestCase):
             try:
                 start = time.time()
                 c = KernelClient(sock, "alice", key,
-                                 server.service_public_key_hex, timeout=3)
+                                 server.service_public_key_hex, timeout=3,
+                                 deployment_id=k.deployment_id)
                 resp = c.submit_effect("echo", {})
                 self.assertEqual(resp["payload"]["status"], "executed")
                 self.assertLess(time.time() - start, 3)
@@ -218,11 +220,12 @@ class TestIPC(unittest.TestCase):
                              b"\x01\x00\x00\x00\x00\x00\x00\x00")
                 s.close()
             # Valid request, client vanishes without reading (BrokenPipe path).
-            raw = json.dumps(build_signed_request(key, "alice", effect())).encode()
+            raw = json.dumps(build_signed_request(key, "alice", effect(), deployment_id=k.deployment_id)).encode()
             s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             s.connect(sock); s.sendall(raw + b"\n"); s.close()
             time.sleep(0.2)
-            c = KernelClient(sock, "alice", key, server.service_public_key_hex)
+            c = KernelClient(sock, "alice", key, server.service_public_key_hex,
+                                 deployment_id=k.deployment_id)
             resp = c.submit_effect("echo", {})
             self.assertEqual(resp["payload"]["status"], "executed")
 
@@ -401,7 +404,7 @@ class TestHttpAdapters(unittest.TestCase):
                 k.shell.mutate(DEFAULT_CONTEXTS[1])  # company: http allowed
                 register_shell_adapters(k, http_base_url=stub.base)
                 e = effect()
-                sig = sign_request(key, e, "http")
+                sig = sign_request(key, e, "http", deployment_id=k.deployment_id)
                 r = k.gateway.submit(p, auth, e, "http", signature_hex=sig)
                 self.assertEqual(r.status, expected, mode)
                 self.assertEqual(len(stub.hits), 1)
@@ -452,7 +455,7 @@ class TestAPI(unittest.TestCase):
                 code, _ = http(port, "/api/audit/verify", token=bad)
                 self.assertEqual(code, 401, bad)
                 code, _ = http(port, "/api/submit", "POST", token=bad,
-                               body=build_signed_request(key, "alice", effect()))
+                               body=build_signed_request(key, "alice", effect(), deployment_id=k.deployment_id))
                 self.assertEqual(code, 401, bad)
             code, body = http(port, "/api/status", token="s3cret")
             self.assertEqual(code, 200)
@@ -462,13 +465,13 @@ class TestAPI(unittest.TestCase):
     def test_o01_submit_through_gateway_with_replay_protection(self):
         k, key, _, _ = make_kernel()
         with api_server(k) as (_, port):
-            req = build_signed_request(key, "alice", effect(params={"msg": "hi"}))
+            req = build_signed_request(key, "alice", effect(params={"msg": "hi"}), deployment_id=k.deployment_id)
             code, body = http(port, "/api/submit", "POST", token="s3cret", body=req)
             self.assertEqual((code, body["status"]), (200, "executed"))
             code, body = http(port, "/api/submit", "POST", token="s3cret", body=req)
             self.assertEqual((code, body["status"]), (403, "denied"))  # replay
             # Token alone authorises nothing: unsigned/forged effect denied.
-            forged = build_signed_request(ActorKey(), "alice", effect())
+            forged = build_signed_request(ActorKey(), "alice", effect(), deployment_id=k.deployment_id)
             code, body = http(port, "/api/submit", "POST", token="s3cret", body=forged)
             self.assertEqual((code, body["status"]), (403, "denied"))
         self.assertEqual(len(k.adapters["mock"].executed), 1)
@@ -477,7 +480,7 @@ class TestAPI(unittest.TestCase):
         k, key, _, _ = make_kernel(with_authority=False)
         with api_server(k) as (_, port):
             code, body = http(port, "/api/submit", "POST", token="s3cret",
-                              body=build_signed_request(key, "alice", effect("pay")))
+                              body=build_signed_request(key, "alice", effect("pay"), deployment_id=k.deployment_id))
             self.assertEqual((code, body["status"]), (403, "denied"))
 
     def test_o02_bind_from_env_and_explicit_param_wins(self):

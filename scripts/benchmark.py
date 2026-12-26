@@ -22,7 +22,7 @@ def main(n=2000):
     start = time.time()
     for _ in range(n):
         e = Effect(uuid.uuid4().hex, "echo", "alice", None, {}, 0, "R1")
-        sig = sign_request(key, e, "mock")
+        sig = sign_request(key, e, "mock", deployment_id=k.deployment_id)
         t0 = time.time()
         r = k.gateway.submit(alice, auth, e, "mock", signature_hex=sig)
         lat.append((time.time() - t0) * 1000)

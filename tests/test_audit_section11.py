@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from uaoxxx.approvals import approval_signing_message
 from uaoxxx.categories import Effect, Principal
-from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
+from uaoxxx.client import (run_capability_check, ActorKey, enroll_principal, grant_authority,
                            make_test_evidence, mature_capability,
                            sign_maturation, sign_request)
 from uaoxxx.errors import InboxError, ValidationError
@@ -78,7 +78,7 @@ class TestQ01SignedMaturation(unittest.TestCase):
         self.assertIn("Q-01", refusals[0].detail["why"])
         # Positive control: bob's real signature matures + audits digest.
         mature_capability(k, bob_key, bob, "internal:pay",
-                          resources=["r1"])
+                          resources=["r1"], test_evidence=run_capability_check(k, "internal:pay", ["r1"]))
         self.assertEqual(k.inbox.get("internal:pay").stage, "activated")
         matured = [e for e in k.audit.entries
                    if e.event == "capability_matured"][-1]
@@ -86,7 +86,7 @@ class TestQ01SignedMaturation(unittest.TestCase):
         self.assertTrue(matured.detail["maturation_nonce"])
         self.assertEqual(
             matured.detail["test_evidence"]["test_id"],
-            "caller-maturation-check")
+            "capability-check:internal:pay")
 
     def test_wrong_key_and_rescope_tamper_refused(self):
         k, _ak, alice_key, bob_key, _admin, _alice, bob, _auth = \
@@ -94,14 +94,17 @@ class TestQ01SignedMaturation(unittest.TestCase):
         nonce, exp = uuid.uuid4().hex, time.time() + 600
         stages = stages_of(k, "internal:pay")
         # Alice's key signing as bob; and bob signing r1 but presenting r2.
+        evidence = make_test_evidence("t", "ok")
         for key, presented in ((alice_key, ["r1"]), (bob_key, ["r2"])):
             sig = sign_maturation(key, "internal:pay", "pay", ["r1"],
                                   stages, approver_id="bob",
-                                  nonce=nonce, expires_at=exp)
+                                  nonce=nonce, expires_at=exp,
+                                  deployment_id=k.deployment_id,
+                                  test_evidence=evidence)
             with self.assertRaises(ValidationError):
                 k.mature_capability(
                     "internal:pay", bob, resources=presented,
-                    test_evidence=make_test_evidence("t", "ok"),
+                    test_evidence=evidence,
                     approver_signature_hex=sig, nonce=nonce,
                     expires_at=exp)
         self.assertEqual(k.inbox.get("internal:pay").stage, "proposed")
@@ -113,11 +116,14 @@ class TestQ01SignedMaturation(unittest.TestCase):
                 make_kernel(state_path=path)
             nonce, exp = uuid.uuid4().hex, time.time() + 600
             stages = stages_of(k, "internal:pay")
+            evidence = make_test_evidence("t", "ok")
             sig = sign_maturation(bob_key, "internal:pay", "pay", ["r1"],
                                   stages, approver_id="bob",
-                                  nonce=nonce, expires_at=exp)
+                                  nonce=nonce, expires_at=exp,
+                                  deployment_id=k.deployment_id,
+                                  test_evidence=evidence)
             kw = dict(resources=["r1"],
-                      test_evidence=make_test_evidence("t", "ok"),
+                      test_evidence=evidence,
                       approver_signature_hex=sig, nonce=nonce,
                       expires_at=exp)
             k.mature_capability("internal:pay", bob, **kw)
@@ -154,7 +160,9 @@ class TestQ03TestEvidence(unittest.TestCase):
         sig = sign_maturation(bob_key, "internal:pay", "pay", ["r1"],
                               stages_of(k, "internal:pay"),
                               approver_id="bob", nonce=nonce,
-                              expires_at=exp)
+                              expires_at=exp,
+                              deployment_id=k.deployment_id,
+                              test_evidence=evidence)
         return k.mature_capability(
             "internal:pay", bob, resources=["r1"],
             test_evidence=evidence, approver_signature_hex=sig,
@@ -192,7 +200,7 @@ class TestQ04MaturationGuards(unittest.TestCase):
         k, _ak, alice_key, _bk, _admin, alice, _bob, _auth = make_kernel()
         with self.assertRaises(ValidationError) as cm:
             mature_capability(k, alice_key, alice, "internal:pay",
-                              resources=["r1"])
+                              resources=["r1"], test_evidence=run_capability_check(k, "internal:pay", ["r1"]))
         self.assertIn("attested human", str(cm.exception))
         self.assertEqual(k.inbox.get("internal:pay").stage, "proposed")
 
@@ -203,7 +211,7 @@ class TestQ04MaturationGuards(unittest.TestCase):
             make_kernel(admin_human=True)
         with self.assertRaises(ValidationError) as cm:
             mature_capability(k, admin_key, admin, "internal:pay",
-                              resources=["r1"])
+                              resources=["r1"], test_evidence=run_capability_check(k, "internal:pay", ["r1"]))
         self.assertIn("genesis admin", str(cm.exception))
         self.assertEqual(k.inbox.get("internal:pay").stage, "proposed")
 
@@ -213,27 +221,27 @@ class TestGatewayResourceLessHighRisk(unittest.TestCase):
         k, _ak, alice_key, bob_key, _admin, alice, bob, auth = \
             make_kernel()
         mature_capability(k, bob_key, bob, "internal:pay",
-                          resources=["r1"])
+                          resources=["r1"], test_evidence=run_capability_check(k, "internal:pay", ["r1"]))
         e = Effect(uuid.uuid4().hex, "pay", "alice", None, {}, 5.0, "R3")
         sig = bob_key.sign(approval_signing_message(
-            e, "alice", "bob"))
+            e, "alice", "bob", deployment_id=k.deployment_id))
         ap = k.approvals.approve(e, alice, bob, signature_hex=sig)
         r = k.gateway.submit(
             alice, auth, e, "company",
             signature_hex=sign_request(alice_key, e, "company",
-                                       ap.approval_id),
+                                       ap.approval_id, deployment_id=k.deployment_id),
             approval_id=ap.approval_id)
         self.assertEqual(r.status, "denied")
         self.assertIn("capability", r.reason)
         # Same pay naming the approved resource executes.
         e2 = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {}, 5.0,
                     "R3")
-        sig2 = bob_key.sign(approval_signing_message(e2, "alice", "bob"))
+        sig2 = bob_key.sign(approval_signing_message(e2, "alice", "bob", deployment_id=k.deployment_id))
         ap2 = k.approvals.approve(e2, alice, bob, signature_hex=sig2)
         r2 = k.gateway.submit(
             alice, auth, e2, "company",
             signature_hex=sign_request(alice_key, e2, "company",
-                                       ap2.approval_id),
+                                       ap2.approval_id, deployment_id=k.deployment_id),
             approval_id=ap2.approval_id)
         self.assertEqual(r2.status, "executed")
 

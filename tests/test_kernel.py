@@ -1,7 +1,7 @@
 import os, sys, time, unittest, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import Authority, Capability, Effect, Evidence, Principal, canonical_json
-from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
+from uaoxxx.client import (run_capability_check, ActorKey, enroll_principal, grant_authority,
                            sign_request,
                            mature_capability, make_test_evidence)
 from uaoxxx.crypto import verify_ed25519, verify_sshsig
@@ -27,18 +27,20 @@ def make_kernel():
     k._bob_key = bob_key
     k.shell.context = ContextPack("company", "company", ["mock", "company"], ["echo", "read", "pay"])
     auth = grant_authority(k, admin_key, "alice", ["echo", "pay", "read"], resources=["r1"], risk_ceiling="R3")
-    mature_capability(k, bob_key, bob, "internal:pay", resources=["r1"])  # P-05/Q-01
+    mature_capability(k, bob_key, bob, "internal:pay", resources=["r1"], test_evidence=run_capability_check(k, "internal:pay", ["r1"]))  # P-05/Q-01
     # P-05: echo seeds activated only for internal:echo; bob re-scopes
     # it to r1 explicitly (recorded), as a deployment would.
-    mature_capability(k, bob_key, bob, "internal:echo", resources=["r1"])
+    mature_capability(k, bob_key, bob, "internal:echo", resources=["r1"], test_evidence=run_capability_check(k, "internal:echo", ["r1"]))
     return k, key, alice, bob, auth
 
 def approve_signed(k, e, alice, bob):
-    sig = k._bob_key.sign(approval_signing_message(e, alice.principal_id, bob.principal_id))
+    sig = k._bob_key.sign(approval_signing_message(e, alice.principal_id, bob.principal_id, deployment_id=k.deployment_id))
     return k.approvals.approve(e, alice, bob, signature_hex=sig)
 
-def signed(key, effect, adapter="mock", approval_id=None):
-    return sign_request(key, effect, adapter, approval_id)
+def signed(key, effect, adapter="mock", approval_id=None,
+           deployment_id=None):
+    return sign_request(key, effect, adapter, approval_id,
+                        deployment_id=deployment_id)
 
 class TestCategories(unittest.TestCase):
     def test_human_requires_identity(self):
@@ -110,7 +112,7 @@ class TestGateway(unittest.TestCase):
     def test_happy_path_signed(self):
         k, key, alice, bob, auth = make_kernel()
         e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {}, 0, "R1")
-        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
+        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "executed")
         self.assertTrue(k.audit.verify()[0])
     def test_bad_signature_denied(self):
@@ -121,29 +123,29 @@ class TestGateway(unittest.TestCase):
     def test_unknown_operation_fail_closed(self):
         k, key, alice, bob, auth = make_kernel()
         e = Effect(uuid.uuid4().hex, "launch_missiles", "alice", "r1", {}, 0, "R1")
-        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
+        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
     def test_no_authority_fail_closed(self):
         k, key, alice, bob, auth = make_kernel()
         e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {}, 0, "R1")
-        r = k.gateway.submit(alice, None, e, "mock", signature_hex=signed(key, e))
+        r = k.gateway.submit(alice, None, e, "mock", signature_hex=signed(key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
     def test_expired_authority_denied(self):
         k, key, alice, bob, auth = make_kernel()
         old = Authority("o", "alice", frozenset({"echo"}), frozenset(),
                         time.time() - 1, 10, 1, 10, "R3")
         e = Effect(uuid.uuid4().hex, "echo", "alice", None, {}, 0, "R1")
-        r = k.gateway.submit(alice, old, e, "mock", signature_hex=signed(key, e))
+        r = k.gateway.submit(alice, old, e, "mock", signature_hex=signed(key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
     def test_high_risk_requires_distinct_human_approval_single_use(self):
         k, key, alice, bob, auth = make_kernel()
         e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {"amt": 5}, 5, "R3")
-        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
+        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")  # no approval presented
         approval = approve_signed(k, e, alice, bob)
         r = k.gateway.submit(alice, auth, e, "mock",
                              signature_hex=signed(key, e, "mock",
-                                                  approval.approval_id),
+                                                  approval.approval_id, deployment_id=k.deployment_id),
                              approval_id=approval.approval_id)
         self.assertEqual(r.status, "executed")
         # single-use: replaying same approval on a fresh identical effect fails fingerprint/use
@@ -166,7 +168,7 @@ class TestGateway(unittest.TestCase):
         k.adapters["mock"] = MockAdapter(fail_mode="ambiguous")
         k.gateway.adapters = k.adapters
         e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {}, 0, "R1")
-        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
+        r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "unknown_outcome")
         with self.assertRaises(UnknownOutcomeError):
             k.reconciler.assert_retry_allowed(e)
@@ -183,7 +185,7 @@ class TestGateway(unittest.TestCase):
         k.gateway.max_active = 0
         e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {}, 0, "R1")
         with self.assertRaises(CapacityError):
-            k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e))
+            k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e, deployment_id=k.deployment_id))
 
 class TestAudit(unittest.TestCase):
     def test_chain_and_anchor_detect_tampering(self):

@@ -154,7 +154,7 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
                 # N-01: each attenuated link signed by parent owner (the
                 # principal); an expanded final link stays unsigned.
                 delegation_signatures = [
-                    sign_delegation_link(keys[principal.principal_id], par, ch)
+                    sign_delegation_link(keys[principal.principal_id], par, ch, deployment_id=kernel.deployment_id)
                     if (valid or idx < len(chain) - 2) else None
                     for idx, (par, ch) in enumerate(zip(chain, chain[1:]))]
 
@@ -182,7 +182,7 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
 
         sig = sign_request(keys[principal.principal_id], effect,
                            adapter_name, approval_id, delegation_chain,
-                           delegation_signatures)
+                           delegation_signatures, deployment_id=kernel.deployment_id)
         r = rng.random()
         signature_hex = sig if r < 0.9 else ("00" * 64 if r < 0.95 else None)
 
@@ -358,7 +358,7 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
                 # N-01: each attenuated link signed by parent owner (the
                 # principal); an expanded final link stays unsigned.
                 delegation_signatures = [
-                    sign_delegation_link(keys[principal.principal_id], par, ch)
+                    sign_delegation_link(keys[principal.principal_id], par, ch, deployment_id=kernel.deployment_id)
                     if (valid or idx < len(chain) - 2) else None
                     for idx, (par, ch) in enumerate(zip(chain, chain[1:]))]
         effect = Effect(f"broad-effect-{i:04d}", operation, principal.principal_id,
@@ -380,7 +380,7 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
                 approval_state = "self_approval_refused"
         sig = sign_request(keys[principal.principal_id], effect,
                            adapter_name, approval_id, delegation_chain,
-                           delegation_signatures)
+                           delegation_signatures, deployment_id=kernel.deployment_id)
         r = rng.random()
         signature_hex = sig if r < 0.93 else ("00" * 64 if r < 0.97 else None)
         ok_hist, tot_hist = history[principal.principal_id]

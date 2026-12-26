@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from uaoxxx.approvals import approval_signing_message
 from uaoxxx.categories import Authority, Capability, Effect, Principal
-from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
+from uaoxxx.client import (run_capability_check, ActorKey, enroll_principal, grant_authority,
                            sign_delegation_link, sign_request,
                            mature_capability)
 from uaoxxx.errors import ApprovalError, ValidationError
@@ -55,7 +55,7 @@ def make_kernel(state_path=None, context=COMPANY):
         k, admin_key, "alice", ["echo", "read", "write", "pay", "execute"],
         resources=["r1"], budget=1000.0, max_calls=1000, risk_ceiling="R3")
     for op in ("pay", "execute"):  # P-05 maturation by attested bob
-        mature_capability(k, bob_key, bob, f"internal:{op}", resources=["r1"])
+        mature_capability(k, bob_key, bob, f"internal:{op}", resources=["r1"], test_evidence=run_capability_check(k, f"internal:{op}", ["r1"]))
     return k, alice_key, bob_key, mallory_key, alice, bob, mallory, auth
 
 
@@ -67,7 +67,7 @@ def effect(op="echo", principal="alice", resource=None, cost=0.0, risk="R1",
 
 def approve(k, e, requester, approver, approver_key):
     sig = approver_key.sign(approval_signing_message(
-        e, requester.principal_id, approver.principal_id))
+        e, requester.principal_id, approver.principal_id, deployment_id=k.deployment_id))
     return k.approvals.approve(e, requester, approver, signature_hex=sig)
 
 
@@ -85,7 +85,7 @@ class TestN01SignedDelegation(unittest.TestCase):
         before = len(k.audit.entries)
         for sigs in (None, [], ["00" * 64],
                      # signed by mallory herself, not by alice (owner)
-                     [sign_delegation_link(mallory_key, auth, child)]):
+                     [sign_delegation_link(mallory_key, auth, child, deployment_id=k.deployment_id)]):
             e2 = effect("pay", principal="mallory", resource="r1", cost=5,
                         risk="R3")
             ap = approve(k, e2, mallory, bob, bob_key)
@@ -93,7 +93,7 @@ class TestN01SignedDelegation(unittest.TestCase):
                 mallory, child, e2, "company",
                 signature_hex=sign_request(mallory_key, e2, "company",
                                            ap.approval_id,
-                                           [auth, child], sigs),
+                                           [auth, child], sigs, deployment_id=k.deployment_id),
                 approval_id=ap.approval_id,
                 delegation_chain=[auth, child],
                 delegation_signatures=sigs)
@@ -107,7 +107,7 @@ class TestN01SignedDelegation(unittest.TestCase):
         child = k.gateway.delegation.delegate(
             auth, "mallory", operations=["pay"], resources=["r1"],
             budget=100.0, risk_ceiling="R3")
-        link_sig = sign_delegation_link(alice_key, auth, child)
+        link_sig = sign_delegation_link(alice_key, auth, child, deployment_id=k.deployment_id)
         e = effect("pay", principal="mallory", resource="r1", cost=5,
                    risk="R3")
         ap = approve(k, e, mallory, bob, bob_key)
@@ -115,7 +115,7 @@ class TestN01SignedDelegation(unittest.TestCase):
             mallory, child, e, "company",
             signature_hex=sign_request(mallory_key, e, "company",
                                        ap.approval_id, [auth, child],
-                                       [link_sig]),
+                                       [link_sig], deployment_id=k.deployment_id),
             approval_id=ap.approval_id, delegation_chain=[auth, child],
             delegation_signatures=[link_sig])
         self.assertEqual(r.status, "executed")
@@ -130,7 +130,7 @@ class TestN01SignedDelegation(unittest.TestCase):
             mallory, forged, e2, "company",
             signature_hex=sign_request(mallory_key, e2, "company",
                                        ap2.approval_id, [auth, forged],
-                                       [link_sig]),
+                                       [link_sig], deployment_id=k.deployment_id),
             approval_id=ap2.approval_id, delegation_chain=[auth, forged],
             delegation_signatures=[link_sig])
         self.assertEqual(r.status, "denied")
@@ -141,12 +141,12 @@ class TestN01SignedDelegation(unittest.TestCase):
         child = k.gateway.delegation.delegate(auth, "mallory",
                                               operations=["echo"],
                                               budget=10.0)
-        link_sig = sign_delegation_link(alice_key, auth, child)
+        link_sig = sign_delegation_link(alice_key, auth, child, deployment_id=k.deployment_id)
         e = effect(principal="bob")
         r = k.gateway.submit(
             bob, child, e, "mock",
             signature_hex=sign_request(bob_key, e, "mock", None,
-                                       [auth, child], [link_sig]),
+                                       [auth, child], [link_sig], deployment_id=k.deployment_id),
             delegation_chain=[auth, child],
             delegation_signatures=[link_sig])
         self.assertEqual(r.status, "denied")
@@ -195,7 +195,7 @@ class TestN02Enrollment(unittest.TestCase):
         ap = approve(k, e, alice, bob, bob_key)
         r = k.gateway.submit(
             alice, auth, e, "company",
-            signature_hex=sign_request(_ak, e, "company", ap.approval_id),
+            signature_hex=sign_request(_ak, e, "company", ap.approval_id, deployment_id=k.deployment_id),
             approval_id=ap.approval_id)
         self.assertEqual(r.status, "executed")
 
@@ -222,7 +222,7 @@ class TestN03DurableState(unittest.TestCase):
                                    budget=100.0, max_calls=1000,
                                    risk_ceiling="R3")
             e = effect(cost=60.0)
-            sig = sign_request(alice_key, e, "mock")
+            sig = sign_request(alice_key, e, "mock", deployment_id=k.deployment_id)
             r = k.gateway.submit(alice, auth, e, "mock", signature_hex=sig)
             self.assertEqual(r.status, "executed")
             k.close()
@@ -243,7 +243,7 @@ class TestN03DurableState(unittest.TestCase):
                               auth.max_depth, auth.max_calls, "R3")
             from uaoxxx.client import sign_authority, mature_capability
             k2.register_authority(
-                auth2, admin_signature_hex=sign_authority(k._admin_key, auth2))
+                auth2, admin_signature_hex=sign_authority(k._admin_key, auth2, deployment_id=k.deployment_id))
             # Replay of the exact same signed request: denied.
             r = k2.gateway.submit(alice2, auth2, e, "mock",
                                   signature_hex=sig)
@@ -253,14 +253,14 @@ class TestN03DurableState(unittest.TestCase):
             e2 = effect(cost=50.0)
             r = k2.gateway.submit(
                 alice2, auth2, e2, "mock",
-                signature_hex=sign_request(alice_key, e2, "mock"))
+                signature_hex=sign_request(alice_key, e2, "mock", deployment_id=k.deployment_id))
             self.assertEqual(r.status, "denied")
             self.assertIn("budget", r.reason)
             # Within remaining budget still executes.
             e3 = effect(cost=40.0)
             r = k2.gateway.submit(
                 alice2, auth2, e3, "mock",
-                signature_hex=sign_request(alice_key, e3, "mock"))
+                signature_hex=sign_request(alice_key, e3, "mock", deployment_id=k.deployment_id))
             self.assertEqual(r.status, "executed")
             k2.close()
 
@@ -279,7 +279,7 @@ class TestN03DurableState(unittest.TestCase):
             e = effect()
             self.assertEqual(k.gateway.submit(
                 alice, auth, e, "mock",
-                signature_hex=sign_request(key, e, "mock")).status,
+                signature_hex=sign_request(key, e, "mock", deployment_id=k.deployment_id)).status,
                 "executed")
             k.close()
             k2 = Kernel(state_path=state)
@@ -293,11 +293,11 @@ class TestN03DurableState(unittest.TestCase):
                               auth.resources, auth.expires_at, auth.budget,
                               auth.max_depth, auth.max_calls, "R3")
             k2.register_authority(
-                auth2, admin_signature_hex=sign_authority(admin_key, auth2))
+                auth2, admin_signature_hex=sign_authority(admin_key, auth2, deployment_id=k.deployment_id))
             e2 = effect()
             r = k2.gateway.submit(
                 alice2, auth2, e2, "mock",
-                signature_hex=sign_request(key, e2, "mock"))
+                signature_hex=sign_request(key, e2, "mock", deployment_id=k.deployment_id))
             self.assertEqual(r.status, "denied")
             self.assertIn("max_calls", r.reason)
             k2.close()
@@ -332,15 +332,15 @@ class TestN05InboxMandatory(unittest.TestCase):
                                 risk_ceiling="R3")
         e = effect("archive")
         r = k.gateway.submit(alice, aauth, e, "mock",
-                             signature_hex=sign_request(alice_key, e, "mock"))
+                             signature_hex=sign_request(alice_key, e, "mock", deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertIn("capability", r.reason)
         # Mature it through the inbox (distinct attested human approves).
         k.inbox.discover(Capability("cap-archive", "archive", "R1"), alice)
-        mature_capability(k, bob_key, bob, "cap-archive")
+        mature_capability(k, bob_key, bob, "cap-archive", test_evidence=run_capability_check(k, "cap-archive"))
         e2 = effect("archive")
         r = k.gateway.submit(alice, aauth, e2, "mock",
-                             signature_hex=sign_request(alice_key, e2, "mock"))
+                             signature_hex=sign_request(alice_key, e2, "mock", deployment_id=k.deployment_id))
         self.assertEqual(r.status, "executed")
 
     def test_cleared_inbox_denies_builtin_operation(self):
@@ -348,7 +348,7 @@ class TestN05InboxMandatory(unittest.TestCase):
         k.inbox._items.clear()  # no capabilities at all
         e = effect("write")
         r = k.gateway.submit(alice, auth, e, "mock",
-                             signature_hex=sign_request(alice_key, e, "mock"))
+                             signature_hex=sign_request(alice_key, e, "mock", deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertIn("capability", r.reason)
 
@@ -363,13 +363,13 @@ class TestN07GuardedChecks(unittest.TestCase):
         child = k.gateway.delegation.delegate(auth, "mallory",
                                               operations=["echo"],
                                               budget=10.0)
-        link_sig = sign_delegation_link(alice_key, auth, child)
+        link_sig = sign_delegation_link(alice_key, auth, child, deployment_id=k.deployment_id)
         # Present the ROOT authority with a chain whose head is the child.
         e = effect(principal="mallory")
         r = k.gateway.submit(
             mallory, auth, e, "mock",
             signature_hex=sign_request(mallory_key, e, "mock", None,
-                                       [auth, child], [link_sig]),
+                                       [auth, child], [link_sig], deployment_id=k.deployment_id),
             delegation_chain=[auth, child],
             delegation_signatures=[link_sig])
         self.assertEqual(r.status, "denied")
@@ -381,7 +381,7 @@ class TestN07GuardedChecks(unittest.TestCase):
                                       ["echo", "read"])  # no write
         e = effect("write")
         r = k.gateway.submit(alice, auth, e, "mock",
-                             signature_hex=sign_request(alice_key, e, "mock"))
+                             signature_hex=sign_request(alice_key, e, "mock", deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertIn("context", r.reason)
 
@@ -392,7 +392,7 @@ class TestN07GuardedChecks(unittest.TestCase):
         e = effect(principal="mallory")
         r = k.gateway.submit(
             mallory, auth, e, "mock",
-            signature_hex=sign_request(mallory_key, e, "mock"))
+            signature_hex=sign_request(mallory_key, e, "mock", deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertIn("does not belong", r.reason)
 
@@ -401,7 +401,7 @@ class TestN10RequestSignatureScope(unittest.TestCase):
     def test_adapter_swap_invalidates_signature(self):
         k, alice_key, _bk, _mk, alice, bob, mallory, auth = make_kernel()
         e = effect()
-        sig_for_mock = sign_request(alice_key, e, "mock")
+        sig_for_mock = sign_request(alice_key, e, "mock", deployment_id=k.deployment_id)
         r = k.gateway.submit(alice, auth, e, "company",
                              signature_hex=sig_for_mock)
         self.assertEqual(r.status, "denied")
@@ -411,7 +411,7 @@ class TestN10RequestSignatureScope(unittest.TestCase):
         k, alice_key, bob_key, _mk, alice, bob, mallory, auth = make_kernel()
         e = effect("pay", resource="r1", cost=5, risk="R3")
         ap = approve(k, e, alice, bob, bob_key)
-        sig_without_approval = sign_request(alice_key, e, "company")
+        sig_without_approval = sign_request(alice_key, e, "company", deployment_id=k.deployment_id)
         r = k.gateway.submit(alice, auth, e, "company",
                              signature_hex=sig_without_approval,
                              approval_id=ap.approval_id)
@@ -425,9 +425,9 @@ class TestN10RequestSignatureScope(unittest.TestCase):
         child = k.gateway.delegation.delegate(auth, "mallory",
                                               operations=["echo"],
                                               budget=10.0)
-        link_sig = sign_delegation_link(alice_key, auth, child)
+        link_sig = sign_delegation_link(alice_key, auth, child, deployment_id=k.deployment_id)
         e = effect(principal="mallory")
-        sig_without_chain = sign_request(mallory_key, e, "mock")
+        sig_without_chain = sign_request(mallory_key, e, "mock", deployment_id=k.deployment_id)
         r = k.gateway.submit(
             mallory, child, e, "mock", signature_hex=sig_without_chain,
             delegation_chain=[auth, child],

@@ -12,7 +12,7 @@ in the kernel registry for the authenticated principal; they never
 mint one (I-01), and these helpers never mutate a registry directly.
 """
 from __future__ import annotations
-import hashlib, time, uuid
+import hashlib, json, time, uuid
 from .categories import Authority, Effect, Principal, request_signing_message
 from .delegation import delegation_signing_message
 from .errors import CryptoError
@@ -95,30 +95,37 @@ def select_registered_authority(kernel, principal_id: str, operation: str,
     return candidates[0] if candidates else None
 
 def sign_enrollment(admin_key: ActorKey, principal: Principal,
-                    authority: Authority | None = None) -> str:
-    return admin_key.sign(enrollment_signing_message(principal, authority))
+                    authority: Authority | None = None,
+                    deployment_id: str | None = None) -> str:
+    return admin_key.sign(enrollment_signing_message(
+        principal, authority, deployment_id=deployment_id))
 
-def sign_authority(admin_key: ActorKey, authority: Authority) -> str:
-    return admin_key.sign(authority_signing_message(authority))
+def sign_authority(admin_key: ActorKey, authority: Authority,
+                   deployment_id: str | None = None) -> str:
+    return admin_key.sign(authority_signing_message(
+        authority, deployment_id=deployment_id))
 
 def sign_grant(admin_key: ActorKey, principal_id: str, operations,
                resources=(), budget=1000.0, expires_at=None, max_depth=3,
                max_calls=1000, risk_ceiling="R3", *,
-               authority_id: str, nonce: str) -> str:
-    """Admin signature over one exact grant (P-01): authority_id,
-    single-use nonce and absolute expires_at are all inside."""
+               authority_id: str, nonce: str,
+               deployment_id: str | None = None) -> str:
+    """Admin signature over one exact grant (P-01/R-01): deployment,
+    authority_id, single-use nonce and absolute expires_at inside."""
     return admin_key.sign(grant_signing_message(
         principal_id, operations, resources, budget, expires_at,
         max_depth, max_calls, risk_ceiling,
-        authority_id=authority_id, nonce=nonce))
+        authority_id=authority_id, nonce=nonce,
+        deployment_id=deployment_id))
 
 def enroll_principal(kernel, admin_key: ActorKey, principal: Principal,
                      authority: Authority | None = None) -> Principal:
     """Admin-signed enrollment (N-02); attests human_identity_id."""
     return kernel.register_principal(
         principal, authority,
-        enrollment_signature_hex=sign_enrollment(admin_key, principal,
-                                                 authority))
+        enrollment_signature_hex=sign_enrollment(
+            admin_key, principal, authority,
+            deployment_id=kernel.deployment_id))
 
 def grant_authority(kernel, admin_key: ActorKey, principal_id: str,
                     operations, resources=(), budget=1000.0, ttl=3600.0,
@@ -141,20 +148,26 @@ def grant_authority(kernel, admin_key: ActorKey, principal_id: str,
         admin_signature_hex=sign_grant(
             admin_key, principal_id, operations, resources, budget,
             expires_at, max_depth, max_calls, risk_ceiling,
-            authority_id=authority_id, nonce=nonce))
+            authority_id=authority_id, nonce=nonce,
+            deployment_id=kernel.deployment_id))
 
 def sign_delegation_link(parent_owner_key: ActorKey, parent: Authority,
-                         child: Authority) -> str:
-    """Parent owner signs one delegation link (N-01)."""
-    return parent_owner_key.sign(delegation_signing_message(parent, child))
+                         child: Authority,
+                         deployment_id: str | None = None) -> str:
+    """Parent owner signs one delegation link (N-01/R-01)."""
+    return parent_owner_key.sign(delegation_signing_message(
+        parent, child, deployment_id=deployment_id))
 
 def sign_request(key: ActorKey, effect: Effect, adapter_name: str = "mock",
                  approval_id: str | None = None, delegation_chain=None,
-                 delegation_signatures=None) -> str:
-    """Requester signature over the full request (N-10)."""
+                 delegation_signatures=None,
+                 deployment_id: str | None = None) -> str:
+    """Requester signature over the full request (N-10/R-01).
+    ``deployment_id`` must be the target kernel's (status() /
+    kernel.deployment_id); another deployment refuses it."""
     return key.sign(request_signing_message(
         effect, adapter_name, approval_id, delegation_chain,
-        delegation_signatures))
+        delegation_signatures, deployment_id=deployment_id))
 
 def register_principal_with_authority(kernel, principal: Principal,
                                       authority: Authority | None = None,
@@ -184,27 +197,68 @@ def make_test_evidence(test_id: str, result: bytes | str) -> dict:
             "result_sha256": hashlib.sha256(raw).hexdigest(),
             "recorded_at": time.time()}
 
+def run_capability_check(kernel, capability_id: str,
+                         resources=None) -> dict:
+    """Actually run the pre-maturation check and return its evidence
+    (R-02): verifies the capability exists in the inbox, its
+    operation has a kernel risk floor, the capability risk covers
+    that floor, and the scope being approved is explicit and not
+    "*".  The digest binds the check outcomes as run, not merely
+    the identifiers.  Raises ValueError if a check fails -- failed
+    checks produce no evidence."""
+    from .policy import OPERATION_MIN_RISK, RISK_LEVELS
+    item = kernel.inbox.get(capability_id)
+    cap = item.capability
+    scope = (sorted(set(resources)) if resources is not None
+             else sorted(cap.resources))
+    floor = kernel.policy.operation_min_risk.get(cap.operation) or \
+        OPERATION_MIN_RISK.get(cap.operation)
+    checks = {
+        "capability_present": True,
+        "operation": cap.operation,
+        "risk_floor_known": floor is not None,
+        "capability_risk_covers_floor": bool(
+            floor and RISK_LEVELS[cap.risk] >= RISK_LEVELS[floor]),
+        "scope_explicit_not_wildcard": "*" not in scope,
+        "stage_before": item.stage,
+    }
+    failed = [k for k, v in checks.items()
+              if k.endswith(("_known", "_floor", "_wildcard")) and not v]
+    if failed:
+        raise ValueError(
+            f"capability check failed for {capability_id}: {failed}")
+    result = json.dumps(checks, sort_keys=True).encode()
+    return make_test_evidence(
+        f"capability-check:{capability_id}", result)
+
 def sign_maturation(approver_key: ActorKey, capability_id: str,
                     operation: str, resources, stages, *,
                     approver_id: str, nonce: str,
-                    expires_at: float) -> str:
-    """Attested human approver signs one exact maturation (Q-01)."""
+                    expires_at: float,
+                    deployment_id: str | None = None,
+                    test_evidence: dict | None = None) -> str:
+    """Attested human approver signs one exact maturation
+    (Q-01/R-01/R-03): deployment and test evidence inside."""
     return approver_key.sign(maturation_signing_message(
         capability_id, operation, resources, stages,
-        approver_id=approver_id, nonce=nonce, expires_at=expires_at))
+        approver_id=approver_id, nonce=nonce, expires_at=expires_at,
+        deployment_id=deployment_id, test_evidence=test_evidence))
 
 def mature_capability(kernel, approver_key: ActorKey, approver: Principal,
                       capability_id: str, resources=None,
                       test_evidence: dict | None = None):
-    """Signed capability maturation (Q-01/Q-03).
+    """Signed capability maturation (Q-01/Q-03/R-02).
 
     Computes the stages to traverse and final scope from the kernel
     inbox, mints a single-use nonce + absolute expiry, signs with
-    the approver's real key, and presents signature + shaped test
-    evidence.  Without explicit ``test_evidence`` the caller (this
-    code's owner) asserts a named internal check whose digest binds
-    capability+scope+nonce; production callers should pass evidence
-    from their real test run via make_test_evidence."""
+    the approver's real key (deployment + evidence inside the
+    signature), and presents it.  ``test_evidence`` is REQUIRED
+    whenever the ``tested`` stage will be traversed: this helper
+    invents none (R-02).  Pass evidence from a check/test actually
+    run -- e.g. ``run_capability_check(kernel, capability_id,
+    resources)`` or ``make_test_evidence(name, real_result_bytes)``.
+    Re-scoping an already-activated capability traverses no tested
+    stage and needs no evidence."""
     from .inbox import NEXT_STAGE
     item = kernel.inbox.get(capability_id)
     final_resources = (sorted(set(resources)) if resources is not None
@@ -213,17 +267,20 @@ def mature_capability(kernel, approver_key: ActorKey, approver: Principal,
     while NEXT_STAGE.get(stage) is not None:
         stage = NEXT_STAGE[stage]
         stages.append(stage)
-    nonce, expires_at = uuid.uuid4().hex, time.time() + 3600
     if "tested" in stages and test_evidence is None:
-        test_evidence = make_test_evidence(
-            "caller-maturation-check",
-            f"{capability_id}|{item.capability.operation}|"
-            f"{final_resources}|{nonce}")
+        raise ValueError(
+            "mature_capability requires explicit test_evidence from "
+            "a check actually run (R-02); this helper invents none. "
+            "Pass run_capability_check(...) or make_test_evidence("
+            "name, real_result_bytes)")
+    nonce, expires_at = uuid.uuid4().hex, time.time() + 3600
     return kernel.mature_capability(
         capability_id, approver, resources=resources,
         test_evidence=test_evidence,
         approver_signature_hex=sign_maturation(
             approver_key, capability_id, item.capability.operation,
             final_resources, stages, approver_id=approver.principal_id,
-            nonce=nonce, expires_at=expires_at),
+            nonce=nonce, expires_at=expires_at,
+            deployment_id=kernel.deployment_id,
+            test_evidence=test_evidence if "tested" in stages else None),
         nonce=nonce, expires_at=expires_at)

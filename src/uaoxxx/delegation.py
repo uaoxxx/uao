@@ -27,7 +27,8 @@ from .categories import Authority, Principal, RISK_LEVELS, canonical_json
 from .crypto import verify_ed25519
 from .errors import DelegationError, ValidationError
 
-def delegation_signing_message(parent: Authority, child: Authority) -> bytes:
+def delegation_signing_message(parent: Authority, child: Authority,
+                               deployment_id: str | None = None) -> bytes:
     """Bytes the parent authority owner signs to create one link (N-01).
 
     Covers the whole child link: delegate (child principal), operations,
@@ -36,6 +37,7 @@ def delegation_signing_message(parent: Authority, child: Authority) -> bytes:
     anyone else -- in particular by the beneficiary themselves -- has
     no valid signature and is refused by the gateway."""
     return canonical_json({
+        "deployment_id": deployment_id,
         "delegation_link": {
             "parent_authority_id": parent.authority_id,
             "parent_principal_id": parent.principal_id,
@@ -151,7 +153,8 @@ class DelegationAuthority:
     def verify_signed_chain(self, chain: list[Authority],
                             signatures: list[str] | None,
                             principals: dict[str, Principal],
-                            expected_root: Authority | None = None) -> tuple[bool, str]:
+                            expected_root: Authority | None = None,
+                            deployment_id: str | None = None) -> tuple[bool, str]:
         """Rooted attenuation + every link signed by its parent owner.
 
         ``signatures[i]`` must be an Ed25519 signature by the registered
@@ -176,7 +179,9 @@ class DelegationAuthority:
                 return False, ("delegation parent has no registered key; "
                                "cannot verify link signature (fail closed)")
             if not verify_ed25519(signer.public_key_ed25519,
-                                  delegation_signing_message(parent, child),
+                                  delegation_signing_message(
+                                      parent, child,
+                                      deployment_id=deployment_id),
                                   signatures[i]):
                 return False, ("delegation link signature invalid: parent "
                                "owner did not sign this delegation (N-01)")

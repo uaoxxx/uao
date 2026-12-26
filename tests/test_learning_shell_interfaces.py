@@ -94,12 +94,14 @@ class TestInterfaces(unittest.TestCase):
             server = KernelServer(sock, k)
             server.start()
             try:
-                client = KernelClient(sock, "alice", key, server.service_public_key_hex)
+                client = KernelClient(sock, "alice", key, server.service_public_key_hex,
+                                 deployment_id=k.deployment_id)
                 resp = client.submit_effect("echo", {"msg": "hi"})
                 self.assertEqual(resp["payload"]["status"], "executed")
                 self.assertTrue(resp["service_signature_valid"])
                 # wrong key => denied
-                bad = KernelClient(sock, "alice", ActorKey(), server.service_public_key_hex)
+                bad = KernelClient(sock, "alice", ActorKey(), server.service_public_key_hex,
+                                 deployment_id=k.deployment_id)
                 resp2 = bad.submit_effect("echo", {})
                 self.assertEqual(resp2["payload"]["status"], "denied")
             finally:
@@ -133,7 +135,7 @@ class TestInterfaces(unittest.TestCase):
         alice = enroll_principal(k, admin_key, Principal("alice", "agent", "h-a", key.public_key_hex))
         auth = grant_authority(k, admin_key, "alice", ["echo"], risk_ceiling="R3")
         e = Effect(uuid.uuid4().hex, "echo", "alice", None, {}, 0, "R1")
-        sig = sign_request(key, e, "mock")
+        sig = sign_request(key, e, "mock", deployment_id=k.deployment_id)
         w = Worker(k.gateway); w.start()
         w.submit(alice, auth, e, "mock", signature_hex=sig)
         w.stop()
@@ -155,7 +157,7 @@ class TestInterfaces(unittest.TestCase):
             p = enroll_principal(k, admin_key, Principal(f"actor-{kind}", kind, hid, key.public_key_hex))
             auth = grant_authority(k, admin_key, p.principal_id, ["echo"], risk_ceiling="R3")
             e = Effect(uuid.uuid4().hex, "echo", p.principal_id, None, {}, 0, "R1")
-            sig = sign_request(key, e, "mock")
+            sig = sign_request(key, e, "mock", deployment_id=k.deployment_id)
             r = k.gateway.submit(p, auth, e, "mock", signature_hex=sig)
             self.assertEqual(r.status, "executed", kind)
 

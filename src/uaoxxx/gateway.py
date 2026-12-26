@@ -100,6 +100,9 @@ class ToolGateway:
         # principal_id -> attesting principal_id.
         self.admin_principal_id: str | None = None
         self.attested_by = attested_by
+        # R-01 deployment binding, wired by Kernel as a getter (the id
+        # may be derived from the genesis admin enrolled after boot).
+        self.deployment_id_getter = None
         self.last_anchor_error: str | None = None
         self._lock = threading.Lock()
         self._consumed_fingerprints: set[str] = set()
@@ -186,9 +189,11 @@ class ToolGateway:
             if not principal.public_key_ed25519:
                 return deny(1, "principal has no registered key; "
                                "keyless execution refused (N-04)")
-            msg = request_signing_message(effect, adapter_name, approval_id,
-                                          delegation_chain,
-                                          delegation_signatures)
+            msg = request_signing_message(
+                effect, adapter_name, approval_id, delegation_chain,
+                delegation_signatures,
+                deployment_id=(self.deployment_id_getter()
+                               if self.deployment_id_getter else None))
             if not signature_hex or not verify_ed25519(
                     principal.public_key_ed25519, msg, signature_hex):
                 return deny(1, "signature verification failed")
@@ -208,7 +213,9 @@ class ToolGateway:
                     return deny(2, "delegation beneficiary is not the requester")
                 ok, why = self.delegation.verify_signed_chain(
                     delegation_chain, delegation_signatures, self.principals,
-                    expected_root=root)
+                    expected_root=root,
+                    deployment_id=(self.deployment_id_getter()
+                                   if self.deployment_id_getter else None))
                 if not ok:
                     return deny(2, why)
                 usage_authorities = list(delegation_chain)

@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from uaoxxx.approvals import approval_signing_message
 from uaoxxx.categories import Authority, Capability, Effect, Principal
-from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
+from uaoxxx.client import (run_capability_check, ActorKey, enroll_principal, grant_authority,
                            sign_grant, sign_request,
                            mature_capability)
 from uaoxxx.errors import InboxError, ValidationError
@@ -52,7 +52,7 @@ def make_kernel(state_path=None, mature=True):
         resources=["r1"], budget=1000.0, max_calls=1000, risk_ceiling="R3")
     if mature:
         for op in ("pay", "execute"):
-            mature_capability(k, bob_key, bob, f"internal:{op}", resources=["r1"])
+            mature_capability(k, bob_key, bob, f"internal:{op}", resources=["r1"], test_evidence=run_capability_check(k, f"internal:{op}", ["r1"]))
     return k, admin_key, alice_key, bob_key, admin, alice, bob, auth
 
 
@@ -64,7 +64,7 @@ def effect(op="echo", principal="alice", resource=None, cost=0.0,
 
 def approve(k, e, requester, approver, approver_key):
     sig = approver_key.sign(approval_signing_message(
-        e, requester.principal_id, approver.principal_id))
+        e, requester.principal_id, approver.principal_id, deployment_id=k.deployment_id))
     return k.approvals.approve(e, requester, approver, signature_hex=sig)
 
 
@@ -74,7 +74,7 @@ class TestP01GrantSignatureReplay(unittest.TestCase):
         expires_at = time.time() + 3600
         sig = sign_grant(admin_key, "alice", ["echo"], [], 1000.0,
                          expires_at, 3, max_calls, "R3",
-                         authority_id=authority_id, nonce=nonce)
+                         authority_id=authority_id, nonce=nonce, deployment_id=k.deployment_id)
         kw = dict(resources=[], budget=1000.0, max_depth=3,
                   max_calls=max_calls, risk_ceiling="R3",
                   authority_id=authority_id, nonce=nonce,
@@ -92,12 +92,12 @@ class TestP01GrantSignatureReplay(unittest.TestCase):
         e = effect()
         self.assertEqual(k.gateway.submit(
             alice, auth, e, "mock",
-            signature_hex=sign_request(alice_key, e, "mock")).status,
+            signature_hex=sign_request(alice_key, e, "mock", deployment_id=k.deployment_id)).status,
             "executed")
         e2 = effect()
         self.assertEqual(k.gateway.submit(
             alice, auth, e2, "mock",
-            signature_hex=sign_request(alice_key, e2, "mock")).status,
+            signature_hex=sign_request(alice_key, e2, "mock", deployment_id=k.deployment_id)).status,
             "denied")  # max_calls exhausted
         before = len(k.authorities)
         for _ in range(3):
@@ -163,7 +163,7 @@ class TestP02AdminRequesterSeparation(unittest.TestCase):
             r = k.gateway.submit(
                 admin, admin_auth, e, "mock",
                 signature_hex=sign_request(admin_key, e, "mock",
-                                           approval_id),
+                                           approval_id, deployment_id=k.deployment_id),
                 approval_id=approval_id)
             self.assertEqual(r.status, "denied", op)
             self.assertIn("P-02", r.reason)
@@ -173,7 +173,7 @@ class TestP02AdminRequesterSeparation(unittest.TestCase):
         ap = approve(k, e, alice, bob, _bk)
         r = k.gateway.submit(
             alice, auth, e, "mock",
-            signature_hex=sign_request(_ak, e, "mock", ap.approval_id),
+            signature_hex=sign_request(_ak, e, "mock", ap.approval_id, deployment_id=k.deployment_id),
             approval_id=ap.approval_id)
         self.assertEqual(r.status, "executed")
 
@@ -193,7 +193,7 @@ class TestP02AdminRequesterSeparation(unittest.TestCase):
         r = k.gateway.submit(
             alice, auth, e, "mock",
             signature_hex=sign_request(alice_key, e, "mock",
-                                       ap.approval_id),
+                                       ap.approval_id, deployment_id=k.deployment_id),
             approval_id=ap.approval_id)
         self.assertEqual(r.status, "denied")
         self.assertIn("P-02", r.reason)
@@ -218,7 +218,7 @@ class TestP03GrantAuditTrail(unittest.TestCase):
                           "R1")
         from uaoxxx.client import sign_authority, mature_capability
         k.register_authority(
-            auth2, admin_signature_hex=sign_authority(admin_key, auth2))
+            auth2, admin_signature_hex=sign_authority(admin_key, auth2, deployment_id=k.deployment_id))
         self.assertIn("authority_registered",
                       [en.event for en in k.audit.entries])
         self.assertTrue(k.audit.verify()[0])
@@ -286,7 +286,7 @@ class TestP05InboxSeeding(unittest.TestCase):
         r = k.gateway.submit(
             alice, auth, e, "mock",
             signature_hex=sign_request(alice_key, e, "mock",
-                                       ap.approval_id),
+                                       ap.approval_id, deployment_id=k.deployment_id),
             approval_id=ap.approval_id)
         self.assertEqual(r.status, "denied")
         self.assertIn("no activated capability", r.reason)
@@ -302,13 +302,13 @@ class TestP05InboxSeeding(unittest.TestCase):
         with self.assertRaises(ValidationError):
             k.mature_capability("internal:pay", bob, resources=["*"])
         # Attested bob matures with exact scope; pay now executes.
-        mature_capability(k, bob_key, bob, "internal:pay", resources=["r1"])
+        mature_capability(k, bob_key, bob, "internal:pay", resources=["r1"], test_evidence=run_capability_check(k, "internal:pay", ["r1"]))
         e2 = effect("pay", resource="r1", cost=5, risk="R3")
         ap2 = approve(k, e2, alice, bob, bob_key)
         r = k.gateway.submit(
             alice, auth, e2, "mock",
             signature_hex=sign_request(alice_key, e2, "mock",
-                                       ap2.approval_id),
+                                       ap2.approval_id, deployment_id=k.deployment_id),
             approval_id=ap2.approval_id)
         self.assertEqual(r.status, "executed")
         self.assertIn("capability_matured",
@@ -333,7 +333,7 @@ class TestP06RegistryReadOnly(unittest.TestCase):
         e = effect(principal="evil")
         r = k.gateway.submit(
             evil, None, e, "mock",
-            signature_hex=sign_request(evil_key, e, "mock"))
+            signature_hex=sign_request(evil_key, e, "mock", deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
 
 

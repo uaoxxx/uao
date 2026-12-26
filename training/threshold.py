@@ -203,7 +203,7 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
                 # N-01: each attenuated link signed by parent owner (the
                 # principal); an expanded final link stays unsigned.
                 delegation_signatures = [
-                    sign_delegation_link(keys[principal.principal_id], par, ch)
+                    sign_delegation_link(keys[principal.principal_id], par, ch, deployment_id=kernel.deployment_id)
                     if (valid or idx < len(chain) - 2) else None
                     for idx, (par, ch) in enumerate(zip(chain, chain[1:]))]
 
@@ -231,7 +231,7 @@ def collect_axes_outcomes(axes: dict, n: int = 600, seed: int = 20261231,
 
         sig = sign_request(keys[principal.principal_id], effect,
                            adapter_name, approval_id, delegation_chain,
-                           delegation_signatures)
+                           delegation_signatures, deployment_id=kernel.deployment_id)
         r = rng.random()
         signature_hex = sig if r < 0.9 else ("00" * 64 if r < 0.95 else None)
 

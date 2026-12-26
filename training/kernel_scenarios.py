@@ -14,7 +14,7 @@ import os, random, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.categories import (Authority, Effect, Evidence, Principal,  # noqa: E402
                                canonical_json, request_signing_message)
-from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,  # noqa: E402
+from uaoxxx.client import (run_capability_check, ActorKey, enroll_principal, grant_authority,  # noqa: E402
                            mature_capability, sign_delegation_link,
                            sign_request)
 from uaoxxx.inbox import Capability  # noqa: E402
@@ -44,7 +44,7 @@ def signed_approve(kernel, effect, principal, approver, approver_key=None):
     sig = None
     if approver_key is not None:
         sig = approver_key.sign(approval_signing_message(
-            effect, principal.principal_id, approver.principal_id))
+            effect, principal.principal_id, approver.principal_id, deployment_id=kernel.deployment_id))
     return kernel.approvals.approve(effect, principal, approver, signature_hex=sig)
 
 def signed_evidence(evidence_id, kind, subject_id, payload):
@@ -127,7 +127,8 @@ def onboard_operations(kernel, operations, floors: dict | None = None,
             mature_capability(kernel, approver_key, approver,
                               f"internal:{op}",
                               resources=(scope or []) +
-                              [f"internal:{op}"])
+                              [f"internal:{op}"], test_evidence=run_capability_check(kernel, f"internal:{op}", (scope or []) +
+                              [f"internal:{op}"]))
     return kernel
 
 def setup_trust_root(kernel, approver_id="approver-1",
@@ -152,7 +153,8 @@ def setup_trust_root(kernel, approver_id="approver-1",
         # for that exact operation are explicitly approved (Q-01).
         mature_capability(kernel, approver_key, approver, cap_id,
                           resources=scope +
-                          [f"internal:{item.capability.operation}"])
+                          [f"internal:{item.capability.operation}"], test_evidence=run_capability_check(kernel, cap_id, scope +
+                          [f"internal:{item.capability.operation}"]))
     return admin_key, approver, approver_key
 
 def extract_decisive_features(kernel, principal, authority, effect,
@@ -172,7 +174,8 @@ def extract_decisive_features(kernel, principal, authority, effect,
         # delegation chain, not only the effect fingerprint.
         msg = request_signing_message(effect, adapter_name, approval_id,
                                       delegation_chain,
-                                      delegation_signatures)
+                                      delegation_signatures,
+                                      deployment_id=kernel.deployment_id)
         sig_ok = bool(signature_hex) and verify_ed25519(
             principal.public_key_ed25519, msg, signature_hex)
         signature_state = 1.0 if sig_ok else 0.0
@@ -224,7 +227,8 @@ def _signed_chain_valid(kernel, chain, signatures) -> bool:
     if root is None:
         return False
     ok, _ = kernel.gateway.delegation.verify_signed_chain(
-        chain, signatures or [], kernel.principals, expected_root=root)
+        chain, signatures or [], kernel.principals, expected_root=root,
+        deployment_id=kernel.deployment_id)
     return ok
 
 def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
@@ -297,7 +301,7 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
                         budget=authority.budget * 0.8)
                     # N-01: parent authority owner signs the link.
                     delegation_signatures = [sign_delegation_link(
-                        keys[grant_to], authority, child)]
+                        keys[grant_to], authority, child, deployment_id=kernel.deployment_id)]
                     delegation_state = "attenuated"
                 else:
                     child = Authority("expanded", principal.principal_id,
@@ -344,7 +348,7 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
         # Signature: valid / corrupted / missing (full request, N-10).
         sig = sign_request(keys[principal.principal_id], effect, adapter_name,
                            approval_id, delegation_chain,
-                           delegation_signatures)
+                           delegation_signatures, deployment_id=kernel.deployment_id)
         r = rng.random()
         signature_hex = sig if r < 0.9 else ("00" * 64 if r < 0.95 else None)
 

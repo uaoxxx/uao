@@ -207,11 +207,15 @@ class Effect:
 def request_signing_message(effect: "Effect", adapter_name: str = "mock",
                             approval_id: str | None = None,
                             delegation_chain=None,
-                            delegation_signatures=None) -> bytes:
-    """Bytes the requester signs (N-10): fingerprint + adapter +
-    approval_id + the full delegation chain and its link signatures.
-    Swapping adapter/approval/chain after signing invalidates it."""
+                            delegation_signatures=None,
+                            deployment_id: str | None = None) -> bytes:
+    """Bytes the requester signs (N-10/R-01): deployment_id +
+    fingerprint + adapter + approval_id + the full delegation chain
+    and its link signatures.  Swapping deployment/adapter/approval/
+    chain after signing invalidates it; a signature minted for one
+    deployment is refused by another."""
     return canonical_json({
+        "deployment_id": deployment_id,
         "fingerprint": effect.request_fingerprint(),
         "adapter": adapter_name,
         "approval_id": approval_id,

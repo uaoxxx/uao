@@ -9,7 +9,7 @@ from uaoxxx.approvals import ApprovalStore, approval_signing_message
 from uaoxxx.audit import AuditChain, ExternalAnchor
 from uaoxxx.categories import (Authority, Capability, Effect, Evidence,
                                Principal, canonical_json)
-from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,
+from uaoxxx.client import (run_capability_check, ActorKey, enroll_principal, grant_authority,
                            sign_delegation_link, sign_request,
                            mature_capability)
 from uaoxxx.crypto import verify_sshsig
@@ -52,19 +52,21 @@ def make_kernel(context=None, budget=1000.0, max_calls=1000):
     # P-05: R2/R3 built-ins seed proposed; bob (attested human,
     # distinct from discoverer/admin) matures pay/execute for r1.
     for op in ("pay", "execute"):
-        mature_capability(k, bob_key, bob, f"internal:{op}", resources=["r1"])
+        mature_capability(k, bob_key, bob, f"internal:{op}", resources=["r1"], test_evidence=run_capability_check(k, f"internal:{op}", ["r1"]))
     return k, alice_key, bob_key, carol_key, alice, bob, carol, auth
 
 def effect(op="echo", principal="alice", resource=None, cost=0.0, risk="R1",
            **kw):
     return Effect(uuid.uuid4().hex, op, principal, resource, {}, cost, risk, **kw)
 
-def sign(key, e, adapter="mock", approval_id=None, chain=None, sigs=None):
-    return sign_request(key, e, adapter, approval_id, chain, sigs)
+def sign(key, e, adapter="mock", approval_id=None, chain=None, sigs=None,
+         deployment_id=None):
+    return sign_request(key, e, adapter, approval_id, chain, sigs,
+                        deployment_id=deployment_id)
 
 def approve_signed(k, e, requester, approver, approver_key):
     sig = approver_key.sign(approval_signing_message(
-        e, requester.principal_id, approver.principal_id))
+        e, requester.principal_id, approver.principal_id, deployment_id=k.deployment_id))
     return k.approvals.approve(e, requester, approver, signature_hex=sig)
 
 class TestAuthenticationRegistry(unittest.TestCase):
@@ -90,7 +92,7 @@ class TestAuthenticationRegistry(unittest.TestCase):
                            evil_key.public_key_hex)
         e = effect()
         r = k.gateway.submit(forged, auth, e, "mock",
-                             signature_hex=sign(evil_key, e))
+                             signature_hex=sign(evil_key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertIn("registered", r.reason)
 
@@ -101,7 +103,7 @@ class TestAuthenticationRegistry(unittest.TestCase):
                                  frozenset(), time.time() + 3600, 100, 3,
                                  100, "R3")
         r = k.gateway.submit(alice, unregistered, e, "mock",
-                             signature_hex=sign(alice_key, e))
+                             signature_hex=sign(alice_key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         # Same authority_id, inflated budget: not the registered grant.
         tampered = Authority(auth.authority_id, "alice", auth.operations,
@@ -109,7 +111,7 @@ class TestAuthenticationRegistry(unittest.TestCase):
                              auth.max_depth, auth.max_calls, "R3")
         e2 = effect()
         r = k.gateway.submit(alice, tampered, e2, "mock",
-                             signature_hex=sign(alice_key, e2))
+                             signature_hex=sign(alice_key, e2, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
 
     def test_signature_mandatory_when_registered_key_exists(self):
@@ -123,7 +125,7 @@ class TestAuthenticationRegistry(unittest.TestCase):
         e3 = effect()
         self.assertEqual(k.gateway.submit(
             alice, auth, e3, "mock",
-            signature_hex=sign(alice_key, e3)).status, "executed")
+            signature_hex=sign(alice_key, e3, deployment_id=k.deployment_id)).status, "executed")
 
     def test_register_principal_with_authority_and_no_replacement(self):
         k = Kernel()
@@ -140,7 +142,7 @@ class TestAuthenticationRegistry(unittest.TestCase):
         enroll_principal(k, admin_key, p, auth)
         self.assertIn("auth-dave", k.authorities)
         e = effect(principal="dave")
-        r = k.gateway.submit(p, auth, e, "mock", signature_hex=sign(key, e))
+        r = k.gateway.submit(p, auth, e, "mock", signature_hex=sign(key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "executed")
         with self.assertRaises(ValidationError):
             k.register_principal(Principal("dave", "human", "human-other"))
@@ -154,11 +156,11 @@ class TestAuthenticationRegistry(unittest.TestCase):
             "alice-child", "agent", "human-alice", child_key.public_key_hex))
         child = k.gateway.delegation.delegate(auth, "alice-child",
                                               operations=["echo"], budget=10)
-        link_sig = sign_delegation_link(alice_key, auth, child)
+        link_sig = sign_delegation_link(alice_key, auth, child, deployment_id=k.deployment_id)
         e = effect(principal="alice-child")
         r = k.gateway.submit(child_p, child, e, "mock",
                              signature_hex=sign(child_key, e, chain=[auth, child],
-                                                sigs=[link_sig]),
+                                                sigs=[link_sig], deployment_id=k.deployment_id),
                              delegation_chain=[auth, child],
                              delegation_signatures=[link_sig])
         self.assertEqual(r.status, "executed")
@@ -170,7 +172,7 @@ class TestAuthenticationRegistry(unittest.TestCase):
         r = k.gateway.submit(child_p, child, e2, "mock",
                              signature_hex=sign(child_key, e2,
                                                 chain=[forged_root, child],
-                                                sigs=[link_sig]),
+                                                sigs=[link_sig], deployment_id=k.deployment_id),
                              delegation_chain=[forged_root, child],
                              delegation_signatures=[link_sig])
         self.assertEqual(r.status, "denied")
@@ -182,13 +184,13 @@ class TestRiskFloor(unittest.TestCase):
         k, alice_key, bob_key, _ck, alice, bob, _c, auth = make_kernel(COMPANY)
         e = effect("pay", resource="r1", cost=5, risk="R0")
         r = k.gateway.submit(alice, auth, e, "company",
-                             signature_hex=sign(alice_key, e, "company"))
+                             signature_hex=sign(alice_key, e, "company", deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertEqual(r.effective_risk, "R3")
         approval = approve_signed(k, e, alice, bob, bob_key)
         r = k.gateway.submit(alice, auth, e, "company",
                              signature_hex=sign(alice_key, e, "company",
-                                                approval.approval_id),
+                                                approval.approval_id, deployment_id=k.deployment_id),
                              approval_id=approval.approval_id)
         self.assertEqual(r.status, "executed")
         self.assertEqual(r.effective_risk, "R3")
@@ -207,7 +209,7 @@ class TestRiskFloor(unittest.TestCase):
         e = effect("launch_missiles")
         before = len(k.audit.entries)
         r = k.gateway.submit(alice, auth, e, "mock",
-                             signature_hex=sign(alice_key, e))
+                             signature_hex=sign(alice_key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertGreater(len(k.audit.entries), before)
         # Known-listed but no risk floor: still unknown to policy.
@@ -221,7 +223,7 @@ class TestRiskFloor(unittest.TestCase):
                               resources=["r1"], risk_ceiling="R1")
         e = effect("pay", resource="r1", cost=5, risk="R0")
         r = k.gateway.submit(alice, low, e, "company",
-                             signature_hex=sign(alice_key, e, "company"))
+                             signature_hex=sign(alice_key, e, "company", deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertIn("ceiling", r.reason)
 
@@ -304,7 +306,7 @@ class TestApprovalsSoD(unittest.TestCase):
         e = effect(principal="bob")
         before = len(k.audit.entries)
         r = k.gateway.submit(alice, auth, e, "mock",
-                             signature_hex=sign(alice_key, e))
+                             signature_hex=sign(alice_key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertGreater(len(k.audit.entries), before)
 
@@ -314,7 +316,7 @@ class TestReplayAndBounds(unittest.TestCase):
     def test_replay_executed_once_then_denied_audited(self):
         k, alice_key, _bk, _ck, alice, _b, _c, auth = make_kernel()
         e = effect()
-        sig = sign(alice_key, e)
+        sig = sign(alice_key, e, deployment_id=k.deployment_id)
         self.assertEqual(k.gateway.submit(alice, auth, e, "mock",
                                           signature_hex=sig).status, "executed")
         before = len(k.audit.entries)
@@ -327,10 +329,10 @@ class TestReplayAndBounds(unittest.TestCase):
     def test_idempotency_key_reuse_for_other_effect_denied(self):
         k, alice_key, _bk, _ck, alice, _b, _c, auth = make_kernel()
         e = effect()
-        k.gateway.submit(alice, auth, e, "mock", signature_hex=sign(alice_key, e))
+        k.gateway.submit(alice, auth, e, "mock", signature_hex=sign(alice_key, e, deployment_id=k.deployment_id))
         e2 = effect(idempotency_key=e.idempotency_key)
         r = k.gateway.submit(alice, auth, e2, "mock",
-                             signature_hex=sign(alice_key, e2))
+                             signature_hex=sign(alice_key, e2, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
 
     def test_max_calls_cumulative(self):
@@ -339,10 +341,10 @@ class TestReplayAndBounds(unittest.TestCase):
             e = effect()
             self.assertEqual(k.gateway.submit(
                 alice, auth, e, "mock",
-                signature_hex=sign(alice_key, e)).status, "executed")
+                signature_hex=sign(alice_key, e, deployment_id=k.deployment_id)).status, "executed")
         e = effect()
         r = k.gateway.submit(alice, auth, e, "mock",
-                             signature_hex=sign(alice_key, e))
+                             signature_hex=sign(alice_key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertIn("max_calls", r.reason)
 
@@ -350,16 +352,16 @@ class TestReplayAndBounds(unittest.TestCase):
         k, alice_key, _bk, _ck, alice, _b, _c, auth = make_kernel(budget=10.0)
         e = effect(cost=6.0)
         self.assertEqual(k.gateway.submit(alice, auth, e, "mock",
-                                          signature_hex=sign(alice_key, e)).status,
+                                          signature_hex=sign(alice_key, e, deployment_id=k.deployment_id)).status,
                          "executed")
         e2 = effect(cost=6.0)  # each fits alone; together they exceed
         r = k.gateway.submit(alice, auth, e2, "mock",
-                             signature_hex=sign(alice_key, e2))
+                             signature_hex=sign(alice_key, e2, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertIn("budget", r.reason)
         e3 = effect(cost=11.0)  # single request over budget
         r = k.gateway.submit(alice, auth, e3, "mock",
-                             signature_hex=sign(alice_key, e3))
+                             signature_hex=sign(alice_key, e3, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
 
 class TestFiniteNumbers(unittest.TestCase):
@@ -394,7 +396,7 @@ class TestFiniteNumbers(unittest.TestCase):
     def test_mutated_nan_cost_denied_and_audited(self):
         k, alice_key, _bk, _ck, alice, _b, _c, auth = make_kernel(budget=1.0)
         e = effect(cost=0.0)
-        sig = sign(alice_key, e)
+        sig = sign(alice_key, e, deployment_id=k.deployment_id)
         e.cost = math.nan  # mutate after construction/signing
         before = len(k.audit.entries)
         r = k.gateway.submit(alice, auth, e, "mock", signature_hex=sig)
@@ -458,7 +460,7 @@ class TestContextInboxAudit(unittest.TestCase):
         before = len(k.audit.entries)
         r = k.gateway.submit(alice, auth, e, "company",
                              signature_hex=sign(alice_key, e, "company",
-                                                approval.approval_id),
+                                                approval.approval_id, deployment_id=k.deployment_id),
                              approval_id=approval.approval_id)
         self.assertEqual(r.status, "denied")
         self.assertIn("context", r.reason)
@@ -467,7 +469,7 @@ class TestContextInboxAudit(unittest.TestCase):
         k.shell.context = COMPANY
         r = k.gateway.submit(alice, auth, e, "company",
                              signature_hex=sign(alice_key, e, "company",
-                                                approval.approval_id),
+                                                approval.approval_id, deployment_id=k.deployment_id),
                              approval_id=approval.approval_id)
         self.assertEqual(r.status, "executed")
 
@@ -478,19 +480,19 @@ class TestContextInboxAudit(unittest.TestCase):
         # capability would cover an unnamed effect, N-05).
         e = effect(capability_id="cap-echo")
         r = k.gateway.submit(alice, auth, e, "mock",
-                             signature_hex=sign(alice_key, e))
+                             signature_hex=sign(alice_key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
         self.assertIn("capability", r.reason)
         # Q-01/Q-02: signed, audited maturation by attested bob.
-        mature_capability(k, bob_key, bob, "cap-echo")
+        mature_capability(k, bob_key, bob, "cap-echo", test_evidence=run_capability_check(k, "cap-echo"))
         e2 = effect(capability_id="cap-echo")
         r = k.gateway.submit(alice, auth, e2, "mock",
-                             signature_hex=sign(alice_key, e2))
+                             signature_hex=sign(alice_key, e2, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "executed")
         # Naming a non-existent capability fails closed too.
         e3 = effect(capability_id="no-such-cap")
         r = k.gateway.submit(alice, auth, e3, "mock",
-                             signature_hex=sign(alice_key, e3))
+                             signature_hex=sign(alice_key, e3, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
 
     def test_every_refusal_audited(self):
@@ -499,15 +501,15 @@ class TestContextInboxAudit(unittest.TestCase):
         e = effect("pay", resource="r1", cost=5, risk="R3")  # no approval
         scenarios.append(lambda: k.gateway.submit(
             alice, auth, e, "company",
-            signature_hex=sign(alice_key, e, "company")))
+            signature_hex=sign(alice_key, e, "company", deployment_id=k.deployment_id)))
         e2 = effect()  # adapter outside context
         scenarios.append(lambda: k.gateway.submit(
-            alice, auth, e2, "mock", signature_hex=sign(alice_key, e2)))
+            alice, auth, e2, "mock", signature_hex=sign(alice_key, e2, deployment_id=k.deployment_id)))
         del k.gateway.adapters["company"]  # in context, but unknown adapter
         e3 = effect()
         scenarios.append(lambda: k.gateway.submit(
             alice, auth, e3, "company",
-            signature_hex=sign(alice_key, e3, "company")))
+            signature_hex=sign(alice_key, e3, "company", deployment_id=k.deployment_id)))
         for run in scenarios:
             before = len(k.audit.entries)
             self.assertEqual(run().status, "denied")
@@ -527,7 +529,7 @@ class TestContextInboxAudit(unittest.TestCase):
                                    risk_ceiling="R3")
             e = effect()
             k.gateway.submit(alice, auth, e, "mock",
-                             signature_hex=sign(key, e))
+                             signature_hex=sign(key, e, deployment_id=k.deployment_id))
             self.assertTrue(ExternalAnchor(path=path).verify_against(k.audit)[0])
             k.audit.entries = k.audit.entries[:-1]  # tail truncation
             self.assertTrue(k.audit.verify()[0])     # bare chain: consistent
@@ -541,7 +543,7 @@ class TestUnknownOutcome(unittest.TestCase):
         k.adapters["mock"] = MockAdapter(fail_mode="ambiguous")
         k.gateway.adapters = k.adapters
         e = effect()
-        sig = sign(alice_key, e)
+        sig = sign(alice_key, e, deployment_id=k.deployment_id)
         r = k.gateway.submit(alice, auth, e, "mock", signature_hex=sig)
         self.assertEqual(r.status, "unknown_outcome")
         before = len(k.audit.entries)
@@ -554,7 +556,7 @@ class TestUnknownOutcome(unittest.TestCase):
         k.adapters["mock"] = MockAdapter(fail_mode="ambiguous")
         k.gateway.adapters = k.adapters
         e = effect()
-        k.gateway.submit(alice, auth, e, "mock", signature_hex=sign(alice_key, e))
+        k.gateway.submit(alice, auth, e, "mock", signature_hex=sign(alice_key, e, deployment_id=k.deployment_id))
         # Self-declared verified=True is downgraded (A-02).
         claimed = Evidence("ev1", "receipt", e.effect_id, {}, verified=True)
         self.assertFalse(claimed.verified)
@@ -578,7 +580,7 @@ class TestUnknownOutcome(unittest.TestCase):
         k, alice_key, _bk, _ck, alice, _b, _c, auth = make_kernel()
         e = effect()
         r = k.gateway.submit(alice, auth, e, "mock",
-                             signature_hex=sign(alice_key, e))
+                             signature_hex=sign(alice_key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "executed")
         self.assertFalse(r.evidence.verified)
 
@@ -674,10 +676,10 @@ class TestLearningHardening(unittest.TestCase):
         k, alice_key, _bk, _ck, alice, _b, _c, auth = make_kernel()
         e = effect()
         r1 = k.gateway.submit(alice, auth, e, "mock",
-                              signature_hex=sign(alice_key, e))
+                              signature_hex=sign(alice_key, e, deployment_id=k.deployment_id))
         e2 = effect("pay", resource="r1", cost=5, risk="R3")  # context deny
         r2 = k.gateway.submit(alice, auth, e2, "mock",
-                              signature_hex=sign(alice_key, e2))
+                              signature_hex=sign(alice_key, e2, deployment_id=k.deployment_id))
         self.assertEqual((r1.status, r2.status), ("executed", "denied"))
         self.assertIsNone(k.learning.decision_accuracy())  # unmeasured
         self.assertIsNone(k.status()["decision_accuracy"])
@@ -741,7 +743,7 @@ class TestLearningHardening(unittest.TestCase):
         k, alice_key, bob_key, _ck, alice, bob, _c, auth = make_kernel()
         e = effect(risk="R0")
         self.assertEqual(k.gateway.submit(
-            alice, auth, e, "mock", signature_hex=sign(alice_key, e)).status,
+            alice, auth, e, "mock", signature_hex=sign(alice_key, e, deployment_id=k.deployment_id)).status,
             "executed")
         r = k.learning.observe("operation", "echo abused", "require approval",
                                "L1", "tighten", operation="echo")
@@ -749,13 +751,13 @@ class TestLearningHardening(unittest.TestCase):
         k.learning.activate(r.record_id)
         e2 = effect(risk="R0")
         denied = k.gateway.submit(alice, auth, e2, "mock",
-                                  signature_hex=sign(alice_key, e2))
+                                  signature_hex=sign(alice_key, e2, deployment_id=k.deployment_id))
         self.assertEqual(denied.status, "denied")
         self.assertIn("approval", denied.reason)
         approval = k.approvals.approve(e2, alice, bob)
         r2 = k.gateway.submit(alice, auth, e2, "mock",
                               signature_hex=sign(alice_key, e2, "mock",
-                                                 approval.approval_id),
+                                                 approval.approval_id, deployment_id=k.deployment_id),
                               approval_id=approval.approval_id)
         self.assertEqual(r2.status, "executed")
 

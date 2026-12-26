@@ -52,6 +52,17 @@ the approver's public Principal object approves nothing, there is
 no public unaudited ``inbox.advance`` path, and every maturation
 and refusal is audited with the signature digest.
 
+Deployment binding (R-01): every signature the kernel verifies --
+enrollment/attestation, authority registration, grants, delegation
+links, approvals, execution requests, capability maturation --
+covers this deployment's ``deployment_id``.  It is configured
+explicitly (``Kernel(deployment_id=...)`` / ``UAOXXX_DEPLOYMENT_ID``)
+or derived from the genesis admin's public key, and announced in
+``status()``.  A signature minted for another deployment (same
+human, same key, different genesis admin) is refused here.
+Signature expiry is capped (R-05): grant and maturation approvals
+expire at most ``MAX_SIGNATURE_TTL_SECONDS`` (7 days) out.
+
 Declared limits (Q-05/Q-06): the trust model has one root -- a
 genesis admin who enrolls a requester and a sock-puppet human can
 still complete an R3 flow; approver independence is only as real
@@ -92,27 +103,41 @@ def _principal_dict(p: Principal) -> dict:
             "human_identity_id": p.human_identity_id,
             "public_key_ed25519": p.public_key_ed25519}
 
+MAX_SIGNATURE_TTL_SECONDS = 7 * 24 * 3600  # R-05 expiry cap
+
+def derive_deployment_id(admin_public_key_hex: str) -> str:
+    """Deployment id derived from the genesis admin key (R-01)."""
+    return "dep-" + hashlib.sha256(
+        ("uaoxxx-deployment:" + admin_public_key_hex).encode()
+    ).hexdigest()[:32]
+
 def enrollment_signing_message(principal: Principal,
-                               authority: Authority | None = None) -> bytes:
+                               authority: Authority | None = None,
+                               deployment_id: str | None = None) -> bytes:
     """Bytes the admin signs to enroll a principal (+optional authority).
 
     Signing this attests the principal's fields, including any
-    human_identity_id, and the exact authority if one is carried."""
+    human_identity_id, and the exact authority if one is carried.
+    R-01: bound to ``deployment_id``."""
     return canonical_json({
+        "deployment_id": deployment_id,
         "enroll_principal": _principal_dict(principal),
         "authority_fingerprint": authority.authority_fingerprint()
         if authority is not None else None})
 
-def authority_signing_message(authority: Authority) -> bytes:
-    """Bytes the admin signs to register an authority (N-02)."""
+def authority_signing_message(authority: Authority,
+                              deployment_id: str | None = None) -> bytes:
+    """Bytes the admin signs to register an authority (N-02/R-01)."""
     return canonical_json({
+        "deployment_id": deployment_id,
         "register_authority": authority.authority_fingerprint(),
         "principal_id": authority.principal_id})
 
 def grant_signing_message(principal_id: str, operations, resources=(),
                           budget=1000.0, expires_at=None, max_depth=3,
                           max_calls=1000, risk_ceiling="R3", *,
-                          authority_id: str, nonce: str) -> bytes:
+                          authority_id: str, nonce: str,
+                          deployment_id: str | None = None) -> bytes:
     """Bytes the admin signs to grant one specific authority (P-01).
 
     The signature covers the exact ``authority_id`` being issued, a
@@ -127,6 +152,7 @@ def grant_signing_message(principal_id: str, operations, resources=(),
         raise ValidationError(
             "grant requires absolute expires_at (P-01)")
     return canonical_json({
+        "deployment_id": deployment_id,
         "grant_authority": {
             "authority_id": authority_id, "nonce": nonce,
             "principal_id": principal_id,
@@ -153,29 +179,40 @@ def default_state_path() -> str:
 def maturation_signing_message(capability_id: str, operation: str,
                                resources, stages, *,
                                approver_id: str, nonce: str,
-                               expires_at: float) -> bytes:
+                               expires_at: float,
+                               deployment_id: str | None = None,
+                               test_evidence: dict | None = None) -> bytes:
     """Bytes the attested human approver signs to mature a capability
-    (Q-01): exact capability/operation/resource scope, the stages
-    being traversed, a single-use nonce and an absolute expiry.
-    A captured signature cannot be replayed or re-scoped."""
+    (Q-01/R-01/R-03): deployment, exact capability/operation/resource
+    scope, the stages being traversed, the test evidence being
+    attested, a single-use nonce and an absolute expiry.  A captured
+    signature cannot be replayed, re-scoped, moved to another
+    deployment, or re-pointed at different evidence."""
     if not nonce:
         raise ValidationError("maturation requires a nonce (Q-01)")
     if expires_at is None:
         raise ValidationError(
             "maturation requires absolute expires_at (Q-01)")
     return canonical_json({
+        "deployment_id": deployment_id,
         "mature_capability": {
             "capability_id": capability_id, "operation": operation,
             "resources": sorted(resources), "stages": list(stages),
             "approver_id": approver_id, "nonce": nonce,
-            "expires_at": expires_at}})
+            "expires_at": expires_at,
+            "test_evidence": test_evidence}})
 
 class Kernel:
     abi = KERNEL_ABI
     def __init__(self, operations=DEFAULT_OPERATIONS,
                  anchor_path: str | None = None,
                  state_path: str | None = None,
-                 genesis_admin: Principal | None = None):
+                 genesis_admin: Principal | None = None,
+                 deployment_id: str | None = None):
+        # R-01: explicit deployment id wins (arg, then env); otherwise
+        # derived from the genesis admin key when enrolled.
+        self._deployment_id = deployment_id or \
+            os.environ.get("UAOXXX_DEPLOYMENT_ID") or None
         # Operations without a risk floor may be listed here, but policy
         # denies them as unknown until a floor is registered in
         # policy.operation_min_risk (fail closed, K-02).
@@ -225,6 +262,7 @@ class Kernel:
         self.state_store = GatewayStateStore(state_path) if state_path else None
         # Wire the live registries into every component that must
         # authenticate against them rather than trust the caller.
+        self.approvals.deployment_id_getter = lambda: self.deployment_id
         self.approvals.principals = self.principals
         self.approvals.attested_human_ids = self.attested_human_ids
         self.learning.principals = self.principals
@@ -239,10 +277,13 @@ class Kernel:
                                    anchor=self.anchor,
                                    state_store=self.state_store,
                                    attested_by=self.attested_by)
+        self.gateway.deployment_id_getter = lambda: self.deployment_id
         self.fingerprint = kernel_fingerprint()
-        self.audit.append("kernel_boot", "kernel", {"abi": self.abi,
-                                                    "fingerprint": self.fingerprint,
-                                                    "durable_state": bool(self.state_store)})
+        self.audit.append("kernel_boot", "kernel",
+                          {"abi": self.abi,
+                           "fingerprint": self.fingerprint,
+                           "deployment_id": self.deployment_id,
+                           "durable_state": bool(self.state_store)})
         self.anchor.anchor(self.audit)
         if genesis_admin is not None:
             self.register_principal(genesis_admin, genesis=True)
@@ -252,6 +293,19 @@ class Kernel:
         if self.state_store is not None:
             self.state_store.close()
             self.state_store = None
+
+    @property
+    def deployment_id(self) -> str | None:
+        """This deployment's signature-binding id (R-01): explicit
+        configuration, else derived from the genesis admin's key.
+        None only before genesis with no explicit id -- in which
+        state no signed enrollment/grant/etc. can verify anyway."""
+        if self._deployment_id:
+            return self._deployment_id
+        admin = self._admin()
+        if admin is not None and admin.public_key_ed25519:
+            return derive_deployment_id(admin.public_key_ed25519)
+        return None
 
     # -- read-only registry views (P-06) -------------------------------
     @property
@@ -333,7 +387,8 @@ class Kernel:
             raise ValidationError(
                 "genesis admin already enrolled; genesis is one-time (N-02)")
         self._verify_admin_signature(
-            enrollment_signing_message(principal, authority),
+            enrollment_signing_message(principal, authority,
+                                       deployment_id=self.deployment_id),
             enrollment_signature_hex, "enroll a principal")
         self._principals[principal.principal_id] = principal
         if principal.human_identity_id:
@@ -398,7 +453,9 @@ class Kernel:
         existing = self._authorities.get(authority.authority_id)
         if existing is not None and existing == authority:
             return existing
-        self._verify_admin_signature(authority_signing_message(authority),
+        self._verify_admin_signature(
+            authority_signing_message(authority,
+                                      deployment_id=self.deployment_id),
                                      admin_signature_hex,
                                      "register an authority")
         return self._register_authority_unchecked(
@@ -431,11 +488,17 @@ class Kernel:
                 "expires_at inside the admin signature (P-01); "
                 "use client.grant_authority to mint and sign them")
         expires_at = require_finite(expires_at, "expires_at")
+        if expires_at > time.time() + MAX_SIGNATURE_TTL_SECONDS:
+            raise ValidationError(
+                "grant expires_at beyond the 7-day signature expiry "
+                "cap (R-05); re-grant instead of signing far-future "
+                "authority")
         self._verify_admin_signature(
             grant_signing_message(principal_id, operations, resources,
                                   budget, expires_at, max_depth,
                                   max_calls, risk_ceiling,
-                                  authority_id=authority_id, nonce=nonce),
+                                  authority_id=authority_id, nonce=nonce,
+                                  deployment_id=self.deployment_id),
             admin_signature_hex, "grant an authority")
         sig_hash = hashlib.sha256(
             bytes.fromhex(admin_signature_hex)).hexdigest()
@@ -532,6 +595,9 @@ class Kernel:
                    "the public Principal object is not approval")
         if expires_at <= time.time():
             refuse("maturation approval expired (Q-01)")
+        if expires_at > time.time() + MAX_SIGNATURE_TTL_SECONDS:
+            refuse("maturation approval expires beyond the 7-day "
+                   "signature expiry cap (R-05)")
         if "tested" in stages:
             try:
                 validate_test_evidence(test_evidence)
@@ -540,7 +606,8 @@ class Kernel:
         message = maturation_signing_message(
             capability_id, item.capability.operation, final_resources,
             stages, approver_id=approver.principal_id, nonce=nonce,
-            expires_at=expires_at)
+            expires_at=expires_at, deployment_id=self.deployment_id,
+            test_evidence=test_evidence if "tested" in stages else None)
         if not verify_ed25519(approver.public_key_ed25519, message,
                               approver_signature_hex):
             refuse("maturation signature invalid for approver (Q-01)")
@@ -590,6 +657,7 @@ class Kernel:
                 "principals": len(self._principals),
                 "authorities": len(self._authorities),
                 "admin_principal_id": self.admin_principal_id,
+                "deployment_id": self.deployment_id,
                 "durable_state": bool(self.state_store),
                 "audit_entries": len(self.audit.entries),
                 "audit_ok": ok, "audit_detail": why,

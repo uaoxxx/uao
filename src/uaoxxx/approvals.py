@@ -34,8 +34,11 @@ from .errors import ApprovalError, ValidationError
 from .policy import effective_risk_for
 
 def approval_signing_message(effect: Effect, requester_principal_id: str,
-                             approver_principal_id: str) -> bytes:
+                             approver_principal_id: str,
+                             deployment_id: str | None = None) -> bytes:
+    # R-01: bound to one deployment; cross-deployment replay refused.
     return canonical_json({
+        "deployment_id": deployment_id,
         "approval_for_fingerprint": effect.request_fingerprint(),
         "requester_principal_id": requester_principal_id,
         "approver_principal_id": approver_principal_id})
@@ -71,6 +74,15 @@ class ApprovalStore:
         self.principals: dict[str, Principal] | None = None
         # principal_id -> attested human_identity_id, wired by Kernel.
         self.attested_human_ids: dict[str, str] | None = None
+        # R-01 deployment binding, wired by Kernel (getter because the
+        # id may be derived from the genesis admin enrolled later).
+        self.deployment_id: str | None = None
+        self.deployment_id_getter = None
+
+    def _deployment_id(self) -> str | None:
+        if self.deployment_id_getter is not None:
+            return self.deployment_id_getter()
+        return self.deployment_id
 
     def _check_attested(self, p: Principal, role: str) -> None:
         if self.attested_human_ids is None:
@@ -133,7 +145,8 @@ class ApprovalStore:
                 raise ApprovalError(
                     "approver without a registered key cannot approve R2+")
             msg = approval_signing_message(
-                effect, requester.principal_id, approver.principal_id)
+                effect, requester.principal_id, approver.principal_id,
+                deployment_id=self._deployment_id())
             if not signature_hex or not verify_ed25519(
                     approver.public_key_ed25519, msg, signature_hex):
                 raise ApprovalError("approval signature missing or invalid")
@@ -141,8 +154,10 @@ class ApprovalStore:
             # A presented signature must still be genuine.
             if not approver.public_key_ed25519 or not verify_ed25519(
                     approver.public_key_ed25519,
-                    approval_signing_message(effect, requester.principal_id,
-                                             approver.principal_id),
+                    approval_signing_message(
+                        effect, requester.principal_id,
+                        approver.principal_id,
+                        deployment_id=self._deployment_id()),
                     signature_hex):
                 raise ApprovalError("approval signature invalid")
         a = Approval(uuid.uuid4().hex, fingerprint,
@@ -210,7 +225,8 @@ class ApprovalStore:
             if not a.approver_public_key_ed25519 or not a.signature_hex:
                 raise ApprovalError("unsigned approval cannot authorise R2+")
             msg = approval_signing_message(
-                effect, a.requester_principal_id, a.approver_principal_id)
+                effect, a.requester_principal_id, a.approver_principal_id,
+                deployment_id=self._deployment_id())
             if not verify_ed25519(a.approver_public_key_ed25519, msg,
                                   a.signature_hex):
                 raise ApprovalError("approval signature does not verify")

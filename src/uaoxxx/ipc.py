@@ -80,10 +80,14 @@ def parse_request_json(raw: bytes) -> dict:
 def build_signed_request(key: ActorKey, principal_id: str, effect: Effect,
                          adapter: str = "mock", nonce: str | None = None,
                          issued_at: float | None = None,
-                         approval_id: str | None = None) -> dict:
-    """Build a fully-signed v2 request dict (used by client + API tests)."""
+                         approval_id: str | None = None,
+                         deployment_id: str | None = None) -> dict:
+    """Build a fully-signed v2 request dict (used by client + API tests).
+    R-01: deployment_id is inside the envelope and the effect
+    signature; another deployment refuses both."""
     req = {
         "v": PROTOCOL_VERSION,
+        "deployment_id": deployment_id,
         "principal_id": principal_id,
         "adapter": adapter,
         "nonce": nonce or uuid.uuid4().hex,
@@ -99,7 +103,7 @@ def build_signed_request(key: ActorKey, principal_id: str, effect: Effect,
             "capability_id": effect.capability_id,
         },
         "effect_signature": key.sign(request_signing_message(
-            effect, adapter, approval_id)),
+            effect, adapter, approval_id, deployment_id=deployment_id)),
     }
     if approval_id is not None:
         req["approval_id"] = approval_id
@@ -159,6 +163,10 @@ class SignedSubmitter:
             return self._deny(actor, "request must be a JSON object")
         if req.get("v") != PROTOCOL_VERSION:
             return self._deny(actor, f"unsupported protocol version {req.get('v')!r}")
+        if req.get("deployment_id") != self.kernel.deployment_id:
+            return self._deny(
+                actor, "deployment_id mismatch: request signed for "
+                       "another deployment (R-01)")
         principal_id = req.get("principal_id")
         if not isinstance(principal_id, str) or not principal_id:
             return self._deny(actor, "principal_id must be a non-empty string")
@@ -361,10 +369,14 @@ class KernelServer:
 class KernelClient:
     def __init__(self, socket_path: str, principal_id: str, key: ActorKey,
                  service_public_key_hex: str | None = None,
-                 timeout: float = 10.0):
+                 timeout: float = 10.0,
+                 deployment_id: str | None = None):
         self.socket_path, self.principal_id, self.key = socket_path, principal_id, key
         self.service_public_key_hex = service_public_key_hex
         self.timeout = timeout
+        # R-01: the target deployment's id (kernel status()); requests
+        # signed for another deployment are refused there.
+        self.deployment_id = deployment_id
     def submit_effect(self, operation: str, parameters: dict | None = None,
                       risk: str = "R1", adapter: str = "mock",
                       resource: str | None = None, cost: float = 0.0,
@@ -375,7 +387,8 @@ class KernelClient:
         effect = Effect(uuid.uuid4().hex, operation, self.principal_id, resource,
                         parameters or {}, float(cost), risk)
         req = build_signed_request(self.key, self.principal_id, effect,
-                                   adapter=adapter, approval_id=approval_id)
+                                   adapter=adapter, approval_id=approval_id,
+                                   deployment_id=self.deployment_id)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(self.timeout)
             s.connect(self.socket_path)

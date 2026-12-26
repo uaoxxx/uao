@@ -142,7 +142,13 @@ class CapabilityInbox:
     def _advance(self, capability_id: str, to_stage: str, actor: Principal,
                  evidence: dict | None = None) -> InboxItem:
         """Internal stage walk; only Kernel.mature_capability calls
-        this, after signature verification and with auditing."""
+        this, after signature verification and with auditing.
+        R-06 declared limit: the leading underscore is Python
+        privacy-by-convention, not a security boundary -- in-process
+        code can call this directly and activate without audit,
+        exactly as it can write kernel._principals (Q-06).  The
+        guarantee covers the public interface, not hostile code
+        already running inside the process."""
         item = self.get(capability_id)
         if to_stage not in STAGES:
             raise InboxError(f"unknown stage {to_stage!r}")
@@ -207,10 +213,22 @@ def validate_test_evidence(evidence) -> dict:
     if not isinstance(digest, str) or not _SHA256_HEX.match(digest):
         raise InboxError(
             "test evidence requires result_sha256 (64 hex) (Q-03)")
+    if digest == "0" * 64:
+        raise InboxError(
+            "test evidence result_sha256 is the zero digest; no test "
+            "result hashes to it (R-03)")
     recorded_at = evidence.get("recorded_at")
     if not isinstance(recorded_at, (int, float)) or \
             isinstance(recorded_at, bool) or \
             not math.isfinite(recorded_at):
         raise InboxError(
             "test evidence requires finite recorded_at (Q-03)")
+    if recorded_at <= 0:
+        raise InboxError(
+            "test evidence recorded_at must be a real timestamp, "
+            "not 0/negative (R-03)")
+    if recorded_at > time.time() + 3600:
+        raise InboxError(
+            "test evidence recorded_at is implausibly in the future "
+            "(R-03)")
     return evidence

@@ -197,7 +197,7 @@ class OperationalRecorder:
         if signature_hex is None and principal.principal_id in self._actor_keys:
             signature_hex = sign_request(
                 self._actor_keys[principal.principal_id], effect, adapter_name,
-                approval_id, delegation_chain, delegation_signatures)
+                approval_id, delegation_chain, delegation_signatures, deployment_id=self.kernel.deployment_id)
         kernel = self.kernel
         context_pack = context_pack or kernel.shell.context
         features = self._base_features(
@@ -564,7 +564,7 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227,
             except Exception:
                 approval_id = None
         sig = sign_request(keys[principal.principal_id], effect, adapter_name,
-                           approval_id)
+                           approval_id, deployment_id=kernel.deployment_id)
         r = rng.random()
         signature_hex = sig if r < 0.9 else ("00" * 64 if r < 0.95 else None)
         result = recorder.record_submit(

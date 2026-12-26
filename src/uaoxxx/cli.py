@@ -47,7 +47,7 @@ def _demo(state_path: str | None = None) -> dict:
     auth = grant_authority(k, admin_key, alice.principal_id, ["echo"],
                            risk_ceiling="R1")
     effect = Effect(uuid.uuid4().hex, "echo", alice.principal_id, None, {"msg": "hi"}, 0.0, "R1")
-    sig = sign_request(key, effect, "mock")
+    sig = sign_request(key, effect, "mock", deployment_id=k.deployment_id)
     r = k.gateway.submit(alice, auth, effect, "mock", signature_hex=sig)
     return {"result": r.status, "reason": r.reason, "output": r.output,
             "latency_ms": round(r.latency_ms, 3), "status": k.status()}

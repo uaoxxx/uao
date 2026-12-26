@@ -7,6 +7,11 @@ too few replay samples, a failed replay, or — for a *relax* step —
 decision accuracy that is unmeasured or below the floor all reject the
 step.  Tightening is the safe direction and is not blocked by low or
 missing accuracy data, but it is still blocked by a failing replay.
+R6 round-2 H-04: a scoped tighten of a free operation flips every
+recorded accept (rate 1.0 by construction), so it may pass the rate
+gate only on labelled outcome evidence (>=10 labelled relevant
+decisions, >=3 incorrect accepts; learning.ShadowReplay) -- never
+on unlabelled volume, and never for relax or unscoped tightens.
 """
 from __future__ import annotations
 import time, uuid
@@ -71,7 +76,17 @@ class GateCriteria:
                 reasons.append("shadow replay did not pass")
             if record.replay["samples"] < self.min_samples:
                 reasons.append(f"replay samples {record.replay['samples']} < {self.min_samples}")
-            if record.replay["change_rate"] > self.max_change_rate:
+            if record.replay["change_rate"] > self.max_change_rate \
+                    and not (record.action == "tighten"
+                             and record.operation is not None
+                             and record.replay.get(
+                                 "evidence_backed_tighten")):
+                # R6 round-2 H-04: a scoped tighten backed by
+                # labelled outcome evidence (>=10 labelled
+                # relevant, >=3 incorrect accepts, computed in
+                # ShadowReplay) is not blocked by the rate alone
+                # -- flipping free accepts is its intended effect.
+                # Everything else keeps the plain rate gate.
                 reasons.append("change rate above gate")
         # Accuracy from later outcomes (K-13): prefer the learning
         # registry's measured value; fall back to a recorded metric.

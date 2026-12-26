@@ -116,23 +116,27 @@ class TestLearningEvolution(unittest.TestCase):
 
     def test_h04_signed_activation_changes_policy(self):
         k, ak, bk, _ck, alice, bob, _c, auth = make_kernel()
-        # Seed recorded decisions: echo accepts WITH approval
-        # (relevant replay samples that a tighten does not flip),
-        # plus failing echo decisions labelled by bob.  Re-audit
-        # N-03: the previous version seeded 12 unrelated "read"
-        # decisions to dilute the change rate from 1.0 to 0.2 --
-        # exactly the gate defect; relevant samples must be echo.
+        # R6 round-2 H-04: NO seeded decisions.  The previous
+        # version seeded 12 echo accepts WITH approval -- a
+        # history the gateway never produces for a free
+        # operation, and the only way the old rate gate passed.
+        # Now: 12 REAL echo executions, bob labels 9 success +
+        # 3 failure via the official signed outcome path; the
+        # evidence-backed scoped-tighten gate (>=10 labelled
+        # relevant, >=3 incorrect accepts) passes at rate 1.0.
+        decision_ids = []
         for _ in range(12):
-            k.learning.record_decision("accept", "echo",
-                                       principal_id="alice",
-                                       approval_present=True)
-        for _ in range(3):
             r = submit(k, alice, auth, ak, effect())
             self.assertEqual(r.status, "executed", r.reason)
-            p = build_outcome_payload(bk, bob, r.decision_id,
-                                      "failure", k.deployment_id)
+            decision_ids.append(r.decision_id)
+        for did, outcome in ([(d, "success")
+                              for d in decision_ids[:9]]
+                             + [(d, "failure")
+                                for d in decision_ids[9:]]):
+            p = build_outcome_payload(bk, bob, did, outcome,
+                                      k.deployment_id)
             k.record_later_outcome_signed(
-                r.decision_id, "failure", bob, p["signature_hex"],
+                did, outcome, bob, p["signature_hex"],
                 p["nonce"], p["issued_at"])
         steps = [s for s in k.evolution.steps if s.status == "proposed"]
         self.assertTrue(steps, "outcome path must propose evolution")

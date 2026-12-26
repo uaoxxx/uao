@@ -310,6 +310,25 @@ def verify_published_bundle(out: str,
             entries = [{"path": v.get("path"), "sha256": v.get("sha256")}
                        for v in entries.values()]
         wm_mismatches = []
+        # Re-audit N-05: the manifest must cover EVERY weights file
+        # present; an uncovered weights file is a stale manifest,
+        # not a pass.
+        covered = {entry.get("path") for entry in entries
+                   if isinstance(entry, dict)}
+        for role in ("orchestrator", "domestic_model"):
+            role_dir = os.path.join(model_dir, role)
+            for dirpath, _dirs, files in os.walk(role_dir):
+                for name in files:
+                    if name != "weights.json":
+                        continue
+                    rel = os.path.relpath(
+                        os.path.join(dirpath, name), model_dir)
+                    if rel not in covered:
+                        wm_mismatches.append({
+                            "path": rel,
+                            "problem": "weights file present but not "
+                                       "covered by weights_manifest "
+                                       "(stale manifest, N-05)"})
         for entry in entries:
             rel, expected = entry.get("path"), entry.get("sha256")
             fpath = os.path.join(model_dir, rel or "")
@@ -405,15 +424,90 @@ def verify_published_bundle(out: str,
         remeasure = _load_json(remeasure_path)
         sig_ok = verify_signed_dict(remeasure,
                                     pinned_public_key_hex=pinned)
+        # Re-audit N-05: every published_weights_sha256 recorded
+        # in the signed report must match the weights file now in
+        # the bundle.  Editing a published weights file (e.g. the
+        # M-17 decision_threshold correction) without regenerating
+        # + re-signing the report left 3 stale fingerprints while
+        # this verifier still passed; that is now a failure.
+        fingerprint_mismatches = []
+        training = remeasure.get("training") or {}
+        for candidate, info in sorted(training.items()):
+            comparison = (info or {}).get(
+                "vs_published_candidate_weights") or {}
+            for role, row in sorted(comparison.items()):
+                expected = (row or {}).get("published_weights_sha256")
+                rel = (f"{role}/candidates/{candidate}/weights.json")
+                fpath = os.path.join(model_dir, rel)
+                if not expected or not os.path.exists(fpath):
+                    fingerprint_mismatches.append({
+                        "path": rel,
+                        "problem": "remeasure report fingerprint "
+                                   "missing or weights file missing "
+                                   "(N-05)"})
+                    continue
+                with open(fpath, "rb") as f:
+                    actual = _sha256_bytes(f.read())
+                if actual != expected:
+                    fingerprint_mismatches.append({
+                        "path": rel,
+                        "problem": "stale published_weights_sha256 "
+                                   "in signed remeasure report "
+                                   "(N-05): regenerate and re-sign "
+                                   "the report after any weights "
+                                   "correction",
+                        "expected": expected, "actual": actual})
+        # M-17 consistency: candidate weights thresholds must equal
+        # the thresholds the report's gate evaluated.
+        threshold_mismatches = []
+        gate = remeasure.get("promotion_gate") or {}
+        for candidate, g in sorted(gate.items()):
+            for role, threshold in sorted(
+                    ((g or {}).get("decision_thresholds")
+                     or {}).items()):
+                rel = f"{role}/candidates/{candidate}/weights.json"
+                fpath = os.path.join(model_dir, rel)
+                if not os.path.exists(fpath):
+                    continue
+                actual_threshold = _load_json(fpath).get(
+                    "decision_threshold")
+                if actual_threshold != threshold:
+                    threshold_mismatches.append({
+                        "path": rel,
+                        "problem": "decision_threshold in weights "
+                                   "file differs from the threshold "
+                                   "the remeasure gate evaluated "
+                                   "(M-17)",
+                        "expected": threshold,
+                        "actual": actual_threshold})
         checks["remeasure_4_6_report"] = {
             "signature_valid": sig_ok,
             "gate_passing_candidates":
                 remeasure.get("gate_passing_candidates"),
-            "latest_decision": remeasure.get("latest_decision")}
+            "latest_decision": remeasure.get("latest_decision"),
+            "published_weights_fingerprint_mismatches":
+                fingerprint_mismatches,
+            "decision_threshold_mismatches": threshold_mismatches}
+        mismatches += fingerprint_mismatches + threshold_mismatches
         if not sig_ok:
             mismatches.append({
                 "path": "manifests/remeasure_4_6_report.json",
                 "problem": "signature invalid or not by pinned key"})
+        # promotion.json must point at THIS report file, by hash.
+        if os.path.exists(promo_path):
+            promo_obj = _load_json(promo_path)
+            recorded = promo_obj.get("remeasure_report_sha256")
+            if recorded:
+                with open(remeasure_path, "rb") as f:
+                    actual_report_sha = _sha256_bytes(f.read())
+                if recorded != actual_report_sha:
+                    mismatches.append({
+                        "path": "manifests/promotion.json",
+                        "problem": "remeasure_report_sha256 does not "
+                                   "match the remeasure report in "
+                                   "the bundle (stale pointer, N-05)",
+                        "expected": recorded,
+                        "actual": actual_report_sha})
         latest_present = any(
             os.path.exists(os.path.join(model_dir, role, "latest",
                                         "weights.json"))
@@ -492,6 +586,35 @@ def verify_published_bundle(out: str,
         pub = _load_json(pub_path)
         hf_root = os.path.dirname(os.path.abspath(model_dir))
         pub_mismatches = []
+        # Re-audit N-05: every file present in the tree must be
+        # covered by the signed files map (except this manifest
+        # itself); an uncovered file means the signature attests
+        # to a different tree than the one being verified.  Only
+        # model/ is walked when verifying a model-only copy (the
+        # HF model repo layout), model/+dataset/ for a local tree.
+        covered = set((pub.get("files") or {}).keys())
+        walk_roots = ([model_dir]
+                      if os.path.basename(os.path.abspath(model_dir))
+                      == "model" else [])
+        dataset_sibling = os.path.join(hf_root, "dataset")
+        if os.path.isdir(dataset_sibling):
+            walk_roots.append(dataset_sibling)
+        for walk_root in walk_roots:
+            for dirpath, _dirs, files in os.walk(walk_root):
+                for name in files:
+                    rel = os.path.relpath(
+                        os.path.join(dirpath, name), hf_root)
+                    if rel == os.path.join(
+                            "model", "manifests",
+                            "published_bundle_signature.json"):
+                        continue
+                    if rel not in covered:
+                        pub_mismatches.append({
+                            "path": rel,
+                            "problem": "file present but not covered "
+                                       "by published_bundle_signature "
+                                       "(stale bundle signature, "
+                                       "N-05)"})
         for rel, expected in sorted((pub.get("files") or {}).items()):
             fpath = os.path.join(hf_root, rel)
             if not os.path.exists(fpath):
@@ -669,7 +792,8 @@ def promote_to_latest(approval: dict | None, candidate: str = CANDIDATE_ID,
                       evaluation_records: list | None = None,
                       gate_metrics=None,
                       signed_owner_exception: dict | None = None,
-                      require_promotion_gate: bool = False) -> dict:
+                      require_promotion_gate: bool = False,
+                      pinned_public_key_hex: str | None = None) -> dict:
     """Local, honest promotion (T-01/T-02): copy a signed candidate's
     weights to <role>/latest/weights.json and write a signed
     promotion manifest, gated on svvvuy approval or a documented owner
@@ -720,14 +844,28 @@ def promote_to_latest(approval: dict | None, candidate: str = CANDIDATE_ID,
         raise PromotionRefused(
             f"promotion refused: no signed bundle manifest covers "
             f"{candidate} weights (unsigned candidates cannot be promoted)")
-    # Local promotion verifies the candidate bundle against the
-    # operator signing key explicitly supplied for this promotion;
-    # published-bundle verification defaults to the code pin.
-    from .signing import public_key_hex as _pub_hex
-    check = verify_bundle(
-        out_root, cycle,
-        pinned_public_key_hex=(_pub_hex(signing_key_path)
-                               if signing_key_path else None))
+    # Re-audit N-14: verification binds to the trust root -- the
+    # code-pinned training key by default, or an explicitly
+    # supplied pinned_public_key_hex for a local bundle -- NEVER
+    # to whatever key the promoter presents for signing.  The
+    # previous code verified the bundle against the promoter's
+    # own signing key, which is self-consistency, not trust: a
+    # substituted bundle signed by a substituted key verified
+    # cleanly at promotion time.  The signing key must also BE
+    # the pinned key, so the promotion manifest it signs is
+    # verifiable against the same trust root.
+    pinned = pinned_public_key_hex or PINNED_TRAINING_PUBLIC_KEY_HEX
+    if signing_key_path:
+        from .signing import public_key_hex as _pub_hex
+        if _pub_hex(signing_key_path) != pinned:
+            raise PromotionRefused(
+                "promotion refused: signing key is not the pinned "
+                "trust-root key (code pin by default; pass "
+                "pinned_public_key_hex explicitly for a local "
+                "bundle) -- a promoter may not self-certify with "
+                "its own key (N-14)")
+    check = verify_bundle(out_root, cycle,
+                          pinned_public_key_hex=pinned)
     if not check["passed"]:
         raise PromotionRefused(
             f"promotion refused: bundle verification failed for "
@@ -742,13 +880,9 @@ def promote_to_latest(approval: dict | None, candidate: str = CANDIDATE_ID,
             "operation_known feature before any promotion relies on them")
     gate_required = bool(require_promotion_gate or (approval or {}).get(
         "promotion_gate_required"))
-    # R6 H-05: owner-exception signatures bind to the operator
-    # signing key supplied for this promotion (the code-pinned
-    # training key in production), never to a pin file inside the
-    # bundle being promoted.
-    from .signing import public_key_hex as _pub_hex2
-    pinned = (_pub_hex2(signing_key_path) if signing_key_path
-              else PINNED_TRAINING_PUBLIC_KEY_HEX)
+    # R6 H-05 / N-14: owner-exception signatures bind to the same
+    # pinned trust root as bundle verification above, never to a
+    # pin file inside the bundle or the promoter's presented key.
     exception = signed_owner_exception or (approval or {}).get(
         "signed_owner_exception")
     if evaluation_records is not None:

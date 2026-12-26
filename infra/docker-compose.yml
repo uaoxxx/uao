@@ -16,6 +16,12 @@ services:
       # volume OUTSIDE the state directory (M-13/L-20): the kernel
       # refuses an anchor key inside the state dir, and the default
       # ~/.config path is unwritable for user nobody (read_only fs).
+      # N-08: REQUIRED before first boot -- genesis admin Ed25519
+      # public key (hex). Without it (or with a different key)
+      # POST /api/bootstrap/genesis is refused; there is no
+      # first-comer genesis and no env override (N-15). Compose
+      # fails loudly here until the operator sets it.
+      UAOXXX_GENESIS_PUBLIC_KEY_HEX: "${UAOXXX_GENESIS_PUBLIC_KEY_HEX:?set genesis admin public key hex before first boot}"
       UAOXXX_STATE_PATH: "/var/lib/uaoxxx/gateway-state.sqlite3"
       UAOXXX_ANCHOR_KEY_FILE: "/var/lib/uaoxxx-anchor/anchor.key"
       # H-02/C-03: boot verifies kernel.lock; published weights load

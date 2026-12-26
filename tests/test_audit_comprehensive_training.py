@@ -387,9 +387,11 @@ class TestPromotionGateIntegration(unittest.TestCase):
         cls.tmp.cleanup()
 
     def promote(self, **kw):
-        return promote_to_latest(dict(self.approval), "candidate-0001",
-                                 out_root=self.tmp.name,
-                                 signing_key_path=self.key, **kw)
+        from training.signing import public_key_hex
+        return promote_to_latest(
+            dict(self.approval), "candidate-0001",
+            out_root=self.tmp.name, signing_key_path=self.key,
+            pinned_public_key_hex=public_key_hex(self.key), **kw)
 
     def signed_exception(self):
         body = {"decision": "approved", "candidate": "candidate-0001",

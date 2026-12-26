@@ -43,31 +43,171 @@ OPERATION_MIN_RISK: dict[str, str] = {
 }
 
 # R6 H-01: cost is not whatever the requester declares either.
-# Every operation has a kernel-owned minimum cost (one unit); the
-# effective cost is max(declared, floor), so declaring cost=0 can
-# never make execution free against a cumulative budget or the
-# approval threshold.  Declared cost remains a lower bound the
-# requester may raise (e.g. a priced transfer).
+# Every operation has a kernel-owned minimum cost, differentiated by
+# its risk floor (re-audit R6: a uniform 1.0 floor was only a call
+# counter); the effective cost is max(declared, floor, amount named
+# in parameters), so declaring cost=0 can never make execution free
+# against a cumulative budget or the approval threshold, and an
+# effect carrying amount=1e9 is charged 1e9 however small its
+# declared cost is.  Declared cost remains a lower bound the
+# requester may raise (e.g. a priced transfer).  What this still
+# does NOT do (docs/GAPS.md): price arbitrary parameter semantics --
+# only the monetary keys below are kernel-priced; an adapter whose
+# parameters encode value under other names must declare cost.
+_COST_FLOOR_BY_RISK = {"R0": 1.0, "R1": 2.0, "R2": 5.0, "R3": 10.0}
 OPERATION_MIN_COST: dict[str, float] = {
-    op: 1.0 for op in OPERATION_MIN_RISK}
+    op: _COST_FLOOR_BY_RISK[risk]
+    for op, risk in OPERATION_MIN_RISK.items()}
 
-# R6 H-02: parameter keys that name an execution target.  A target
-# named in parameters must be the declared resource (or under it);
-# with resource=None (internal operation) no target may be named.
+# Monetary parameter keys (normalised: lower-case, separators
+# removed) whose numeric value is a kernel-priced cost lower bound.
+AMOUNT_PARAMETER_KEYS = frozenset({
+    "amount", "value", "total", "price", "sum", "paymentamount",
+    "transferamount", "amt"})
+
+def _normalise_key(key) -> str | None:
+    if not isinstance(key, str):
+        return None
+    return "".join(c for c in key.strip().lower()
+                   if c not in "_- .")
+
+def parameter_amount_cost(parameters) -> float | None:
+    """Largest monetary amount named anywhere in parameters, or
+    None when a monetary key carries a malformed value (non-numeric,
+    bool, negative, non-finite): ambiguous money fails closed."""
+    best = 0.0
+    stack = [parameters]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if _normalise_key(k) in AMOUNT_PARAMETER_KEYS:
+                    if isinstance(v, bool) or \
+                            not isinstance(v, (int, float)):
+                        return None
+                    try:
+                        amount = require_finite(
+                            v, "parameter amount", minimum=0.0)
+                    except ValidationError:
+                        return None
+                    best = max(best, amount)
+                stack.append(v)
+        elif isinstance(node, (list, tuple)):
+            stack.extend(node)
+    return best
+
+# R6 H-02 / re-audit N-02: parameter keys that name an execution
+# target.  Matching is case-insensitive and separator-insensitive
+# ("Target", "TARGET", "target_id" all match), the value must be a
+# plain string (a list/dict/number under a target key is ambiguous
+# and refused, never ignored), and the normalised target must be
+# the declared resource or under it; with resource=None (internal
+# operation) no target may be named.  Path normalisation rejects
+# ".." segments (raw, percent-encoded, or backslash-separated), so
+# "r1/../db/admin" cannot prefix-match resource "r1".
 TARGET_PARAMETER_KEYS = frozenset({
-    "resource", "target", "destination", "db", "database", "table",
-    "account", "path", "url", "endpoint", "recipient"})
+    "resource", "resourceid", "target", "targetid", "destination",
+    "destinationid", "dest", "db", "database", "dbname", "table",
+    "tablename", "schema", "account", "accountid", "path", "url",
+    "uri", "endpoint", "recipient", "recipientid", "host",
+    "hostname", "to", "file", "filename", "filepath", "sql",
+    "bucket", "queue", "topic", "channel", "address", "server",
+    "location", "directory", "folder", "domain"})
+
+def _normalise_target(value: str) -> str | None:
+    """Normalised target path, or None if it is ambiguous/unsafe:
+    empty, control characters, backslashes, or any ".." segment
+    after repeated percent-decoding."""
+    from urllib.parse import unquote
+    text = value.strip()
+    if not text or any(ord(c) < 0x20 or ord(c) == 0x7f
+                       for c in text):
+        return None
+    for _ in range(4):
+        decoded = unquote(text)
+        if decoded == text:
+            break
+        text = decoded
+    if "\\" in text or "\x00" in text:
+        return None
+    segments = [s for s in text.split("/") if s not in ("", ".")]
+    if any(s == ".." for s in segments):
+        return None
+    if not segments:
+        return None
+    prefix = "/" if text.startswith("/") else ""
+    return prefix + "/".join(segments)
+
+def parameter_target_violations(parameters,
+                                resource: str | None) -> list[str]:
+    """Every way parameters name a target outside ``resource``.
+
+    Returns human-readable violations; empty means every named
+    target is exactly the declared resource or under it.  Nested
+    dicts/lists are walked; a target key with a non-string or
+    empty value is a violation (ambiguous), not a pass."""
+    violations: list[str] = []
+    normalised_resource = (_normalise_target(resource)
+                           if isinstance(resource, str) else None)
+    if resource is not None and normalised_resource is None:
+        violations.append(
+            f"declared resource {resource!r} is not a normalisable "
+            "target (fail closed, R6 H-02/N-02)")
+    stack = [parameters]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if _normalise_key(k) in TARGET_PARAMETER_KEYS:
+                    if not isinstance(v, str) or not v.strip():
+                        violations.append(
+                            f"parameter {k!r} names a target with a "
+                            f"non-string/empty value {v!r}; ambiguous "
+                            "targets are refused (fail closed, "
+                            "R6 H-02/N-02)")
+                    else:
+                        target = _normalise_target(v)
+                        if target is None:
+                            violations.append(
+                                f"parameter target {v!r} is not "
+                                "normalisable (traversal/encoding/"
+                                "control characters; fail closed, "
+                                "R6 H-02/N-02)")
+                        elif resource is None:
+                            violations.append(
+                                "parameters name an execution target "
+                                f"{v!r} but no resource is declared; "
+                                "resource=None is an internal "
+                                "operation only (fail closed, "
+                                "R6 H-02)")
+                        elif normalised_resource is not None and \
+                                target != normalised_resource and \
+                                not target.startswith(
+                                    normalised_resource.rstrip("/")
+                                    + "/"):
+                            violations.append(
+                                f"parameter target {v!r} is outside "
+                                f"declared resource {resource!r} "
+                                "(fail closed, R6 H-02/N-02)")
+                stack.append(v)
+        elif isinstance(node, (list, tuple)):
+            stack.extend(node)
+    return violations
 
 def parameter_targets(parameters) -> list[str]:
+    """String target values named in parameters (any key casing)."""
     out = []
-    if isinstance(parameters, dict):
-        for k, v in parameters.items():
-            if k in TARGET_PARAMETER_KEYS and isinstance(v, str) and v:
-                out.append(v)
-            out.extend(parameter_targets(v))
-    elif isinstance(parameters, (list, tuple)):
-        for v in parameters:
-            out.extend(parameter_targets(v))
+    stack = [parameters]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if _normalise_key(k) in TARGET_PARAMETER_KEYS and \
+                        isinstance(v, str) and v:
+                    out.append(v)
+                stack.append(v)
+        elif isinstance(node, (list, tuple)):
+            stack.extend(node)
     return out
 
 def effective_risk_for(operation: str, declared_risk: str,
@@ -180,7 +320,10 @@ class PolicyEngine:
             declared = require_finite(effect.cost, "cost", minimum=0.0)
         except ValidationError:
             return None
-        return max(declared, floor)
+        amount = parameter_amount_cost(effect.parameters)
+        if amount is None:
+            return None  # malformed monetary parameter: fail closed
+        return max(declared, floor, amount)
 
     def evaluate(self, principal: Principal, authority: Authority | None,
                  effect: Effect, now: float | None = None) -> PolicyDecision:
@@ -198,23 +341,16 @@ class PolicyEngine:
                 False, "operation has no kernel cost floor or cost "
                        "is malformed (fail closed, R6 H-01)",
                 effective_risk=eff_risk)
-        # R6 H-02: a target named in parameters must be the
-        # declared, authority-checked resource.
-        for target in parameter_targets(effect.parameters):
-            if effect.resource is None:
-                return PolicyDecision(
-                    False, "parameters name an execution target "
-                           f"{target!r} but no resource is declared; "
-                           "resource=None is an internal operation "
-                           "only (fail closed, R6 H-02)",
-                    effective_risk=eff_risk, effective_cost=cost)
-            if target != effect.resource and not target.startswith(
-                    effect.resource.rstrip("/") + "/"):
-                return PolicyDecision(
-                    False, f"parameter target {target!r} is outside "
-                           f"declared resource {effect.resource!r} "
-                           "(fail closed, R6 H-02)",
-                    effective_risk=eff_risk, effective_cost=cost)
+        # R6 H-02 / re-audit N-02: a target named in parameters
+        # must be the declared, authority-checked resource, under
+        # strict normalisation (case-insensitive keys, string
+        # values only, no traversal/encoding tricks).
+        violations = parameter_target_violations(
+            effect.parameters, effect.resource)
+        if violations:
+            return PolicyDecision(
+                False, violations[0],
+                effective_risk=eff_risk, effective_cost=cost)
         if authority is None:
             return PolicyDecision(False, "no authority presented (fail closed)",
                                   effective_risk=eff_risk,

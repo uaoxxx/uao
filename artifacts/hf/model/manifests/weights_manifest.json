@@ -1,15 +1,15 @@
 {
-  "generated_at": "2026-12-26T14:07:41Z",
+  "generated_at": "2026-12-26T16:05:13Z",
   "hash_method": "sha256 over exact weights.json file bytes",
   "hf_repo": "uaoxxx/model",
   "latest_candidate": null,
   "latest_status": "none_approved",
   "manifest": "weights_manifest",
-  "note": "re-signed 2026-12-26 after audit R6 M-17/M-09/H-05 correction: evaluated cycle-6 margin decision_thresholds written into candidate-0004 (orchestrator 0.26, domestic 0.5) and candidate-0005 (orchestrator 0.42) weights.json (weights/biases unchanged), model card corrected (zero-weight projection disclosure, code-pinned verification key); historical signed records untouched; no latest/ -- no bundle passed the promotion gate (see manifests/promotion.json). Upload to HF is a separate owner/parent step.",
+  "note": "re-signed 2026-12-26 after re-audit N-05 report regeneration; weights/biases unchanged, no latest, system runs on rules; upload to HF is a separate owner/parent step",
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "38ecef0c0b29c764404d3cf09c788a3bdc40fea81e70efc9191b0edef98b000f3a533ca934f763e1ad12d8d75b923e33c4c18f3514674bf6ddd4a5081a9a9f07"
+    "signature_hex": "a7b0dac7d3249aaf329f628bab52bc65479ca147ba98a4f8a2db385518a5927e071834875e5e75931eb17041e288404f35d4643d64d3c68f7788368acdec7405"
   },
   "weights": [
     {

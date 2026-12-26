@@ -50,9 +50,10 @@
     "status": "evaluated"
   },
   "record_type": "no_latest_approved",
-  "recorded_at": "2026-12-26T08:12:12Z",
+  "recorded_at": "2026-12-26T16:05:13Z",
+  "regeneration_note": "Re-signed 2026-12-26 (re-audit N-05) only to point at the regenerated remeasure report; decision unchanged: no latest approved, system runs on rules.",
   "remeasure_report": "manifests/remeasure_4_6_report.json",
-  "remeasure_report_sha256": "758af33abf99f4168211bd259555e77e74af3baf9196ab28e0cab0be1897132b",
+  "remeasure_report_sha256": "5846a1bd925a051715711b04b30fb61ec676c18a589c2e27a192c3c23c9b5d8d",
   "removed_latest": {
     "candidate_0004_preserved_under": "candidates/ with its contamination history; historical promotion declaration preserved at manifests/promotions/promotion-candidate-0004.json",
     "previous_latest_candidate": "candidate-0004",
@@ -68,6 +69,6 @@
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "838ad4e5e937a91ca443faec978958235975899205cca5bd4f6ef685421d974cb430e60a9e6cf8f2774f61a358c606cb0f2eda28d79418f3b8f438c00274ee0e"
+    "signature_hex": "378a2e5b9ca71c7b3fa7b7178c5cf329b08b282d16f73fbc5365299d3a44c8ad8185646ada31ebe72057e1da773e8e29aca01e7d1a57108b6894c7108bc85209"
   }
 }

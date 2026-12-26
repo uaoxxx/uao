@@ -197,7 +197,10 @@ class TestNR3ApiReconcileRefusalAudited(unittest.TestCase):
 class TestNR7ConcurrentClients(unittest.TestCase):
     def test_backlog_and_daemon_threads_configured(self):
         with LiveServer() as live:
-            self.assertEqual(live.srv.request_queue_size, 128)
+            # Backlog raised to 512 with the N-01 header gate
+            # (400 slow connections must be accept-able into the
+            # gate without resetting legitimate clients).
+            self.assertGreaterEqual(live.srv.request_queue_size, 128)
             self.assertTrue(live.srv.daemon_threads)
 
     def test_30_concurrent_clients_no_connection_reset(self):

@@ -463,8 +463,10 @@ class TestN08N09Artifacts(unittest.TestCase):
                     with open(full, "rb") as fh:
                         digest = hashlib.sha256(fh.read()).hexdigest()
                     self.assertEqual(entries[rel]["sha256"], digest)
-        # latest is covered too (hashes as published on HF).
-        self.assertTrue(any("/latest/" in p for p in entries))
+        # Owner directive 2026-12-26 section 2, case B: no approved
+        # latest exists, so the manifest covers candidates only.
+        self.assertEqual(manifest["latest_status"], "none_approved")
+        self.assertFalse(any("/latest/" in p for p in entries))
         # Signature verifies with the embedded public key only.
         from training.signing import verify_signature
         self.assertTrue(verify_signature(manifest["signature"],

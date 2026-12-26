@@ -373,18 +373,22 @@ class TestPromotionGate(CleanEnvTestCase):
                 pinned_public_key_hex=signer.public_key_hex)
             self.assertEqual(bundle.mode, "weights", bundle.reason)
 
-    def test_published_latest_is_gate_rejected_rules(self):
-        # The real artifacts: candidate-0004 latest, gate rejected
-        # in manifests/promotion.json (N-R10).
+    def test_published_no_latest_rules_no_override(self):
+        # Owner directive 2026-12-26 section 2, case B: after the
+        # cycles 4-6 re-measurement no bundle passed the gate, so
+        # latest/ was removed.  Rules mode because there are no
+        # published latest weights -- not gate-rejected -- and the
+        # owner override cannot resurrect a removed latest.
         model_dir = os.path.join(ROOT, "artifacts", "hf", "model")
         bundle = load_model_bundle(model_dir)
         self.assertEqual(bundle.mode, "rules", bundle.reason)
-        self.assertEqual(bundle.candidate, "candidate-0004")
-        self.assertEqual(bundle.promotion_gate, "rejected")
+        self.assertIn("no published latest weights", bundle.reason)
+        self.assertIsNone(bundle.candidate)
+        self.assertEqual(bundle.promotion_gate, "no_latest_approved")
         os.environ["UAOXXX_MODEL_OWNER_OVERRIDE"] = "1"
         bundle = load_model_bundle(model_dir)
-        self.assertEqual(bundle.mode, "weights", bundle.reason)
-        self.assertTrue(bundle.owner_override)
+        self.assertEqual(bundle.mode, "rules", bundle.reason)
+        self.assertFalse(bundle.owner_override)
 
 
 class TestModelGateTightenOnly(CleanEnvTestCase):

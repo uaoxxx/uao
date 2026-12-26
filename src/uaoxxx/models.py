@@ -528,6 +528,10 @@ def load_model_bundle(model_dir: str | None,
             model.candidate = cand
         models[role] = model
     if not models:
+        # No approved latest (owner directive 2026-12-26 section 2):
+        # rules mode because there are no published latest weights,
+        # not because a published latest was gate-rejected.
+        bundle.promotion_gate = "no_latest_approved"
         bundle.reason = (
             "no published latest weights found under "
             f"{model_dir!r} (missing: {', '.join(missing)}); "

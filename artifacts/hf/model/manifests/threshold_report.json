@@ -359,6 +359,8 @@
     "rule": "recommend promotion of a bundle only if on the cycle-5 final shift set: orchestrator balanced_accuracy >= 75% AND accept_recall >= 60% AND reject_recall >= 85% AND domestic balanced_accuracy does not regress > 2 points vs candidate-0003/latest (original threshold) on the same set AND monotonic violations == 0 AND replay == 100% for both"
   },
   "recommend_promotion_of": [],
+  "superseded_by": "manifests/remeasure_4_6_report.json",
+  "superseded_note": "cycle 4-6 numbers in this report were measured while operation_known was computed from training's static OPERATIONS list (T-05); superseded by the signed re-measurement report, which carries old-vs-new numbers and diffs. Preserved as history, not deleted.",
   "test": "decision-threshold redesign; validation-chosen thresholds, one-shot evaluation on brand-new shift axes",
   "threshold_criterion": {
     "declared": "before cycle-5 validation/final evaluation",

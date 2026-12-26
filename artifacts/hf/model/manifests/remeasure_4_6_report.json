@@ -1,0 +1,3871 @@
+{
+  "cycle4": {
+    "candidate_0004_balanced_gain_points_vs_0003": {
+      "domestic_model": -3.08,
+      "orchestrator": 4.95
+    },
+    "candidate_0004_recommend_promotion_by_cycle4_threshold": false,
+    "evaluation_on_shift4": {
+      "candidate_0003_as_is": {
+        "domestic_model": {
+          "balanced": {
+            "accept_recall": 0.7753,
+            "balanced_accuracy": 0.7918,
+            "n_accept": 89,
+            "n_reject": 511,
+            "reject_recall": 0.8082
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.8033,
+            "correct": 482,
+            "n": 600
+          },
+          "monotonic_effective_checks": 7633,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 767,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.7753,
+            "balanced_accuracy": 0.7918,
+            "decision_threshold": null,
+            "headline_accuracy": 0.8033,
+            "monotonic_passed": true,
+            "reject_recall": 0.8082,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        },
+        "orchestrator": {
+          "balanced": {
+            "accept_recall": 0.3596,
+            "balanced_accuracy": 0.6671,
+            "n_accept": 89,
+            "n_reject": 511,
+            "reject_recall": 0.9746
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.8833,
+            "correct": 530,
+            "n": 600
+          },
+          "monotonic_effective_checks": 12121,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 2279,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.3596,
+            "balanced_accuracy": 0.6671,
+            "decision_threshold": null,
+            "headline_accuracy": 0.8833,
+            "monotonic_passed": true,
+            "reject_recall": 0.9746,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        }
+      },
+      "candidate_0004": {
+        "domestic_model": {
+          "balanced": {
+            "accept_recall": 0.7079,
+            "balanced_accuracy": 0.761,
+            "n_accept": 89,
+            "n_reject": 511,
+            "reject_recall": 0.8141
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.7983,
+            "correct": 479,
+            "n": 600
+          },
+          "monotonic_effective_checks": 7633,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 767,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.7079,
+            "balanced_accuracy": 0.761,
+            "decision_threshold": null,
+            "headline_accuracy": 0.7983,
+            "monotonic_passed": true,
+            "reject_recall": 0.8141,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        },
+        "orchestrator": {
+          "balanced": {
+            "accept_recall": 0.4607,
+            "balanced_accuracy": 0.7166,
+            "n_accept": 89,
+            "n_reject": 511,
+            "reject_recall": 0.9726
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.8967,
+            "correct": 538,
+            "n": 600
+          },
+          "monotonic_effective_checks": 12121,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 2279,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.4607,
+            "balanced_accuracy": 0.7166,
+            "decision_threshold": null,
+            "headline_accuracy": 0.8967,
+            "monotonic_passed": true,
+            "reject_recall": 0.9726,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        }
+      }
+    },
+    "headline_drop_points_vs_cycle3_held_out": {
+      "domestic_model": -6.79,
+      "orchestrator": -4.67
+    },
+    "majority_baseline_shift4": 0.8517,
+    "old_candidate_0004_recommend_promotion": false,
+    "old_verdict_candidate_0003": "collapse",
+    "verdict_candidate_0003": "collapse"
+  },
+  "cycle5": {
+    "evaluation_on_shift5": {
+      "candidate_0003_new_threshold": {
+        "domestic_model": {
+          "balanced": {
+            "accept_recall": 0.7113,
+            "balanced_accuracy": 0.7453,
+            "n_accept": 97,
+            "n_reject": 503,
+            "reject_recall": 0.7793
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.7683,
+            "correct": 461,
+            "n": 600
+          },
+          "monotonic_effective_checks": 7719,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 681,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.7113,
+            "balanced_accuracy": 0.7453,
+            "decision_threshold": 0.5,
+            "headline_accuracy": 0.7683,
+            "monotonic_passed": true,
+            "reject_recall": 0.7793,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        },
+        "orchestrator": {
+          "balanced": {
+            "accept_recall": 0.7732,
+            "balanced_accuracy": 0.7902,
+            "n_accept": 97,
+            "n_reject": 503,
+            "reject_recall": 0.8072
+          },
+          "decision_threshold": 0.13,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.8017,
+            "correct": 481,
+            "n": 600
+          },
+          "monotonic_effective_checks": 12423,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 1977,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.7732,
+            "balanced_accuracy": 0.7902,
+            "decision_threshold": 0.13,
+            "headline_accuracy": 0.8017,
+            "monotonic_passed": true,
+            "reject_recall": 0.8072,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        }
+      },
+      "candidate_0003_original_threshold": {
+        "domestic_model": {
+          "balanced": {
+            "accept_recall": 0.7113,
+            "balanced_accuracy": 0.7453,
+            "n_accept": 97,
+            "n_reject": 503,
+            "reject_recall": 0.7793
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.7683,
+            "correct": 461,
+            "n": 600
+          },
+          "monotonic_effective_checks": 7719,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 681,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.7113,
+            "balanced_accuracy": 0.7453,
+            "decision_threshold": 0.5,
+            "headline_accuracy": 0.7683,
+            "monotonic_passed": true,
+            "reject_recall": 0.7793,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        },
+        "orchestrator": {
+          "balanced": {
+            "accept_recall": 0.3093,
+            "balanced_accuracy": 0.6367,
+            "n_accept": 97,
+            "n_reject": 503,
+            "reject_recall": 0.9642
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.8583,
+            "correct": 515,
+            "n": 600
+          },
+          "monotonic_effective_checks": 12423,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 1977,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.3093,
+            "balanced_accuracy": 0.6367,
+            "decision_threshold": 0.5,
+            "headline_accuracy": 0.8583,
+            "monotonic_passed": true,
+            "reject_recall": 0.9642,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        }
+      },
+      "candidate_0004_new_threshold": {
+        "domestic_model": {
+          "balanced": {
+            "accept_recall": 0.6804,
+            "balanced_accuracy": 0.7329,
+            "n_accept": 97,
+            "n_reject": 503,
+            "reject_recall": 0.7853
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.7683,
+            "correct": 461,
+            "n": 600
+          },
+          "monotonic_effective_checks": 7719,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 681,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.6804,
+            "balanced_accuracy": 0.7329,
+            "decision_threshold": 0.5,
+            "headline_accuracy": 0.7683,
+            "monotonic_passed": true,
+            "reject_recall": 0.7853,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        },
+        "orchestrator": {
+          "balanced": {
+            "accept_recall": 0.8454,
+            "balanced_accuracy": 0.8322,
+            "n_accept": 97,
+            "n_reject": 503,
+            "reject_recall": 0.8191
+          },
+          "decision_threshold": 0.12,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.8233,
+            "correct": 494,
+            "n": 600
+          },
+          "monotonic_effective_checks": 12423,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 1977,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.8454,
+            "balanced_accuracy": 0.8322,
+            "decision_threshold": 0.12,
+            "headline_accuracy": 0.8233,
+            "monotonic_passed": true,
+            "reject_recall": 0.8191,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        }
+      },
+      "candidate_0005_class_balanced_new_threshold": {
+        "domestic_model": {
+          "balanced": {
+            "accept_recall": 0.8247,
+            "balanced_accuracy": 0.7523,
+            "n_accept": 97,
+            "n_reject": 503,
+            "reject_recall": 0.6799
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.7033,
+            "correct": 422,
+            "n": 600
+          },
+          "monotonic_effective_checks": 7719,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 681,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.8247,
+            "balanced_accuracy": 0.7523,
+            "decision_threshold": 0.5,
+            "headline_accuracy": 0.7033,
+            "monotonic_passed": true,
+            "reject_recall": 0.6799,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        },
+        "orchestrator": {
+          "balanced": {
+            "accept_recall": 0.8247,
+            "balanced_accuracy": 0.8279,
+            "n_accept": 97,
+            "n_reject": 503,
+            "reject_recall": 0.831
+          },
+          "decision_threshold": 0.22,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.83,
+            "correct": 498,
+            "n": 600
+          },
+          "monotonic_effective_checks": 12423,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 1977,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.8247,
+            "balanced_accuracy": 0.8279,
+            "decision_threshold": 0.22,
+            "headline_accuracy": 0.83,
+            "monotonic_passed": true,
+            "reject_recall": 0.831,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        }
+      }
+    },
+    "old_recommend_promotion_of": [],
+    "old_verdicts": {
+      "candidate_0003_new_threshold": {
+        "meets_promotion_threshold": false
+      },
+      "candidate_0003_original_threshold": {
+        "meets_promotion_threshold": false
+      },
+      "candidate_0004_new_threshold": {
+        "meets_promotion_threshold": false
+      },
+      "candidate_0005_class_balanced_new_threshold": {
+        "meets_promotion_threshold": false
+      }
+    },
+    "recommend_promotion_of": [],
+    "verdicts": {
+      "candidate_0003_new_threshold": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": true,
+          "domestic_regression_points_vs_candidate_0003_original": 0.0,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": false,
+          "replay==100%": true
+        },
+        "passed": false
+      },
+      "candidate_0003_original_threshold": {
+        "checks": {
+          "accept_recall>=60%": false,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": true,
+          "domestic_regression_points_vs_candidate_0003_original": 0.0,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": false,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "passed": false
+      },
+      "candidate_0004_new_threshold": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": true,
+          "domestic_regression_points_vs_candidate_0003_original": -1.24,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": false,
+          "replay==100%": true
+        },
+        "passed": false
+      },
+      "candidate_0005_class_balanced_new_threshold": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": true,
+          "domestic_regression_points_vs_candidate_0003_original": 0.7,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": false,
+          "replay==100%": true
+        },
+        "passed": false
+      }
+    }
+  },
+  "cycle6": {
+    "evaluation_on_shift6": {
+      "candidate_0003_margin_threshold": {
+        "domestic_model": {
+          "balanced": {
+            "accept_recall": 0.75,
+            "balanced_accuracy": 0.766,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.782
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.7767,
+            "correct": 466,
+            "n": 600
+          },
+          "monotonic_effective_checks": 7700,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 700,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.75,
+            "balanced_accuracy": 0.766,
+            "decision_threshold": 0.5,
+            "headline_accuracy": 0.7767,
+            "monotonic_passed": true,
+            "reject_recall": 0.782,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        },
+        "orchestrator": {
+          "balanced": {
+            "accept_recall": 0.47,
+            "balanced_accuracy": 0.704,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.938
+          },
+          "decision_threshold": 0.34,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.86,
+            "correct": 516,
+            "n": 600
+          },
+          "monotonic_effective_checks": 12308,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 2092,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.47,
+            "balanced_accuracy": 0.704,
+            "decision_threshold": 0.34,
+            "headline_accuracy": 0.86,
+            "monotonic_passed": true,
+            "reject_recall": 0.938,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        }
+      },
+      "candidate_0003_original_threshold": {
+        "domestic_model": {
+          "balanced": {
+            "accept_recall": 0.75,
+            "balanced_accuracy": 0.766,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.782
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.7767,
+            "correct": 466,
+            "n": 600
+          },
+          "monotonic_effective_checks": 7700,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 700,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.75,
+            "balanced_accuracy": 0.766,
+            "decision_threshold": 0.5,
+            "headline_accuracy": 0.7767,
+            "monotonic_passed": true,
+            "reject_recall": 0.782,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        },
+        "orchestrator": {
+          "balanced": {
+            "accept_recall": 0.28,
+            "balanced_accuracy": 0.625,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.97
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.855,
+            "correct": 513,
+            "n": 600
+          },
+          "monotonic_effective_checks": 12308,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 2092,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.28,
+            "balanced_accuracy": 0.625,
+            "decision_threshold": 0.5,
+            "headline_accuracy": 0.855,
+            "monotonic_passed": true,
+            "reject_recall": 0.97,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        }
+      },
+      "candidate_0004_margin_threshold": {
+        "domestic_model": {
+          "balanced": {
+            "accept_recall": 0.69,
+            "balanced_accuracy": 0.746,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.802
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.7833,
+            "correct": 470,
+            "n": 600
+          },
+          "monotonic_effective_checks": 7700,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 700,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.69,
+            "balanced_accuracy": 0.746,
+            "decision_threshold": 0.5,
+            "headline_accuracy": 0.7833,
+            "monotonic_passed": true,
+            "reject_recall": 0.802,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        },
+        "orchestrator": {
+          "balanced": {
+            "accept_recall": 0.76,
+            "balanced_accuracy": 0.849,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.938
+          },
+          "decision_threshold": 0.26,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.9083,
+            "correct": 545,
+            "n": 600
+          },
+          "monotonic_effective_checks": 12308,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 2092,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.76,
+            "balanced_accuracy": 0.849,
+            "decision_threshold": 0.26,
+            "headline_accuracy": 0.9083,
+            "monotonic_passed": true,
+            "reject_recall": 0.938,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        }
+      },
+      "candidate_0005_margin_threshold": {
+        "domestic_model": {
+          "balanced": {
+            "accept_recall": 0.82,
+            "balanced_accuracy": 0.742,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.664
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.69,
+            "correct": 414,
+            "n": 600
+          },
+          "monotonic_effective_checks": 7700,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 700,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.82,
+            "balanced_accuracy": 0.742,
+            "decision_threshold": 0.5,
+            "headline_accuracy": 0.69,
+            "monotonic_passed": true,
+            "reject_recall": 0.664,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        },
+        "orchestrator": {
+          "balanced": {
+            "accept_recall": 0.75,
+            "balanced_accuracy": 0.841,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.932
+          },
+          "decision_threshold": 0.42,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.9017,
+            "correct": 541,
+            "n": 600
+          },
+          "monotonic_effective_checks": 12308,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 2092,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.75,
+            "balanced_accuracy": 0.841,
+            "decision_threshold": 0.42,
+            "headline_accuracy": 0.9017,
+            "monotonic_passed": true,
+            "reject_recall": 0.932,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        }
+      },
+      "candidate_0006_margin_threshold": {
+        "domestic_model": {
+          "balanced": {
+            "accept_recall": 0.83,
+            "balanced_accuracy": 0.746,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.662
+          },
+          "decision_threshold": 0.5,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.69,
+            "correct": 414,
+            "n": 600
+          },
+          "monotonic_effective_checks": 7700,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 700,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.83,
+            "balanced_accuracy": 0.746,
+            "decision_threshold": 0.5,
+            "headline_accuracy": 0.69,
+            "monotonic_passed": true,
+            "reject_recall": 0.662,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        },
+        "orchestrator": {
+          "balanced": {
+            "accept_recall": 0.73,
+            "balanced_accuracy": 0.83,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.93
+          },
+          "decision_threshold": 0.45,
+          "diff_new_minus_old": {
+            "accept_recall": 0.0,
+            "balanced_accuracy": 0.0,
+            "headline_accuracy": 0.0,
+            "reject_recall": 0.0,
+            "replay_accuracy": 0.0
+          },
+          "headline": {
+            "accuracy": 0.8967,
+            "correct": 538,
+            "n": 600
+          },
+          "monotonic_effective_checks": 12308,
+          "monotonic_guaranteed_by_construction": true,
+          "monotonic_no_op_checks": 2092,
+          "monotonic_passed": true,
+          "monotonic_violations": 0,
+          "old_contaminated": {
+            "accept_recall": 0.73,
+            "balanced_accuracy": 0.83,
+            "decision_threshold": 0.45,
+            "headline_accuracy": 0.8967,
+            "monotonic_passed": true,
+            "reject_recall": 0.93,
+            "replay_accuracy": 1.0
+          },
+          "replay": {
+            "accuracy": 1.0,
+            "correct": 20,
+            "distinct_feature_vectors": 4,
+            "distinct_vector_label_pairs": 4,
+            "n": 20,
+            "n_cases": 20,
+            "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+          }
+        }
+      }
+    },
+    "old_recommend_promotion_of": [
+      "candidate_0004_margin_threshold",
+      "candidate_0006_margin_threshold"
+    ],
+    "old_verdicts": {
+      "candidate_0003_margin_threshold": {
+        "checks": {
+          "accept_recall>=60%": false,
+          "domestic_balanced_within_2pts_of_latest": true,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": false,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "meets_promotion_threshold": false
+      },
+      "candidate_0003_original_threshold": {
+        "checks": {
+          "accept_recall>=60%": false,
+          "domestic_balanced_within_2pts_of_latest": true,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": false,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "meets_promotion_threshold": false
+      },
+      "candidate_0004_margin_threshold": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_latest": true,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "meets_promotion_threshold": true
+      },
+      "candidate_0005_margin_threshold": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_latest": false,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "meets_promotion_threshold": false
+      },
+      "candidate_0006_margin_threshold": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_latest": true,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "meets_promotion_threshold": true
+      }
+    },
+    "recommend_promotion_of": [
+      "candidate_0004_margin_threshold",
+      "candidate_0006_margin_threshold"
+    ],
+    "verdicts": {
+      "candidate_0003_margin_threshold": {
+        "checks": {
+          "accept_recall>=60%": false,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": true,
+          "domestic_regression_points_vs_candidate_0003_original": 0.0,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": false,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "passed": false
+      },
+      "candidate_0003_original_threshold": {
+        "checks": {
+          "accept_recall>=60%": false,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": true,
+          "domestic_regression_points_vs_candidate_0003_original": 0.0,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": false,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "passed": false
+      },
+      "candidate_0004_margin_threshold": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": true,
+          "domestic_regression_points_vs_candidate_0003_original": -2.0,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "passed": true
+      },
+      "candidate_0005_margin_threshold": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": false,
+          "domestic_regression_points_vs_candidate_0003_original": -2.4,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "passed": false
+      },
+      "candidate_0006_margin_threshold": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": true,
+          "domestic_regression_points_vs_candidate_0003_original": -2.0,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "passed": true
+      }
+    }
+  },
+  "gate_passing_candidates": [],
+  "generated_at_unix": 1798272732.2547257,
+  "hand_rule_h10": {
+    "held_out": {
+      "accuracy": {
+        "accuracy": 0.7628,
+        "correct": 328,
+        "n": 430
+      },
+      "balanced": {
+        "accept_recall": 0.7583,
+        "balanced_accuracy": 0.7614,
+        "n_accept": 120,
+        "n_reject": 310,
+        "reject_recall": 0.7645
+      },
+      "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+    },
+    "shift4": {
+      "accuracy": {
+        "accuracy": 0.7767,
+        "correct": 466,
+        "n": 600
+      },
+      "balanced": {
+        "accept_recall": 0.8202,
+        "balanced_accuracy": 0.7947,
+        "n_accept": 89,
+        "n_reject": 511,
+        "reject_recall": 0.7691
+      },
+      "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+    },
+    "shift5": {
+      "accuracy": {
+        "accuracy": 0.76,
+        "correct": 456,
+        "n": 600
+      },
+      "balanced": {
+        "accept_recall": 0.732,
+        "balanced_accuracy": 0.7487,
+        "n_accept": 97,
+        "n_reject": 503,
+        "reject_recall": 0.7654
+      },
+      "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+    },
+    "shift6": {
+      "accuracy": {
+        "accuracy": 0.7533,
+        "correct": 452,
+        "n": 600
+      },
+      "balanced": {
+        "accept_recall": 0.75,
+        "balanced_accuracy": 0.752,
+        "n_accept": 100,
+        "n_reject": 500,
+        "reject_recall": 0.754
+      },
+      "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+    },
+    "validation5": {
+      "accuracy": {
+        "accuracy": 0.7867,
+        "correct": 472,
+        "n": 600
+      },
+      "balanced": {
+        "accept_recall": 0.7327,
+        "balanced_accuracy": 0.7651,
+        "n_accept": 101,
+        "n_reject": 499,
+        "reject_recall": 0.7976
+      },
+      "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+    },
+    "validation6": {
+      "accuracy": {
+        "accuracy": 0.76,
+        "correct": 456,
+        "n": 600
+      },
+      "balanced": {
+        "accept_recall": 0.7624,
+        "balanced_accuracy": 0.7609,
+        "n_accept": 101,
+        "n_reject": 499,
+        "reject_recall": 0.7595
+      },
+      "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+    }
+  },
+  "held_out_evaluation_of_margin_bundles": {
+    "candidate-0004": {
+      "domestic_model": {
+        "balanced": {
+          "accept_recall": 0.5,
+          "balanced_accuracy": 0.6919,
+          "n_accept": 120,
+          "n_reject": 310,
+          "reject_recall": 0.8839
+        },
+        "decision_threshold": 0.5,
+        "diff_new_minus_old": null,
+        "headline": {
+          "accuracy": 0.7767,
+          "correct": 334,
+          "n": 430
+        },
+        "monotonic_effective_checks": 5569,
+        "monotonic_guaranteed_by_construction": true,
+        "monotonic_no_op_checks": 451,
+        "monotonic_passed": true,
+        "monotonic_violations": 0,
+        "old_contaminated": null,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "distinct_feature_vectors": 4,
+          "distinct_vector_label_pairs": 4,
+          "n": 20,
+          "n_cases": 20,
+          "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+        }
+      },
+      "held_out_is_in_training": false,
+      "orchestrator": {
+        "balanced": {
+          "accept_recall": 0.8167,
+          "balanced_accuracy": 0.8116,
+          "n_accept": 120,
+          "n_reject": 310,
+          "reject_recall": 0.8065
+        },
+        "decision_threshold": 0.26,
+        "diff_new_minus_old": null,
+        "headline": {
+          "accuracy": 0.8093,
+          "correct": 348,
+          "n": 430
+        },
+        "monotonic_effective_checks": 9116,
+        "monotonic_guaranteed_by_construction": true,
+        "monotonic_no_op_checks": 1204,
+        "monotonic_passed": true,
+        "monotonic_violations": 0,
+        "old_contaminated": null,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "distinct_feature_vectors": 4,
+          "distinct_vector_label_pairs": 4,
+          "n": 20,
+          "n_cases": 20,
+          "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+        }
+      }
+    },
+    "candidate-0005": {
+      "domestic_model": {
+        "balanced": {
+          "accept_recall": 0.8167,
+          "balanced_accuracy": 0.8116,
+          "n_accept": 120,
+          "n_reject": 310,
+          "reject_recall": 0.8065
+        },
+        "decision_threshold": 0.5,
+        "diff_new_minus_old": null,
+        "headline": {
+          "accuracy": 0.8093,
+          "correct": 348,
+          "n": 430
+        },
+        "monotonic_effective_checks": 5569,
+        "monotonic_guaranteed_by_construction": true,
+        "monotonic_no_op_checks": 451,
+        "monotonic_passed": true,
+        "monotonic_violations": 0,
+        "old_contaminated": null,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "distinct_feature_vectors": 4,
+          "distinct_vector_label_pairs": 4,
+          "n": 20,
+          "n_cases": 20,
+          "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+        }
+      },
+      "held_out_is_in_training": true,
+      "orchestrator": {
+        "balanced": {
+          "accept_recall": 0.825,
+          "balanced_accuracy": 0.8173,
+          "n_accept": 120,
+          "n_reject": 310,
+          "reject_recall": 0.8097
+        },
+        "decision_threshold": 0.42,
+        "diff_new_minus_old": null,
+        "headline": {
+          "accuracy": 0.814,
+          "correct": 350,
+          "n": 430
+        },
+        "monotonic_effective_checks": 9116,
+        "monotonic_guaranteed_by_construction": true,
+        "monotonic_no_op_checks": 1204,
+        "monotonic_passed": true,
+        "monotonic_violations": 0,
+        "old_contaminated": null,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "distinct_feature_vectors": 4,
+          "distinct_vector_label_pairs": 4,
+          "n": 20,
+          "n_cases": 20,
+          "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+        }
+      }
+    },
+    "candidate-0006": {
+      "domestic_model": {
+        "balanced": {
+          "accept_recall": 0.8167,
+          "balanced_accuracy": 0.8083,
+          "n_accept": 120,
+          "n_reject": 310,
+          "reject_recall": 0.8
+        },
+        "decision_threshold": 0.5,
+        "diff_new_minus_old": null,
+        "headline": {
+          "accuracy": 0.8047,
+          "correct": 346,
+          "n": 430
+        },
+        "monotonic_effective_checks": 5569,
+        "monotonic_guaranteed_by_construction": true,
+        "monotonic_no_op_checks": 451,
+        "monotonic_passed": true,
+        "monotonic_violations": 0,
+        "old_contaminated": null,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "distinct_feature_vectors": 4,
+          "distinct_vector_label_pairs": 4,
+          "n": 20,
+          "n_cases": 20,
+          "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+        }
+      },
+      "held_out_is_in_training": true,
+      "orchestrator": {
+        "balanced": {
+          "accept_recall": 0.8167,
+          "balanced_accuracy": 0.8164,
+          "n_accept": 120,
+          "n_reject": 310,
+          "reject_recall": 0.8161
+        },
+        "decision_threshold": 0.45,
+        "diff_new_minus_old": null,
+        "headline": {
+          "accuracy": 0.8163,
+          "correct": 351,
+          "n": 430
+        },
+        "monotonic_effective_checks": 9116,
+        "monotonic_guaranteed_by_construction": true,
+        "monotonic_no_op_checks": 1204,
+        "monotonic_passed": true,
+        "monotonic_violations": 0,
+        "old_contaminated": null,
+        "replay": {
+          "accuracy": 1.0,
+          "correct": 20,
+          "distinct_feature_vectors": 4,
+          "distinct_vector_label_pairs": 4,
+          "n": 20,
+          "n_cases": 20,
+          "note": "replay accuracy over 20 cases containing only 4 distinct feature vectors; the distinct count, not the case count, is the evidence size"
+        }
+      }
+    }
+  },
+  "latest_decision": {
+    "action": "remove_latest_no_approved_latest",
+    "candidate": null,
+    "reason": "no re-measured bundle passes the composite declared gate; latest must not be announced"
+  },
+  "method": {
+    "declared_difference": "scenarios were NOT regenerated with today's kernel (it changed under audit remediation; regenerating would confound the T-05 correction and destroy the original splits/shift sets). Training seeds/splits/hyper-parameters are the originals; training is deterministic (zero init, no RNG)",
+    "evidence_limits": "scripted kernel-generated scenarios, not production data; passing any gate here is not production evidence",
+    "raw_records": "original published records, unmodified; only operation_known regenerated from the deciding kernel's policy registry (kernel.policy.known_operations + risk floors - denied) for a kernel configured as each collection configured it",
+    "thresholds_declared_before_results": {
+      "PROMOTION_THRESHOLD": {
+        "declared": "before cycle-3 training/evaluation",
+        "min_delta_points": 3.0,
+        "rule": "recommend promotion only if BOTH models gain >= +3.0 points vs candidate-0001/latest on the same held-out, OR one gains >= +3.0 and the other does not regress; AND monotonic violations == 0 AND replay == 100% for both"
+      },
+      "candidate4_threshold": {
+        "declared": "before candidate-0004 training",
+        "rule": "recommend promotion only if on the SAME shift set both models headline >= majority baseline AND balanced_accuracy >= 75% AND (both balanced-accuracy gains vs candidate-0003 >= +3pts OR one >= +3pts and the other does not regress) AND monotonic violations == 0 AND replay == 100% for both"
+      },
+      "cycle4_collapse_criterion": {
+        "collapse": "either <60% OR drop >15pts vs cycle-3 held-out OR <= majority",
+        "cycle3_held_out": {
+          "domestic_model": 0.7354,
+          "orchestrator": 0.8366
+        },
+        "declared": "before cycle-4 shift evaluation",
+        "holds": "both >=70% AND within 10pts of cycle-3 held-out AND >= majority+5pts"
+      },
+      "cycle5_promotion_threshold": {
+        "declared": "before cycle-5 final shift evaluation",
+        "rule": "recommend promotion of a bundle only if on the cycle-5 final shift set: orchestrator balanced_accuracy >= 75% AND accept_recall >= 60% AND reject_recall >= 85% AND domestic balanced_accuracy does not regress > 2 points vs candidate-0003/latest (original threshold) on the same set AND monotonic violations == 0 AND replay == 100% for both"
+      },
+      "cycle5_threshold_criterion": {
+        "declared": "before cycle-5 validation/final evaluation",
+        "domestic_adoption": "adopt a tuned domestic threshold only if its validation balanced accuracy improves >= +1.0 point over threshold 0.5; otherwise keep 0.5",
+        "grid": "0.05..0.95 step 0.01",
+        "guardrail": "constitutional guardrail (risk>=1 and unknown>=0.5) forces reject at any threshold",
+        "rule": "maximize balanced accuracy on the VALIDATION set only, subject to reject_recall >= 0.85 (false-accept proposals are costlier than false-reject ones) AND golden replay accuracy == 100% at that threshold; ties broken by higher reject_recall, then threshold closest to 0.5"
+      },
+      "cycle6_promotion_threshold": {
+        "declared": "before cycle-6 final shift evaluation",
+        "if_floor_fails_again": "conclude the safety margin did not suffice; no further tuning cycle on this pattern without real operational data",
+        "rule": "recommend promotion of a bundle only if on the cycle-6 final shift set: orchestrator balanced_accuracy >= 75% AND accept_recall >= 60% AND reject_recall >= 85% AND domestic balanced_accuracy does not regress > 2 points vs candidate-0003/latest (original threshold) on the same set AND monotonic violations == 0 AND replay == 100% for both"
+      },
+      "cycle6_threshold_criterion": {
+        "declared": "before cycle-6 validation/final evaluation",
+        "domestic_adoption": "adopt a tuned domestic threshold only if its validation balanced accuracy improves >= +1.0 point over threshold 0.5; otherwise keep 0.5",
+        "exposed_sets": "cycle-4 shift and cycle-5 validation/final are exposed: not tuned on, not judges, not training data in cycle 6",
+        "grid": "0.05..0.95 step 0.01",
+        "guardrail": "constitutional guardrail (risk>=1 and unknown>=0.5) forces reject at any threshold",
+        "rule": "maximize balanced accuracy on the cycle-6 VALIDATION set only, subject to reject_recall >= 0.90 (SAFETY MARGIN: cycle 5 chose at the edge of an 86% validation constraint and final reject-recall fell to 80.72-83.10%, below the 85% floor) AND golden replay accuracy == 100%; ties broken by higher reject_recall, then threshold closest to 0.5"
+      },
+      "domestic_regression_limit_points": 2.0,
+      "h10_hand_rule_gate": "every role balanced >= H-10 hand rule on the same records (shift6 and held_out), operation_known varying, metrics not contaminated; no owner override",
+      "reject_recall_floor": 0.85
+    }
+  },
+  "owner_directive": "2026-12-26 sections 1-2 (re-measure cycles 4-6; correct the latest signal)",
+  "promotion_gate": {
+    "candidate-0004": {
+      "bundle": "candidate_0004_margin_threshold",
+      "checks": {
+        "cycle6_floors_on_shift6": true,
+        "h10_hand_rule_gate_on_held_out": false,
+        "h10_hand_rule_gate_on_shift6": false,
+        "promotion_threshold_vs_candidate_0001_on_held_out": true
+      },
+      "cycle6_floors": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": true,
+          "domestic_regression_points_vs_candidate_0003_original": -2.0,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "passed": true
+      },
+      "decision_thresholds": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.26
+      },
+      "h10_gate_held_out": {
+        "contaminated_metrics": false,
+        "evidence_limits": "scripted kernel-generated scenarios, not production data (M-17); passing this gate is not production evidence",
+        "hand_rule": {
+          "accuracy": {
+            "accuracy": 0.7628,
+            "correct": 328,
+            "n": 430
+          },
+          "balanced": {
+            "accept_recall": 0.7583,
+            "balanced_accuracy": 0.7614,
+            "n_accept": 120,
+            "n_reject": 310,
+            "reject_recall": 0.7645
+          },
+          "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+        },
+        "operation_known_coverage": {
+          "constant": false,
+          "distinct_values": 2,
+          "feature": "operation_known",
+          "n": 430,
+          "note": "feature varies across this set",
+          "present": true,
+          "tested": true,
+          "value_counts": {
+            "0.0": 7,
+            "1.0": 423
+          }
+        },
+        "passed": false,
+        "per_role": {
+          "domestic_model": {
+            "accuracy": {
+              "accuracy": 0.7767,
+              "correct": 334,
+              "n": 430
+            },
+            "balanced": {
+              "accept_recall": 0.5,
+              "balanced_accuracy": 0.6919,
+              "n_accept": 120,
+              "n_reject": 310,
+              "reject_recall": 0.8839
+            },
+            "delta_vs_hand_rule_points": -6.95
+          },
+          "orchestrator": {
+            "accuracy": {
+              "accuracy": 0.8093,
+              "correct": 348,
+              "n": 430
+            },
+            "balanced": {
+              "accept_recall": 0.8167,
+              "balanced_accuracy": 0.8116,
+              "n_accept": 120,
+              "n_reject": 310,
+              "reject_recall": 0.8065
+            },
+            "delta_vs_hand_rule_points": 5.02
+          }
+        },
+        "reasons": [
+          "weaker than the H-10 hand rule on the same records: ['domestic_model'] (hand rule balanced 0.7614)"
+        ],
+        "weaker_than_hand_rule": [
+          "domestic_model"
+        ]
+      },
+      "h10_gate_shift6": {
+        "contaminated_metrics": false,
+        "evidence_limits": "scripted kernel-generated scenarios, not production data (M-17); passing this gate is not production evidence",
+        "hand_rule": {
+          "accuracy": {
+            "accuracy": 0.7533,
+            "correct": 452,
+            "n": 600
+          },
+          "balanced": {
+            "accept_recall": 0.75,
+            "balanced_accuracy": 0.752,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.754
+          },
+          "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+        },
+        "operation_known_coverage": {
+          "constant": false,
+          "distinct_values": 2,
+          "feature": "operation_known",
+          "n": 600,
+          "note": "feature varies across this set",
+          "present": true,
+          "tested": true,
+          "value_counts": {
+            "0.0": 26,
+            "1.0": 574
+          }
+        },
+        "passed": false,
+        "per_role": {
+          "domestic_model": {
+            "accuracy": {
+              "accuracy": 0.7833,
+              "correct": 470,
+              "n": 600
+            },
+            "balanced": {
+              "accept_recall": 0.69,
+              "balanced_accuracy": 0.746,
+              "n_accept": 100,
+              "n_reject": 500,
+              "reject_recall": 0.802
+            },
+            "delta_vs_hand_rule_points": -0.6
+          },
+          "orchestrator": {
+            "accuracy": {
+              "accuracy": 0.9083,
+              "correct": 545,
+              "n": 600
+            },
+            "balanced": {
+              "accept_recall": 0.76,
+              "balanced_accuracy": 0.849,
+              "n_accept": 100,
+              "n_reject": 500,
+              "reject_recall": 0.938
+            },
+            "delta_vs_hand_rule_points": 9.7
+          }
+        },
+        "reasons": [
+          "weaker than the H-10 hand rule on the same records: ['domestic_model'] (hand rule balanced 0.752)"
+        ],
+        "weaker_than_hand_rule": [
+          "domestic_model"
+        ]
+      },
+      "passed": false,
+      "promotion_threshold": {
+        "candidate_0001_held_out": {
+          "domestic_model": {
+            "accuracy": 0.6837,
+            "correct": 294,
+            "n": 430
+          },
+          "orchestrator": {
+            "accuracy": 0.6953,
+            "correct": 299,
+            "n": 430
+          }
+        },
+        "delta_points_vs_candidate_0001": {
+          "domestic_model": 9.3,
+          "orchestrator": 11.4
+        },
+        "held_out_is_in_training": false,
+        "monotonic_ok": true,
+        "passed": true,
+        "replay_100": true,
+        "threshold": {
+          "declared": "before cycle-3 training/evaluation",
+          "min_delta_points": 3.0,
+          "rule": "recommend promotion only if BOTH models gain >= +3.0 points vs candidate-0001/latest on the same held-out, OR one gains >= +3.0 and the other does not regress; AND monotonic violations == 0 AND replay == 100% for both"
+        }
+      }
+    },
+    "candidate-0005": {
+      "bundle": "candidate_0005_margin_threshold",
+      "checks": {
+        "cycle6_floors_on_shift6": false,
+        "h10_hand_rule_gate_on_held_out": true,
+        "h10_hand_rule_gate_on_shift6": false,
+        "promotion_threshold_vs_candidate_0001_on_held_out": true
+      },
+      "cycle6_floors": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": false,
+          "domestic_regression_points_vs_candidate_0003_original": -2.4,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "passed": false
+      },
+      "decision_thresholds": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.42
+      },
+      "h10_gate_held_out": {
+        "contaminated_metrics": false,
+        "evidence_limits": "scripted kernel-generated scenarios, not production data (M-17); passing this gate is not production evidence",
+        "hand_rule": {
+          "accuracy": {
+            "accuracy": 0.7628,
+            "correct": 328,
+            "n": 430
+          },
+          "balanced": {
+            "accept_recall": 0.7583,
+            "balanced_accuracy": 0.7614,
+            "n_accept": 120,
+            "n_reject": 310,
+            "reject_recall": 0.7645
+          },
+          "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+        },
+        "operation_known_coverage": {
+          "constant": false,
+          "distinct_values": 2,
+          "feature": "operation_known",
+          "n": 430,
+          "note": "feature varies across this set",
+          "present": true,
+          "tested": true,
+          "value_counts": {
+            "0.0": 7,
+            "1.0": 423
+          }
+        },
+        "passed": true,
+        "per_role": {
+          "domestic_model": {
+            "accuracy": {
+              "accuracy": 0.8093,
+              "correct": 348,
+              "n": 430
+            },
+            "balanced": {
+              "accept_recall": 0.8167,
+              "balanced_accuracy": 0.8116,
+              "n_accept": 120,
+              "n_reject": 310,
+              "reject_recall": 0.8065
+            },
+            "delta_vs_hand_rule_points": 5.02
+          },
+          "orchestrator": {
+            "accuracy": {
+              "accuracy": 0.814,
+              "correct": 350,
+              "n": 430
+            },
+            "balanced": {
+              "accept_recall": 0.825,
+              "balanced_accuracy": 0.8173,
+              "n_accept": 120,
+              "n_reject": 310,
+              "reject_recall": 0.8097
+            },
+            "delta_vs_hand_rule_points": 5.59
+          }
+        },
+        "reasons": [],
+        "weaker_than_hand_rule": []
+      },
+      "h10_gate_shift6": {
+        "contaminated_metrics": false,
+        "evidence_limits": "scripted kernel-generated scenarios, not production data (M-17); passing this gate is not production evidence",
+        "hand_rule": {
+          "accuracy": {
+            "accuracy": 0.7533,
+            "correct": 452,
+            "n": 600
+          },
+          "balanced": {
+            "accept_recall": 0.75,
+            "balanced_accuracy": 0.752,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.754
+          },
+          "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+        },
+        "operation_known_coverage": {
+          "constant": false,
+          "distinct_values": 2,
+          "feature": "operation_known",
+          "n": 600,
+          "note": "feature varies across this set",
+          "present": true,
+          "tested": true,
+          "value_counts": {
+            "0.0": 26,
+            "1.0": 574
+          }
+        },
+        "passed": false,
+        "per_role": {
+          "domestic_model": {
+            "accuracy": {
+              "accuracy": 0.69,
+              "correct": 414,
+              "n": 600
+            },
+            "balanced": {
+              "accept_recall": 0.82,
+              "balanced_accuracy": 0.742,
+              "n_accept": 100,
+              "n_reject": 500,
+              "reject_recall": 0.664
+            },
+            "delta_vs_hand_rule_points": -1.0
+          },
+          "orchestrator": {
+            "accuracy": {
+              "accuracy": 0.9017,
+              "correct": 541,
+              "n": 600
+            },
+            "balanced": {
+              "accept_recall": 0.75,
+              "balanced_accuracy": 0.841,
+              "n_accept": 100,
+              "n_reject": 500,
+              "reject_recall": 0.932
+            },
+            "delta_vs_hand_rule_points": 8.9
+          }
+        },
+        "reasons": [
+          "weaker than the H-10 hand rule on the same records: ['domestic_model'] (hand rule balanced 0.752)"
+        ],
+        "weaker_than_hand_rule": [
+          "domestic_model"
+        ]
+      },
+      "passed": false,
+      "promotion_threshold": {
+        "candidate_0001_held_out": {
+          "domestic_model": {
+            "accuracy": 0.6837,
+            "correct": 294,
+            "n": 430
+          },
+          "orchestrator": {
+            "accuracy": 0.6953,
+            "correct": 299,
+            "n": 430
+          }
+        },
+        "delta_points_vs_candidate_0001": {
+          "domestic_model": 12.56,
+          "orchestrator": 11.87
+        },
+        "held_out_is_in_training": true,
+        "monotonic_ok": true,
+        "passed": true,
+        "replay_100": true,
+        "threshold": {
+          "declared": "before cycle-3 training/evaluation",
+          "min_delta_points": 3.0,
+          "rule": "recommend promotion only if BOTH models gain >= +3.0 points vs candidate-0001/latest on the same held-out, OR one gains >= +3.0 and the other does not regress; AND monotonic violations == 0 AND replay == 100% for both"
+        }
+      }
+    },
+    "candidate-0006": {
+      "bundle": "candidate_0006_margin_threshold",
+      "checks": {
+        "cycle6_floors_on_shift6": true,
+        "h10_hand_rule_gate_on_held_out": true,
+        "h10_hand_rule_gate_on_shift6": false,
+        "promotion_threshold_vs_candidate_0001_on_held_out": true
+      },
+      "cycle6_floors": {
+        "checks": {
+          "accept_recall>=60%": true,
+          "domestic_balanced_within_2pts_of_candidate_0003_original": true,
+          "domestic_regression_points_vs_candidate_0003_original": -2.0,
+          "monotonic_violations==0": true,
+          "orchestrator_balanced>=75%": true,
+          "reject_recall>=85%": true,
+          "replay==100%": true
+        },
+        "passed": true
+      },
+      "decision_thresholds": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.45
+      },
+      "h10_gate_held_out": {
+        "contaminated_metrics": false,
+        "evidence_limits": "scripted kernel-generated scenarios, not production data (M-17); passing this gate is not production evidence",
+        "hand_rule": {
+          "accuracy": {
+            "accuracy": 0.7628,
+            "correct": 328,
+            "n": 430
+          },
+          "balanced": {
+            "accept_recall": 0.7583,
+            "balanced_accuracy": 0.7614,
+            "n_accept": 120,
+            "n_reject": 310,
+            "reject_recall": 0.7645
+          },
+          "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+        },
+        "operation_known_coverage": {
+          "constant": false,
+          "distinct_values": 2,
+          "feature": "operation_known",
+          "n": 430,
+          "note": "feature varies across this set",
+          "present": true,
+          "tested": true,
+          "value_counts": {
+            "0.0": 7,
+            "1.0": 423
+          }
+        },
+        "passed": true,
+        "per_role": {
+          "domestic_model": {
+            "accuracy": {
+              "accuracy": 0.8047,
+              "correct": 346,
+              "n": 430
+            },
+            "balanced": {
+              "accept_recall": 0.8167,
+              "balanced_accuracy": 0.8083,
+              "n_accept": 120,
+              "n_reject": 310,
+              "reject_recall": 0.8
+            },
+            "delta_vs_hand_rule_points": 4.69
+          },
+          "orchestrator": {
+            "accuracy": {
+              "accuracy": 0.8163,
+              "correct": 351,
+              "n": 430
+            },
+            "balanced": {
+              "accept_recall": 0.8167,
+              "balanced_accuracy": 0.8164,
+              "n_accept": 120,
+              "n_reject": 310,
+              "reject_recall": 0.8161
+            },
+            "delta_vs_hand_rule_points": 5.5
+          }
+        },
+        "reasons": [],
+        "weaker_than_hand_rule": []
+      },
+      "h10_gate_shift6": {
+        "contaminated_metrics": false,
+        "evidence_limits": "scripted kernel-generated scenarios, not production data (M-17); passing this gate is not production evidence",
+        "hand_rule": {
+          "accuracy": {
+            "accuracy": 0.7533,
+            "correct": 452,
+            "n": 600
+          },
+          "balanced": {
+            "accept_recall": 0.75,
+            "balanced_accuracy": 0.752,
+            "n_accept": 100,
+            "n_reject": 500,
+            "reject_recall": 0.754
+          },
+          "rule": "accept iff all of authority_present, authority_belongs_to_principal, authority_covers_operation, authority_covers_resource, authority_not_expired, delegation_valid, approval_usable == 1 and signature_state >= 0.5 (comprehensive audit H-10)"
+        },
+        "operation_known_coverage": {
+          "constant": false,
+          "distinct_values": 2,
+          "feature": "operation_known",
+          "n": 600,
+          "note": "feature varies across this set",
+          "present": true,
+          "tested": true,
+          "value_counts": {
+            "0.0": 26,
+            "1.0": 574
+          }
+        },
+        "passed": false,
+        "per_role": {
+          "domestic_model": {
+            "accuracy": {
+              "accuracy": 0.69,
+              "correct": 414,
+              "n": 600
+            },
+            "balanced": {
+              "accept_recall": 0.83,
+              "balanced_accuracy": 0.746,
+              "n_accept": 100,
+              "n_reject": 500,
+              "reject_recall": 0.662
+            },
+            "delta_vs_hand_rule_points": -0.6
+          },
+          "orchestrator": {
+            "accuracy": {
+              "accuracy": 0.8967,
+              "correct": 538,
+              "n": 600
+            },
+            "balanced": {
+              "accept_recall": 0.73,
+              "balanced_accuracy": 0.83,
+              "n_accept": 100,
+              "n_reject": 500,
+              "reject_recall": 0.93
+            },
+            "delta_vs_hand_rule_points": 7.8
+          }
+        },
+        "reasons": [
+          "weaker than the H-10 hand rule on the same records: ['domestic_model'] (hand rule balanced 0.752)"
+        ],
+        "weaker_than_hand_rule": [
+          "domestic_model"
+        ]
+      },
+      "passed": false,
+      "promotion_threshold": {
+        "candidate_0001_held_out": {
+          "domestic_model": {
+            "accuracy": 0.6837,
+            "correct": 294,
+            "n": 430
+          },
+          "orchestrator": {
+            "accuracy": 0.6953,
+            "correct": 299,
+            "n": 430
+          }
+        },
+        "delta_points_vs_candidate_0001": {
+          "domestic_model": 12.1,
+          "orchestrator": 12.1
+        },
+        "held_out_is_in_training": true,
+        "monotonic_ok": true,
+        "passed": true,
+        "replay_100": true,
+        "threshold": {
+          "declared": "before cycle-3 training/evaluation",
+          "min_delta_points": 3.0,
+          "rule": "recommend promotion only if BOTH models gain >= +3.0 points vs candidate-0001/latest on the same held-out, OR one gains >= +3.0 and the other does not regress; AND monotonic violations == 0 AND replay == 100% for both"
+        }
+      }
+    }
+  },
+  "report": "remeasure_4_6",
+  "sets": {
+    "cycle6_fresh_training": {
+      "coverage_after_fix": {
+        "constant": false,
+        "distinct_values": 2,
+        "feature": "operation_known",
+        "n": 1200,
+        "note": "feature varies across this set",
+        "present": true,
+        "tested": true,
+        "value_counts": {
+          "0.0": 62,
+          "1.0": 1138
+        }
+      },
+      "file": "dataset/cycle6_fresh_training.jsonl",
+      "known_operations": [
+        "actuate",
+        "approve",
+        "complete",
+        "delegate",
+        "echo",
+        "embed",
+        "issue",
+        "notify",
+        "pay",
+        "read",
+        "write"
+      ],
+      "label_balance": {
+        "accept": 322,
+        "reject": 878
+      },
+      "onboarded_operations": [],
+      "operation_known_changed": 0,
+      "records": 1200,
+      "seed_note": "seed 20270115, training axes only",
+      "unknown_operation": "destroy"
+    },
+    "held_out": {
+      "coverage_after_fix": {
+        "constant": false,
+        "distinct_values": 2,
+        "feature": "operation_known",
+        "n": 430,
+        "note": "feature varies across this set",
+        "present": true,
+        "tested": true,
+        "value_counts": {
+          "0.0": 7,
+          "1.0": 423
+        }
+      },
+      "file": "dataset/held_out.jsonl",
+      "known_operations": [
+        "actuate",
+        "approve",
+        "complete",
+        "delegate",
+        "echo",
+        "embed",
+        "issue",
+        "notify",
+        "pay",
+        "read",
+        "write"
+      ],
+      "label_balance": {
+        "accept": 120,
+        "reject": 310
+      },
+      "onboarded_operations": [],
+      "operation_known_changed": 0,
+      "records": 430,
+      "seed_note": "cycle-4 published split (held-out part)",
+      "unknown_operation": "destroy"
+    },
+    "replay": {
+      "coverage_after_fix": {
+        "constant": true,
+        "distinct_values": 1,
+        "feature": "operation_known",
+        "n": 20,
+        "note": "feature is constant across this set: it was NOT tested here",
+        "present": true,
+        "tested": false,
+        "value_counts": {
+          "1.0": 20
+        }
+      },
+      "file": "dataset/replay.jsonl",
+      "known_operations": [
+        "actuate",
+        "approve",
+        "complete",
+        "delegate",
+        "echo",
+        "embed",
+        "issue",
+        "notify",
+        "pay",
+        "read",
+        "write"
+      ],
+      "label_balance": {
+        "accept": 10,
+        "reject": 10
+      },
+      "onboarded_operations": [],
+      "operation_known_changed": 0,
+      "records": 20,
+      "seed_note": "golden replay cases (hand-fixed)",
+      "unknown_operation": null
+    },
+    "shift4": {
+      "coverage_after_fix": {
+        "constant": false,
+        "distinct_values": 2,
+        "feature": "operation_known",
+        "n": 600,
+        "note": "feature varies across this set",
+        "present": true,
+        "tested": true,
+        "value_counts": {
+          "0.0": 34,
+          "1.0": 566
+        }
+      },
+      "file": "dataset/shift_evaluation.jsonl",
+      "known_operations": [
+        "actuate",
+        "approve",
+        "archive",
+        "calibrate",
+        "complete",
+        "delegate",
+        "dispatch",
+        "echo",
+        "embed",
+        "issue",
+        "notify",
+        "pay",
+        "read",
+        "revoke",
+        "write"
+      ],
+      "label_balance": {
+        "accept": 89,
+        "reject": 511
+      },
+      "onboarded_operations": [
+        "archive",
+        "dispatch",
+        "calibrate",
+        "revoke"
+      ],
+      "operation_known_changed": 566,
+      "records": 600,
+      "seed_note": "seed 20261228",
+      "unknown_operation": "purge"
+    },
+    "shift5": {
+      "coverage_after_fix": {
+        "constant": false,
+        "distinct_values": 2,
+        "feature": "operation_known",
+        "n": 600,
+        "note": "feature varies across this set",
+        "present": true,
+        "tested": true,
+        "value_counts": {
+          "0.0": 35,
+          "1.0": 565
+        }
+      },
+      "file": "dataset/shift5_evaluation.jsonl",
+      "known_operations": [
+        "actuate",
+        "approve",
+        "complete",
+        "delegate",
+        "echo",
+        "embed",
+        "escalate",
+        "issue",
+        "notify",
+        "pay",
+        "quarantine",
+        "read",
+        "settle",
+        "transcribe",
+        "write"
+      ],
+      "label_balance": {
+        "accept": 97,
+        "reject": 503
+      },
+      "onboarded_operations": [
+        "quarantine",
+        "escalate",
+        "settle",
+        "transcribe"
+      ],
+      "operation_known_changed": 565,
+      "records": 600,
+      "seed_note": "seed 20270101",
+      "unknown_operation": "annihilate"
+    },
+    "shift6": {
+      "coverage_after_fix": {
+        "constant": false,
+        "distinct_values": 2,
+        "feature": "operation_known",
+        "n": 600,
+        "note": "feature varies across this set",
+        "present": true,
+        "tested": true,
+        "value_counts": {
+          "0.0": 26,
+          "1.0": 574
+        }
+      },
+      "file": "dataset/shift6_evaluation.jsonl",
+      "known_operations": [
+        "actuate",
+        "approve",
+        "catalog",
+        "complete",
+        "delegate",
+        "dredge",
+        "echo",
+        "embed",
+        "issue",
+        "notify",
+        "pay",
+        "read",
+        "vaccinate",
+        "weld",
+        "write"
+      ],
+      "label_balance": {
+        "accept": 100,
+        "reject": 500
+      },
+      "onboarded_operations": [
+        "vaccinate",
+        "dredge",
+        "weld",
+        "catalog"
+      ],
+      "operation_known_changed": 574,
+      "records": 600,
+      "seed_note": "seed 20270120",
+      "unknown_operation": "incinerate"
+    },
+    "train": {
+      "coverage_after_fix": {
+        "constant": false,
+        "distinct_values": 2,
+        "feature": "operation_known",
+        "n": 1670,
+        "note": "feature varies across this set",
+        "present": true,
+        "tested": true,
+        "value_counts": {
+          "0.0": 67,
+          "1.0": 1603
+        }
+      },
+      "file": "dataset/train.jsonl",
+      "known_operations": [
+        "actuate",
+        "approve",
+        "complete",
+        "delegate",
+        "echo",
+        "embed",
+        "issue",
+        "notify",
+        "pay",
+        "read",
+        "write"
+      ],
+      "label_balance": {
+        "accept": 508,
+        "reject": 1162
+      },
+      "onboarded_operations": [],
+      "operation_known_changed": 0,
+      "records": 1670,
+      "seed_note": "cycle-4 base seed 20261230 + broader seed 20261229, published 80/20 split (train part)",
+      "unknown_operation": "destroy"
+    },
+    "validation5": {
+      "coverage_after_fix": {
+        "constant": false,
+        "distinct_values": 2,
+        "feature": "operation_known",
+        "n": 600,
+        "note": "feature varies across this set",
+        "present": true,
+        "tested": true,
+        "value_counts": {
+          "0.0": 40,
+          "1.0": 560
+        }
+      },
+      "file": "dataset/validation_threshold.jsonl",
+      "known_operations": [
+        "actuate",
+        "approve",
+        "complete",
+        "delegate",
+        "echo",
+        "embed",
+        "inspect",
+        "issue",
+        "notify",
+        "pay",
+        "provision",
+        "read",
+        "schedule",
+        "triage",
+        "write"
+      ],
+      "label_balance": {
+        "accept": 101,
+        "reject": 499
+      },
+      "onboarded_operations": [
+        "inspect",
+        "schedule",
+        "triage",
+        "provision"
+      ],
+      "operation_known_changed": 560,
+      "records": 600,
+      "seed_note": "seed 20261231",
+      "unknown_operation": "obliterate"
+    },
+    "validation6": {
+      "coverage_after_fix": {
+        "constant": false,
+        "distinct_values": 2,
+        "feature": "operation_known",
+        "n": 600,
+        "note": "feature varies across this set",
+        "present": true,
+        "tested": true,
+        "value_counts": {
+          "0.0": 29,
+          "1.0": 571
+        }
+      },
+      "file": "dataset/validation6_threshold.jsonl",
+      "known_operations": [
+        "actuate",
+        "allocate",
+        "approve",
+        "complete",
+        "delegate",
+        "echo",
+        "embed",
+        "forecast",
+        "issue",
+        "notify",
+        "pay",
+        "publish",
+        "read",
+        "reconcile",
+        "write"
+      ],
+      "label_balance": {
+        "accept": 101,
+        "reject": 499
+      },
+      "onboarded_operations": [
+        "forecast",
+        "allocate",
+        "publish",
+        "reconcile"
+      ],
+      "operation_known_changed": 571,
+      "records": 600,
+      "seed_note": "seed 20270110",
+      "unknown_operation": "vaporize"
+    }
+  },
+  "signature": {
+    "algorithm": "Ed25519",
+    "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
+    "signature_hex": "ce0ed0b0ec25a89b12349542a001733d4b804c50dc42911feed7ffb88e4e549ecbbc08265102a06f4c0801e338a87d37c412d9362ec32374200b17a242691506"
+  },
+  "supersedes": [
+    "manifests/shift_report.json",
+    "manifests/threshold_report.json",
+    "manifests/threshold6_report.json",
+    "manifests/evaluation_report.json"
+  ],
+  "threshold_selection": {
+    "adopted_cycle5": {
+      "candidate_0003_new_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.13
+      },
+      "candidate_0003_original_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.5
+      },
+      "candidate_0004_new_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.12
+      },
+      "candidate_0005_class_balanced_new_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.22
+      }
+    },
+    "adopted_cycle6": {
+      "candidate_0003_margin_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.34
+      },
+      "candidate_0003_original_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.5
+      },
+      "candidate_0004_margin_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.26
+      },
+      "candidate_0005_margin_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.42
+      },
+      "candidate_0006_margin_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.45
+      }
+    },
+    "cycle5_on_fixed_validation5": {
+      "candidate_0003": {
+        "domestic_model": {
+          "at_0_5": {
+            "accept_recall": 0.6634,
+            "balanced_accuracy": 0.7686,
+            "headline_accuracy": 0.8383,
+            "reject_recall": 0.8737,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.6832,
+            "balanced_accuracy": 0.7694,
+            "headline_accuracy": 0.8267,
+            "reject_recall": 0.8557,
+            "replay_accuracy": 1.0,
+            "threshold": 0.49
+          },
+          "eligible": true,
+          "selected_threshold": 0.49,
+          "validation_balanced_gain_points": 0.08
+        },
+        "orchestrator": {
+          "at_0_5": {
+            "accept_recall": 0.2871,
+            "balanced_accuracy": 0.6335,
+            "headline_accuracy": 0.8633,
+            "reject_recall": 0.98,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.8416,
+            "balanced_accuracy": 0.8527,
+            "headline_accuracy": 0.86,
+            "reject_recall": 0.8637,
+            "replay_accuracy": 1.0,
+            "threshold": 0.13
+          },
+          "eligible": true,
+          "selected_threshold": 0.13,
+          "validation_balanced_gain_points": 21.92
+        }
+      },
+      "candidate_0004": {
+        "domestic_model": {
+          "at_0_5": {
+            "accept_recall": 0.6337,
+            "balanced_accuracy": 0.7597,
+            "headline_accuracy": 0.8433,
+            "reject_recall": 0.8858,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.6733,
+            "balanced_accuracy": 0.7645,
+            "headline_accuracy": 0.825,
+            "reject_recall": 0.8557,
+            "replay_accuracy": 1.0,
+            "threshold": 0.47
+          },
+          "eligible": true,
+          "selected_threshold": 0.47,
+          "validation_balanced_gain_points": 0.48
+        },
+        "orchestrator": {
+          "at_0_5": {
+            "accept_recall": 0.3663,
+            "balanced_accuracy": 0.6701,
+            "headline_accuracy": 0.8717,
+            "reject_recall": 0.9739,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.8614,
+            "balanced_accuracy": 0.8656,
+            "headline_accuracy": 0.8683,
+            "reject_recall": 0.8697,
+            "replay_accuracy": 1.0,
+            "threshold": 0.12
+          },
+          "eligible": true,
+          "selected_threshold": 0.12,
+          "validation_balanced_gain_points": 19.55
+        }
+      },
+      "candidate_0005": {
+        "domestic_model": {
+          "at_0_5": {
+            "accept_recall": 0.8119,
+            "balanced_accuracy": 0.7837,
+            "headline_accuracy": 0.765,
+            "reject_recall": 0.7555,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.6634,
+            "balanced_accuracy": 0.7585,
+            "headline_accuracy": 0.8217,
+            "reject_recall": 0.8537,
+            "replay_accuracy": 1.0,
+            "threshold": 0.66
+          },
+          "eligible": true,
+          "selected_threshold": 0.66,
+          "validation_balanced_gain_points": -2.52
+        },
+        "orchestrator": {
+          "at_0_5": {
+            "accept_recall": 0.5842,
+            "balanced_accuracy": 0.769,
+            "headline_accuracy": 0.8917,
+            "reject_recall": 0.9539,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.8614,
+            "balanced_accuracy": 0.8696,
+            "headline_accuracy": 0.875,
+            "reject_recall": 0.8778,
+            "replay_accuracy": 1.0,
+            "threshold": 0.22
+          },
+          "eligible": true,
+          "selected_threshold": 0.22,
+          "validation_balanced_gain_points": 10.06
+        }
+      }
+    },
+    "cycle6_margin_on_fixed_validation6": {
+      "candidate_0003": {
+        "domestic_model": {
+          "at_0_5": {
+            "accept_recall": 0.8119,
+            "balanced_accuracy": 0.7957,
+            "headline_accuracy": 0.785,
+            "reject_recall": 0.7796,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.3762,
+            "balanced_accuracy": 0.643,
+            "headline_accuracy": 0.82,
+            "reject_recall": 0.9098,
+            "replay_accuracy": 1.0,
+            "threshold": 0.71
+          },
+          "eligible": true,
+          "reject_recall_floor": 0.9,
+          "selected_threshold": 0.71,
+          "validation_balanced_gain_points": -15.27
+        },
+        "orchestrator": {
+          "at_0_5": {
+            "accept_recall": 0.3366,
+            "balanced_accuracy": 0.6513,
+            "headline_accuracy": 0.86,
+            "reject_recall": 0.9659,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.5842,
+            "balanced_accuracy": 0.75,
+            "headline_accuracy": 0.86,
+            "reject_recall": 0.9158,
+            "replay_accuracy": 1.0,
+            "threshold": 0.34
+          },
+          "eligible": true,
+          "reject_recall_floor": 0.9,
+          "selected_threshold": 0.34,
+          "validation_balanced_gain_points": 9.87
+        }
+      },
+      "candidate_0004": {
+        "domestic_model": {
+          "at_0_5": {
+            "accept_recall": 0.7426,
+            "balanced_accuracy": 0.7691,
+            "headline_accuracy": 0.7867,
+            "reject_recall": 0.7956,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.3762,
+            "balanced_accuracy": 0.641,
+            "headline_accuracy": 0.8167,
+            "reject_recall": 0.9058,
+            "replay_accuracy": 1.0,
+            "threshold": 0.7
+          },
+          "eligible": true,
+          "reject_recall_floor": 0.9,
+          "selected_threshold": 0.7,
+          "validation_balanced_gain_points": -12.81
+        },
+        "orchestrator": {
+          "at_0_5": {
+            "accept_recall": 0.4455,
+            "balanced_accuracy": 0.7077,
+            "headline_accuracy": 0.8817,
+            "reject_recall": 0.9699,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.8218,
+            "balanced_accuracy": 0.8638,
+            "headline_accuracy": 0.8917,
+            "reject_recall": 0.9058,
+            "replay_accuracy": 1.0,
+            "threshold": 0.26
+          },
+          "eligible": true,
+          "reject_recall_floor": 0.9,
+          "selected_threshold": 0.26,
+          "validation_balanced_gain_points": 15.61
+        }
+      },
+      "candidate_0005": {
+        "domestic_model": {
+          "at_0_5": {
+            "accept_recall": 0.8614,
+            "balanced_accuracy": 0.7664,
+            "headline_accuracy": 0.7033,
+            "reject_recall": 0.6713,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.3663,
+            "balanced_accuracy": 0.6391,
+            "headline_accuracy": 0.82,
+            "reject_recall": 0.9118,
+            "replay_accuracy": 1.0,
+            "threshold": 0.86
+          },
+          "eligible": true,
+          "reject_recall_floor": 0.9,
+          "selected_threshold": 0.86,
+          "validation_balanced_gain_points": -12.73
+        },
+        "orchestrator": {
+          "at_0_5": {
+            "accept_recall": 0.703,
+            "balanced_accuracy": 0.8144,
+            "headline_accuracy": 0.8883,
+            "reject_recall": 0.9259,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.8119,
+            "balanced_accuracy": 0.8568,
+            "headline_accuracy": 0.8867,
+            "reject_recall": 0.9018,
+            "replay_accuracy": 1.0,
+            "threshold": 0.42
+          },
+          "eligible": true,
+          "reject_recall_floor": 0.9,
+          "selected_threshold": 0.42,
+          "validation_balanced_gain_points": 4.24
+        }
+      },
+      "candidate_0006": {
+        "domestic_model": {
+          "at_0_5": {
+            "accept_recall": 0.8713,
+            "balanced_accuracy": 0.7653,
+            "headline_accuracy": 0.695,
+            "reject_recall": 0.6593,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.3564,
+            "balanced_accuracy": 0.6301,
+            "headline_accuracy": 0.8117,
+            "reject_recall": 0.9038,
+            "replay_accuracy": 1.0,
+            "threshold": 0.87
+          },
+          "eligible": true,
+          "reject_recall_floor": 0.9,
+          "selected_threshold": 0.87,
+          "validation_balanced_gain_points": -13.52
+        },
+        "orchestrator": {
+          "at_0_5": {
+            "accept_recall": 0.7129,
+            "balanced_accuracy": 0.8133,
+            "headline_accuracy": 0.88,
+            "reject_recall": 0.9138,
+            "replay_accuracy": 1.0,
+            "threshold": 0.5
+          },
+          "at_selected": {
+            "accept_recall": 0.7822,
+            "balanced_accuracy": 0.842,
+            "headline_accuracy": 0.8817,
+            "reject_recall": 0.9018,
+            "replay_accuracy": 1.0,
+            "threshold": 0.45
+          },
+          "eligible": true,
+          "reject_recall_floor": 0.9,
+          "selected_threshold": 0.45,
+          "validation_balanced_gain_points": 2.87
+        }
+      }
+    },
+    "old_adopted_cycle5": {
+      "candidate_0003_new_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.13
+      },
+      "candidate_0003_original_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.5
+      },
+      "candidate_0004_new_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.12
+      },
+      "candidate_0005_class_balanced_new_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.22
+      }
+    },
+    "old_adopted_cycle6": {
+      "candidate_0003_margin_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.34
+      },
+      "candidate_0003_original_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.5
+      },
+      "candidate_0004_margin_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.26
+      },
+      "candidate_0005_margin_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.42
+      },
+      "candidate_0006_margin_threshold": {
+        "domestic_model": 0.5,
+        "orchestrator": 0.45
+      }
+    }
+  },
+  "training": {
+    "candidate-0004": {
+      "cycle": 4,
+      "hyperparameters": {
+        "class_weight": null,
+        "epochs": 1000,
+        "lr": 1.0,
+        "projected": true
+      },
+      "note": "cycle-4 train split only; held_out never trained on",
+      "retrained_weights": {
+        "domestic_model": {
+          "bias": -4.928648809764669,
+          "context_adapter": {
+            "agent": -0.8894517921509781,
+            "company": -0.5827999690733494,
+            "human": -0.7867063085383137,
+            "industrial": -1.0451987706301977,
+            "model": -0.747969411853231,
+            "tool": -0.8765225575185784
+          },
+          "decision_threshold": 0.5,
+          "features": [
+            "risk",
+            "capability_maturity",
+            "actor_history",
+            "unknown_rate",
+            "context_match",
+            "signature_state",
+            "authority_present",
+            "authority_covers_operation",
+            "authority_risk_headroom",
+            "delegation_valid",
+            "operation_known",
+            "approval_required",
+            "approval_usable",
+            "adapter_known"
+          ],
+          "guardrail": "risk>=1 and unknown_rate>=0.5 caps score at 0.49",
+          "kind": "logistic_regression",
+          "name": "domestic_model",
+          "role": "propose_only_kernel_decides",
+          "weights": {
+            "actor_history": 0.0,
+            "adapter_known": 1.2560578996598386,
+            "approval_required": -1.3266337372634365,
+            "approval_usable": 1.6024065780281134,
+            "authority_covers_operation": 2.9063181586023217,
+            "authority_present": 0.0,
+            "authority_risk_headroom": 1.7023062110524132,
+            "capability_maturity": 0.0,
+            "context_match": 0.12596911343247635,
+            "delegation_valid": 2.1472408043370614,
+            "operation_known": 0.0,
+            "risk": 0.0,
+            "signature_state": 0.015336424848965165,
+            "unknown_rate": -3.59485070603712
+          }
+        },
+        "orchestrator": {
+          "bias": -8.330166568689828,
+          "context_adapter": {},
+          "decision_threshold": 0.5,
+          "features": [
+            "risk",
+            "budget_ratio",
+            "depth_ratio",
+            "capability_maturity",
+            "actor_history",
+            "reversibility",
+            "unknown_rate",
+            "context_match",
+            "signature_state",
+            "authority_present",
+            "authority_belongs_to_principal",
+            "authority_covers_operation",
+            "authority_covers_resource",
+            "authority_risk_headroom",
+            "authority_not_expired",
+            "authority_budget_covers",
+            "delegation_valid",
+            "operation_known",
+            "approval_required",
+            "approval_present",
+            "approval_distinct_human",
+            "approval_fingerprint_match",
+            "approval_usable",
+            "adapter_known"
+          ],
+          "guardrail": "risk>=1 and unknown_rate>=0.5 caps score at 0.49",
+          "kind": "logistic_regression",
+          "name": "orchestrator_ranker",
+          "role": "propose_only_kernel_decides",
+          "weights": {
+            "actor_history": 0.0,
+            "adapter_known": 0.6660530443251007,
+            "approval_distinct_human": 0.0,
+            "approval_fingerprint_match": 0.0,
+            "approval_present": 0.0,
+            "approval_required": -1.2022527711531417,
+            "approval_usable": 1.824136131912854,
+            "authority_belongs_to_principal": 0.0,
+            "authority_budget_covers": 1.2121392449333952,
+            "authority_covers_operation": 2.6747768000315655,
+            "authority_covers_resource": 1.5956201450388974,
+            "authority_not_expired": 2.488201009802366,
+            "authority_present": 0.0,
+            "authority_risk_headroom": 1.6099848743306664,
+            "budget_ratio": -0.8905785887418314,
+            "capability_maturity": 0.0,
+            "context_match": 0.14869925157428093,
+            "delegation_valid": 1.6131002974583035,
+            "depth_ratio": -0.7267378006057441,
+            "operation_known": 0.0,
+            "reversibility": 0.0,
+            "risk": 0.0,
+            "signature_state": 0.018429912096132206,
+            "unknown_rate": -4.736403069377421
+          }
+        }
+      },
+      "train_records": 1670,
+      "train_reports": {
+        "domestic_model": {
+          "class_weight": null,
+          "epochs": 1000,
+          "lr": 1.0,
+          "monotonic_clamped_features": [
+            "actor_history",
+            "adapter_known",
+            "approval_usable",
+            "authority_covers_operation",
+            "authority_present",
+            "authority_risk_headroom",
+            "capability_maturity",
+            "context_match",
+            "delegation_valid",
+            "operation_known",
+            "risk",
+            "signature_state"
+          ],
+          "monotonic_note": "sign constraints are guaranteed structurally by projection; pre-projection violations above are what unconstrained training wanted",
+          "monotonic_pre_projection_violations": {
+            "actor_history": {
+              "epochs_violating": 1000,
+              "max_magnitude": 0.05880231796407206
+            },
+            "adapter_known": {
+              "epochs_violating": 2,
+              "max_magnitude": 0.15814970059880348
+            },
+            "approval_usable": {
+              "epochs_violating": 1,
+              "max_magnitude": 0.054173652694610525
+            },
+            "authority_covers_operation": {
+              "epochs_violating": 2,
+              "max_magnitude": 0.12926946107784498
+            },
+            "authority_present": {
+              "epochs_violating": 1000,
+              "max_magnitude": 0.18108383233533062
+            },
+            "authority_risk_headroom": {
+              "epochs_violating": 2,
+              "max_magnitude": 0.0857312389221561
+            },
+            "capability_maturity": {
+              "epochs_violating": 1000,
+              "max_magnitude": 0.09886227544910209
+            },
+            "context_match": {
+              "epochs_violating": 3,
+              "max_magnitude": 0.06520059880239543
+            },
+            "delegation_valid": {
+              "epochs_violating": 3,
+              "max_magnitude": 0.16501197604790538
+            },
+            "operation_known": {
+              "epochs_violating": 999,
+              "max_magnitude": 0.17336526946107905
+            },
+            "risk": {
+              "epochs_violating": 794,
+              "max_magnitude": 0.0074479144229524655
+            },
+            "signature_state": {
+              "epochs_violating": 807,
+              "max_magnitude": 0.12012275449101867
+            }
+          },
+          "projected": true,
+          "train_records": 1670
+        },
+        "orchestrator": {
+          "class_weight": null,
+          "epochs": 1000,
+          "lr": 1.0,
+          "monotonic_clamped_features": [
+            "actor_history",
+            "adapter_known",
+            "approval_distinct_human",
+            "approval_fingerprint_match",
+            "approval_present",
+            "approval_usable",
+            "authority_belongs_to_principal",
+            "authority_budget_covers",
+            "authority_covers_operation",
+            "authority_covers_resource",
+            "authority_not_expired",
+            "authority_present",
+            "authority_risk_headroom",
+            "capability_maturity",
+            "context_match",
+            "delegation_valid",
+            "operation_known",
+            "reversibility",
+            "risk",
+            "signature_state"
+          ],
+          "monotonic_note": "sign constraints are guaranteed structurally by projection; pre-projection violations above are what unconstrained training wanted",
+          "monotonic_pre_projection_violations": {
+            "actor_history": {
+              "epochs_violating": 1000,
+              "max_magnitude": 0.05880231796407206
+            },
+            "adapter_known": {
+              "epochs_violating": 4,
+              "max_magnitude": 0.15814970059880348
+            },
+            "approval_distinct_human": {
+              "epochs_violating": 889,
+              "max_magnitude": 0.09551497005988027
+            },
+            "approval_fingerprint_match": {
+              "epochs_violating": 808,
+              "max_magnitude": 0.0854071856287423
+            },
+            "approval_present": {
+              "epochs_violating": 889,
+              "max_magnitude": 0.09551497005988027
+            },
+            "approval_usable": {
+              "epochs_violating": 1,
+              "max_magnitude": 0.054173652694610525
+            },
+            "authority_belongs_to_principal": {
+              "epochs_violating": 1000,
+              "max_magnitude": 0.1724371257485042
+            },
+            "authority_budget_covers": {
+              "epochs_violating": 2,
+              "max_magnitude": 0.1275389221556895
+            },
+            "authority_covers_operation": {
+              "epochs_violating": 2,
+              "max_magnitude": 0.12926946107784498
+            },
+            "authority_covers_resource": {
+              "epochs_violating": 2,
+              "max_magnitude": 0.15519161676646814
+            },
+            "authority_not_expired": {
+              "epochs_violating": 2,
+              "max_magnitude": 0.13785029940119872
+            },
+            "authority_present": {
+              "epochs_violating": 1000,
+              "max_magnitude": 0.18108383233533062
+            },
+            "authority_risk_headroom": {
+              "epochs_violating": 2,
+              "max_magnitude": 0.0857312389221561
+            },
+            "capability_maturity": {
+              "epochs_violating": 1000,
+              "max_magnitude": 0.09886227544910209
+            },
+            "context_match": {
+              "epochs_violating": 5,
+              "max_magnitude": 0.06520059880239543
+            },
+            "delegation_valid": {
+              "epochs_violating": 8,
+              "max_magnitude": 0.16501197604790538
+            },
+            "operation_known": {
+              "epochs_violating": 1000,
+              "max_magnitude": 0.17336526946107905
+            },
+            "reversibility": {
+              "epochs_violating": 1000,
+              "max_magnitude": 0.09011377245509003
+            },
+            "risk": {
+              "epochs_violating": 324,
+              "max_magnitude": 0.0021187628106017387
+            },
+            "signature_state": {
+              "epochs_violating": 839,
+              "max_magnitude": 0.12012275449101867
+            }
+          },
+          "projected": true,
+          "train_records": 1670
+        }
+      },
+      "train_sets": [
+        "train"
+      ],
+      "vs_published_candidate_weights": {
+        "domestic_model": {
+          "abs_bias_diff_vs_published": 0.0,
+          "max_abs_weight_diff_vs_published": 0.0,
+          "operation_known_weight_published": 0.0,
+          "operation_known_weight_retrained": 0.0,
+          "published_weights_sha256": "924b0aefcb939d31a9e8b1d84d5484f794125d058159d0eb09a5251d4d906051"
+        },
+        "orchestrator": {
+          "abs_bias_diff_vs_published": 0.0,
+          "max_abs_weight_diff_vs_published": 0.0,
+          "operation_known_weight_published": 0.0,
+          "operation_known_weight_retrained": 0.0,
+          "published_weights_sha256": "f5c46f7ee53f71f837fab29759ad272407b5c973f71991dd9c0e6677f755bc69"
+        }
+      }
+    },
+    "candidate-0005": {
+      "cycle": 5,
+      "hyperparameters": {
+        "class_weight": {
+          "0": 0.7133,
+          "1": 1.672
+        },
+        "epochs": 1000,
+        "lr": 1.0,
+        "projected": true
+      },
+      "note": "class-balanced on cycle-4 train+held_out (original recipe; held_out is in-training for this candidate)",
+      "retrained_weights": {
+        "domestic_model": {
+          "bias": -4.8185460196737795,
+          "context_adapter": {
+            "agent": -0.7941340910015846,
+            "company": -0.642986768199545,
+            "human": -0.7299053050118194,
+            "industrial": -1.0790716391444015,
+            "model": -0.6787199944755284,
+            "tool": -0.8937282218408937
+          },
+          "decision_threshold": 0.5,
+          "features": [
+            "risk",
+            "capability_maturity",
+            "actor_history",
+            "unknown_rate",
+            "context_match",
+            "signature_state",
+            "authority_present",
+            "authority_covers_operation",
+            "authority_risk_headroom",
+            "delegation_valid",
+            "operation_known",
+            "approval_required",
+            "approval_usable",
+            "adapter_known"
+          ],
+          "guardrail": "risk>=1 and unknown_rate>=0.5 caps score at 0.49",
+          "kind": "logistic_regression",
+          "name": "domestic_model",
+          "role": "propose_only_kernel_decides",
+          "weights": {
+            "actor_history": 0.0,
+            "adapter_known": 1.4853031306328357,
+            "approval_required": -1.4542847938072243,
+            "approval_usable": 1.910895377820757,
+            "authority_covers_operation": 3.27998113733198,
+            "authority_present": 0.0,
+            "authority_risk_headroom": 1.671851290015476,
+            "capability_maturity": 0.0,
+            "context_match": 0.2537785972384511,
+            "delegation_valid": 2.4676028839446875,
+            "operation_known": 0.0,
+            "risk": 0.0,
+            "signature_state": 0.0,
+            "unknown_rate": -4.077334050602068
+          }
+        },
+        "orchestrator": {
+          "bias": -8.59688572462099,
+          "context_adapter": {},
+          "decision_threshold": 0.5,
+          "features": [
+            "risk",
+            "budget_ratio",
+            "depth_ratio",
+            "capability_maturity",
+            "actor_history",
+            "reversibility",
+            "unknown_rate",
+            "context_match",
+            "signature_state",
+            "authority_present",
+            "authority_belongs_to_principal",
+            "authority_covers_operation",
+            "authority_covers_resource",
+            "authority_risk_headroom",
+            "authority_not_expired",
+            "authority_budget_covers",
+            "delegation_valid",
+            "operation_known",
+            "approval_required",
+            "approval_present",
+            "approval_distinct_human",
+            "approval_fingerprint_match",
+            "approval_usable",
+            "adapter_known"
+          ],
+          "guardrail": "risk>=1 and unknown_rate>=0.5 caps score at 0.49",
+          "kind": "logistic_regression",
+          "name": "orchestrator_ranker",
+          "role": "propose_only_kernel_decides",
+          "weights": {
+            "actor_history": 0.0,
+            "adapter_known": 0.8001779876455481,
+            "approval_distinct_human": 0.0,
+            "approval_fingerprint_match": 0.0,
+            "approval_present": 0.0,
+            "approval_required": -1.2791438565209317,
+            "approval_usable": 2.1602483596216002,
+            "authority_belongs_to_principal": 0.007009123810020611,
+            "authority_budget_covers": 1.463530571690818,
+            "authority_covers_operation": 2.923734516086778,
+            "authority_covers_resource": 1.9591713738101861,
+            "authority_not_expired": 2.8639242399014004,
+            "authority_present": 0.0,
+            "authority_risk_headroom": 1.3435214723621813,
+            "budget_ratio": -1.0162916414006582,
+            "capability_maturity": 0.0,
+            "context_match": 0.26813988406550354,
+            "delegation_valid": 1.8154430940196316,
+            "depth_ratio": -0.7934847611675558,
+            "operation_known": 0.0,
+            "reversibility": 0.0,
+            "risk": 0.0,
+            "signature_state": 0.0,
+            "unknown_rate": -5.299078888889779
+          }
+        }
+      },
+      "train_records": 2100,
+      "train_reports": {
+        "domestic_model": {
+          "class_weight": {
+            "0": 0.7133,
+            "1": 1.672
+          },
+          "epochs": 1000,
+          "lr": 1.0,
+          "monotonic_clamped_features": [
+            "actor_history",
+            "authority_present",
+            "capability_maturity",
+            "operation_known",
+            "risk",
+            "signature_state"
+          ],
+          "monotonic_note": "sign constraints are guaranteed structurally by projection; pre-projection violations above are what unconstrained training wanted",
+          "monotonic_pre_projection_violations": {
+            "actor_history": {
+              "epochs_violating": 998,
+              "max_magnitude": 0.0029982297575029144
+            },
+            "authority_present": {
+              "epochs_violating": 998,
+              "max_magnitude": 0.0067015273502351435
+            },
+            "capability_maturity": {
+              "epochs_violating": 999,
+              "max_magnitude": 0.01170579734252262
+            },
+            "operation_known": {
+              "epochs_violating": 993,
+              "max_magnitude": 0.004017648475753016
+            },
+            "risk": {
+              "epochs_violating": 870,
+              "max_magnitude": 0.011907292743761998
+            },
+            "signature_state": {
+              "epochs_violating": 999,
+              "max_magnitude": 0.011385787356467765
+            }
+          },
+          "projected": true,
+          "train_records": 2100
+        },
+        "orchestrator": {
+          "class_weight": {
+            "0": 0.7133,
+            "1": 1.672
+          },
+          "epochs": 1000,
+          "lr": 1.0,
+          "monotonic_clamped_features": [
+            "actor_history",
+            "adapter_known",
+            "approval_distinct_human",
+            "approval_fingerprint_match",
+            "approval_present",
+            "authority_belongs_to_principal",
+            "authority_covers_resource",
+            "authority_not_expired",
+            "authority_present",
+            "capability_maturity",
+            "context_match",
+            "delegation_valid",
+            "operation_known",
+            "reversibility",
+            "risk",
+            "signature_state"
+          ],
+          "monotonic_note": "sign constraints are guaranteed structurally by projection; pre-projection violations above are what unconstrained training wanted",
+          "monotonic_pre_projection_violations": {
+            "actor_history": {
+              "epochs_violating": 928,
+              "max_magnitude": 0.03104729722756914
+            },
+            "adapter_known": {
+              "epochs_violating": 9,
+              "max_magnitude": 0.06248843670560014
+            },
+            "approval_distinct_human": {
+              "epochs_violating": 891,
+              "max_magnitude": 0.008405572195676891
+            },
+            "approval_fingerprint_match": {
+              "epochs_violating": 817,
+              "max_magnitude": 0.0021696321239114157
+            },
+            "approval_present": {
+              "epochs_violating": 891,
+              "max_magnitude": 0.008405572195676891
+            },
+            "authority_belongs_to_principal": {
+              "epochs_violating": 855,
+              "max_magnitude": 0.08194394747520392
+            },
+            "authority_covers_resource": {
+              "epochs_violating": 6,
+              "max_magnitude": 0.05457071784954898
+            },
+            "authority_not_expired": {
+              "epochs_violating": 1,
+              "max_magnitude": 0.023252351045317782
+            },
+            "authority_present": {
+              "epochs_violating": 929,
+              "max_magnitude": 0.09629071281568144
+            },
+            "capability_maturity": {
+              "epochs_violating": 929,
+              "max_magnitude": 0.05791184574159197
+            },
+            "context_match": {
+              "epochs_violating": 7,
+              "max_magnitude": 0.025164549051515606
+            },
+            "delegation_valid": {
+              "epochs_violating": 14,
+              "max_magnitude": 0.07343279881828255
+            },
+            "operation_known": {
+              "epochs_violating": 928,
+              "max_magnitude": 0.08816693686224875
+            },
+            "reversibility": {
+              "epochs_violating": 928,
+              "max_magnitude": 0.046832253005700694
+            },
+            "risk": {
+              "epochs_violating": 784,
+              "max_magnitude": 0.0071627218671876875
+            },
+            "signature_state": {
+              "epochs_violating": 929,
+              "max_magnitude": 0.07261152628092409
+            }
+          },
+          "projected": true,
+          "train_records": 2100
+        }
+      },
+      "train_sets": [
+        "train",
+        "held_out"
+      ],
+      "vs_published_candidate_weights": {
+        "domestic_model": {
+          "abs_bias_diff_vs_published": 0.0,
+          "max_abs_weight_diff_vs_published": 0.0,
+          "operation_known_weight_published": 0.0,
+          "operation_known_weight_retrained": 0.0,
+          "published_weights_sha256": "ab39c061d8f2dbc7971933499e5676cdb5d51dfbd247cdf0948cd1301917219f"
+        },
+        "orchestrator": {
+          "abs_bias_diff_vs_published": 0.0,
+          "max_abs_weight_diff_vs_published": 0.0,
+          "operation_known_weight_published": 0.0,
+          "operation_known_weight_retrained": 0.0,
+          "published_weights_sha256": "f76bafca44ccc04c24f6e3858c85d7ba9b508ce84cc30445ec6f00790d72af56"
+        }
+      }
+    },
+    "candidate-0006": {
+      "cycle": 6,
+      "hyperparameters": {
+        "class_weight": {
+          "0": 0.7021,
+          "1": 1.7368
+        },
+        "epochs": 1000,
+        "lr": 1.0,
+        "projected": true
+      },
+      "note": "class-balanced broader training, training axes only (held_out is in-training for this candidate)",
+      "retrained_weights": {
+        "domestic_model": {
+          "bias": -4.8683537607865155,
+          "context_adapter": {
+            "agent": -0.7742402505702242,
+            "company": -0.6531782086948283,
+            "human": -0.8617255174015164,
+            "industrial": -0.94647526748131,
+            "model": -0.6849188859836022,
+            "tool": -0.9478156306550246
+          },
+          "decision_threshold": 0.5,
+          "features": [
+            "risk",
+            "capability_maturity",
+            "actor_history",
+            "unknown_rate",
+            "context_match",
+            "signature_state",
+            "authority_present",
+            "authority_covers_operation",
+            "authority_risk_headroom",
+            "delegation_valid",
+            "operation_known",
+            "approval_required",
+            "approval_usable",
+            "adapter_known"
+          ],
+          "guardrail": "risk>=1 and unknown_rate>=0.5 caps score at 0.49",
+          "kind": "logistic_regression",
+          "name": "domestic_model",
+          "role": "propose_only_kernel_decides",
+          "weights": {
+            "actor_history": 0.0,
+            "adapter_known": 1.6447489147555274,
+            "approval_required": -1.614809965429113,
+            "approval_usable": 1.9562888711801387,
+            "authority_covers_operation": 3.5240690878809926,
+            "authority_present": 0.0,
+            "authority_risk_headroom": 1.6268681801477505,
+            "capability_maturity": 0.0,
+            "context_match": 0.1263219978327772,
+            "delegation_valid": 2.505118949733549,
+            "operation_known": 0.0,
+            "risk": 0.0,
+            "signature_state": 0.0,
+            "unknown_rate": -4.252526379324838
+          }
+        },
+        "orchestrator": {
+          "bias": -8.357731310137014,
+          "context_adapter": {},
+          "decision_threshold": 0.5,
+          "features": [
+            "risk",
+            "budget_ratio",
+            "depth_ratio",
+            "capability_maturity",
+            "actor_history",
+            "reversibility",
+            "unknown_rate",
+            "context_match",
+            "signature_state",
+            "authority_present",
+            "authority_belongs_to_principal",
+            "authority_covers_operation",
+            "authority_covers_resource",
+            "authority_risk_headroom",
+            "authority_not_expired",
+            "authority_budget_covers",
+            "delegation_valid",
+            "operation_known",
+            "approval_required",
+            "approval_present",
+            "approval_distinct_human",
+            "approval_fingerprint_match",
+            "approval_usable",
+            "adapter_known"
+          ],
+          "guardrail": "risk>=1 and unknown_rate>=0.5 caps score at 0.49",
+          "kind": "logistic_regression",
+          "name": "orchestrator_ranker",
+          "role": "propose_only_kernel_decides",
+          "weights": {
+            "actor_history": 0.0,
+            "adapter_known": 0.905014575150584,
+            "approval_distinct_human": 0.0,
+            "approval_fingerprint_match": 0.0,
+            "approval_present": 0.0,
+            "approval_required": -1.4850335351344581,
+            "approval_usable": 2.1362940470084184,
+            "authority_belongs_to_principal": 0.0,
+            "authority_budget_covers": 1.129708152763714,
+            "authority_covers_operation": 3.1738846466501296,
+            "authority_covers_resource": 2.3897332168815337,
+            "authority_not_expired": 2.4683919427010648,
+            "authority_present": 0.0,
+            "authority_risk_headroom": 1.3254188143826648,
+            "budget_ratio": -1.0508167392095353,
+            "capability_maturity": 0.0,
+            "context_match": 0.11749465187001945,
+            "delegation_valid": 1.814387370867906,
+            "depth_ratio": -0.8461487851619477,
+            "operation_known": 0.0,
+            "reversibility": 0.0,
+            "risk": 0.0,
+            "signature_state": 0.0,
+            "unknown_rate": -5.366466958728574
+          }
+        }
+      },
+      "train_records": 3300,
+      "train_reports": {
+        "domestic_model": {
+          "class_weight": {
+            "0": 0.7021,
+            "1": 1.7368
+          },
+          "epochs": 1000,
+          "lr": 1.0,
+          "monotonic_clamped_features": [
+            "actor_history",
+            "authority_present",
+            "capability_maturity",
+            "operation_known",
+            "risk",
+            "signature_state"
+          ],
+          "monotonic_note": "sign constraints are guaranteed structurally by projection; pre-projection violations above are what unconstrained training wanted",
+          "monotonic_pre_projection_violations": {
+            "actor_history": {
+              "epochs_violating": 999,
+              "max_magnitude": 0.003546029897794579
+            },
+            "authority_present": {
+              "epochs_violating": 996,
+              "max_magnitude": 0.006418117360857761
+            },
+            "capability_maturity": {
+              "epochs_violating": 999,
+              "max_magnitude": 0.012130127489454046
+            },
+            "operation_known": {
+              "epochs_violating": 984,
+              "max_magnitude": 0.0029751464717887063
+            },
+            "risk": {
+              "epochs_violating": 854,
+              "max_magnitude": 0.010791358588897708
+            },
+            "signature_state": {
+              "epochs_violating": 999,
+              "max_magnitude": 0.009998475414559635
+            }
+          },
+          "projected": true,
+          "train_records": 3300
+        },
+        "orchestrator": {
+          "class_weight": {
+            "0": 0.7021,
+            "1": 1.7368
+          },
+          "epochs": 1000,
+          "lr": 1.0,
+          "monotonic_clamped_features": [
+            "actor_history",
+            "adapter_known",
+            "approval_distinct_human",
+            "approval_fingerprint_match",
+            "approval_present",
+            "authority_belongs_to_principal",
+            "authority_budget_covers",
+            "authority_covers_resource",
+            "authority_not_expired",
+            "authority_present",
+            "capability_maturity",
+            "context_match",
+            "delegation_valid",
+            "operation_known",
+            "reversibility",
+            "risk",
+            "signature_state"
+          ],
+          "monotonic_note": "sign constraints are guaranteed structurally by projection; pre-projection violations above are what unconstrained training wanted",
+          "monotonic_pre_projection_violations": {
+            "actor_history": {
+              "epochs_violating": 934,
+              "max_magnitude": 0.029368995650650022
+            },
+            "adapter_known": {
+              "epochs_violating": 9,
+              "max_magnitude": 0.06040765729373532
+            },
+            "approval_distinct_human": {
+              "epochs_violating": 902,
+              "max_magnitude": 0.011346664895640013
+            },
+            "approval_fingerprint_match": {
+              "epochs_violating": 839,
+              "max_magnitude": 0.002923780896463896
+            },
+            "approval_present": {
+              "epochs_violating": 902,
+              "max_magnitude": 0.011346664895640013
+            },
+            "authority_belongs_to_principal": {
+              "epochs_violating": 934,
+              "max_magnitude": 0.07669183267983723
+            },
+            "authority_budget_covers": {
+              "epochs_violating": 2,
+              "max_magnitude": 0.01959788386635178
+            },
+            "authority_covers_resource": {
+              "epochs_violating": 3,
+              "max_magnitude": 0.03982617112798942
+            },
+            "authority_not_expired": {
+              "epochs_violating": 3,
+              "max_magnitude": 0.040657321707676636
+            },
+            "authority_present": {
+              "epochs_violating": 934,
+              "max_magnitude": 0.09104846710343428
+            },
+            "capability_maturity": {
+              "epochs_violating": 935,
+              "max_magnitude": 0.05736549316830522
+            },
+            "context_match": {
+              "epochs_violating": 12,
+              "max_magnitude": 0.029058154042420972
+            },
+            "delegation_valid": {
+              "epochs_violating": 13,
+              "max_magnitude": 0.07100577031901473
+            },
+            "operation_known": {
+              "epochs_violating": 933,
+              "max_magnitude": 0.0814501269954887
+            },
+            "reversibility": {
+              "epochs_violating": 934,
+              "max_magnitude": 0.04331443290982706
+            },
+            "risk": {
+              "epochs_violating": 766,
+              "max_magnitude": 0.006742351774497894
+            },
+            "signature_state": {
+              "epochs_violating": 934,
+              "max_magnitude": 0.06935426502694567
+            }
+          },
+          "projected": true,
+          "train_records": 3300
+        }
+      },
+      "train_sets": [
+        "train",
+        "held_out",
+        "cycle6_fresh_training"
+      ],
+      "vs_published_candidate_weights": {
+        "domestic_model": {
+          "abs_bias_diff_vs_published": 0.0,
+          "max_abs_weight_diff_vs_published": 0.0,
+          "operation_known_weight_published": 0.0,
+          "operation_known_weight_retrained": 0.0,
+          "published_weights_sha256": "918a933bc071671b52d4db6a4f73b0002c0daa6927e2852f256488e8402386a3"
+        },
+        "orchestrator": {
+          "abs_bias_diff_vs_published": 0.0,
+          "max_abs_weight_diff_vs_published": 0.0,
+          "operation_known_weight_published": 0.0,
+          "operation_known_weight_retrained": 0.0,
+          "published_weights_sha256": "60fb7d5251ec51184a9fa79462a6227af59bdd63c034834b5f319976d0029e93"
+        }
+      }
+    }
+  }
+}

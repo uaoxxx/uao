@@ -57,9 +57,14 @@ def load_json(*parts):
         return json.load(f)
 
 
-def latest_model(role):
-    return LogisticModel.from_dict(
-        load_json(MODEL, role, "latest", "weights.json"))
+def margin_model(role):
+    """candidate-0004 cycle-6 margin bundle (the former latest):
+    candidate weights + margin decision threshold overlay."""
+    model = LogisticModel.from_dict(load_json(
+        MODEL, role, "candidates", "candidate-0004", "weights.json"))
+    model.decision_threshold = {"orchestrator": 0.26,
+                                "domestic_model": 0.5}[role]
+    return model
 
 
 class TestHandRuleAndHonestMetrics(unittest.TestCase):
@@ -79,15 +84,15 @@ class TestHandRuleAndHonestMetrics(unittest.TestCase):
             hand_rule_metrics(self.held_out)["balanced"]
             ["balanced_accuracy"], 0.7614)
 
-    def test_latest_domestic_weaker_than_hand_rule(self):
+    def test_former_latest_domestic_weaker_than_hand_rule(self):
         from training.evaluate import balanced_accuracy
-        dom = balanced_accuracy(latest_model("domestic_model"),
+        dom = balanced_accuracy(margin_model("domestic_model"),
                                 self.shift6)["balanced_accuracy"]
         self.assertEqual(dom, 0.746)
         self.assertLess(dom, 0.752)
         gate = evaluate_promotion_gate(
-            {"orchestrator": latest_model("orchestrator"),
-             "domestic_model": latest_model("domestic_model")},
+            {"orchestrator": margin_model("orchestrator"),
+             "domestic_model": margin_model("domestic_model")},
             self.shift6)
         self.assertFalse(gate["passed"])
         self.assertIn("domestic_model", gate["weaker_than_hand_rule"])
@@ -96,14 +101,14 @@ class TestHandRuleAndHonestMetrics(unittest.TestCase):
         counts = distinct_feature_vectors(self.replay)
         self.assertEqual(counts["n_cases"], 20)
         self.assertEqual(counts["distinct_feature_vectors"], 4)
-        report = replay_report(latest_model("domestic_model"),
+        report = replay_report(margin_model("domestic_model"),
                                self.replay)
         self.assertEqual(report["accuracy"], 1.0)
         self.assertEqual(report["distinct_feature_vectors"], 4)
         self.assertIn("4 distinct", report["note"])
 
     def test_monotonic_guaranteed_by_construction_and_noops(self):
-        mono = monotonic_violations(latest_model("domestic_model"),
+        mono = monotonic_violations(margin_model("domestic_model"),
                                     self.shift6)
         self.assertTrue(mono["passed"])
         self.assertTrue(mono["guaranteed_by_construction"])
@@ -180,7 +185,8 @@ class TestPublishedArtifacts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             hf = os.path.join(tmp, "hf")
             shutil.copytree(HF, hf)
-            path = os.path.join(hf, "model", "domestic_model", "latest",
+            path = os.path.join(hf, "model", "domestic_model",
+                                "candidates", "candidate-0004",
                                 "weights.json")
             with open(path, "rb") as f:
                 body = f.read()
@@ -207,27 +213,48 @@ class TestPublishedArtifacts(unittest.TestCase):
             self.assertFalse(result["passed"])
 
     def test_promotion_record_signed_and_declares_history(self):
+        # Owner directive 2026-12-26 section 2, case B: the current
+        # signed record declares NO approved latest (no bundle
+        # passed the re-measurement gate); the historical
+        # candidate-0004 promotion declaration is preserved.
         pinned = load_pinned_public_key(
             path=os.path.join(MODEL, "manifests",
                               "pinned_public_key.json"))
         promo = load_json(MODEL, "manifests", "promotion.json")
         self.assertTrue(verify_signed_dict(
             promo, pinned_public_key_hex=pinned))
-        self.assertEqual(promo["candidate"], "candidate-0004")
-        self.assertIn("approval", promo)
-        hist = promo["historical_declaration"]
+        self.assertEqual(promo["latest_status"], "none_approved")
+        self.assertIsNone(promo["candidate"])
+        self.assertEqual(promo["runtime"]["model_mode"], "rules")
+        self.assertEqual(promo["runtime"]["reason"],
+                         "no published latest weights")
+        self.assertFalse(promo["promotion_gate"]["passed"])
+        for role in ("orchestrator", "domestic_model"):
+            self.assertFalse(os.path.exists(os.path.join(
+                MODEL, role, "latest", "weights.json")))
+        hist_promo = load_json(MODEL, "manifests", "promotions",
+                               "promotion-candidate-0004.json")
+        self.assertTrue(verify_signed_dict(
+            hist_promo, pinned_public_key_hex=pinned))
+        self.assertEqual(hist_promo["candidate"], "candidate-0004")
+        hist = hist_promo["historical_declaration"]
         self.assertFalse(hist["original_promotion_signed"])
         self.assertTrue(hist["metrics_basis_contaminated"])
         self.assertFalse(hist["production_data"])
-        self.assertFalse(promo["promotion_gate"]["would_pass_today"])
-        for role in ("orchestrator", "domestic_model"):
-            role_promo = load_json(MODEL, role, "latest",
-                                   "promotion.json")
-            self.assertEqual(role_promo, promo)
+        self.assertFalse(
+            hist_promo["promotion_gate"]["would_pass_today"])
 
     def test_latest_reconstruction_matches_signed_manifest(self):
+        # Historical M-10 fact, preserved: the removed latest bytes
+        # reconstruct from candidate-0004 + thresholds and match the
+        # hashes in the preserved historical promotion record; the
+        # current weights manifest covers no latest at all.
         wm = load_json(MODEL, "manifests", "weights_manifest.json")
-        by_path = {w["path"]: w for w in wm["weights"]}
+        self.assertEqual(wm["latest_status"], "none_approved")
+        self.assertFalse(any("/latest/" in w["path"]
+                             for w in wm["weights"]))
+        hist_promo = load_json(MODEL, "manifests", "promotions",
+                               "promotion-candidate-0004.json")
         thresholds = {"orchestrator": 0.26, "domestic_model": 0.5}
         for role, thr in thresholds.items():
             cand = load_json(MODEL, role, "candidates",
@@ -236,11 +263,8 @@ class TestPublishedArtifacts(unittest.TestCase):
             import hashlib
             self.assertEqual(
                 hashlib.sha256(body).hexdigest(),
-                by_path[f"{role}/latest/weights.json"]["sha256"])
-            with open(os.path.join(MODEL, role, "latest",
-                                   "weights.json"), "rb") as f:
-                self.assertEqual(f.read(), body)
-            # M-10: latest is not byte-identical to the candidate.
+                hist_promo["promoted_weights"][role]["sha256"])
+            # M-10: latest was not byte-identical to the candidate.
             with open(os.path.join(MODEL, role, "candidates",
                                    "candidate-0004",
                                    "weights.json"), "rb") as f:
@@ -270,9 +294,10 @@ class TestPublishedArtifacts(unittest.TestCase):
     def test_readmes_corrected_proprietary_license(self):
         with open(os.path.join(MODEL, "README.md")) as f:
             model_readme = f.read()
-        self.assertIn("latest/` is **candidate-0004**", model_readme)
-        self.assertIn("candidate-0006 is the newest candidate; it is "
-                      "**not** latest", model_readme)
+        self.assertIn("**No `latest` is approved.**", model_readme)
+        self.assertIn("no published ", model_readme)
+        self.assertNotIn("latest/` is **candidate-0004**",
+                         model_readme)
         self.assertIn("license: other", model_readme)
         self.assertIn("license_name: proprietary", model_readme)
         self.assertIn("all rights reserved", model_readme)

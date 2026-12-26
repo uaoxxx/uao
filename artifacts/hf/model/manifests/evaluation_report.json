@@ -239,6 +239,8 @@
     "candidate_0004_margin_threshold",
     "candidate_0006_margin_threshold"
   ],
+  "superseded_by": "manifests/remeasure_4_6_report.json",
+  "superseded_note": "cycle 4-6 numbers in this report were measured while operation_known was computed from training's static OPERATIONS list (T-05); superseded by the signed re-measurement report, which carries old-vs-new numbers and diffs. Preserved as history, not deleted.",
   "verdicts": {
     "candidate_0003_margin_threshold": {
       "checks": {

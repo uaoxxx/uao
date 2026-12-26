@@ -281,12 +281,30 @@ def verify_published_bundle(out: str) -> dict:
         mismatches.append({"path": "manifests/weights_manifest.json",
                            "problem": "missing"})
 
-    # Signed promotion record (H-05) + latest hashes (M-10).
+    # Signed promotion record (H-05) + latest hashes (M-10), or a
+    # signed no-latest-approved record (owner directive 2026-12-26
+    # section 2, case B): then there must be NO latest weights at
+    # all -- announcing latest without a gate pass is the defect
+    # this record exists to prevent.
     promo_path = os.path.join(manifests, "promotion.json")
     if os.path.exists(promo_path):
         promo = _load_json(promo_path)
         sig_ok = verify_signed_dict(promo, pinned_public_key_hex=pinned)
         promo_mismatches = []
+        if promo.get("latest_status") == "none_approved":
+            for role in ("orchestrator", "domestic_model"):
+                for rel in (f"{role}/latest/weights.json",
+                            f"latest/{role}/weights.json"):
+                    if os.path.exists(os.path.join(model_dir, rel)):
+                        promo_mismatches.append({
+                            "path": rel,
+                            "problem": "latest weights present but the "
+                                       "signed record declares no "
+                                       "approved latest"})
+            if promo.get("candidate") is not None:
+                promo_mismatches.append({
+                    "path": "manifests/promotion.json",
+                    "problem": "no-latest record names a candidate"})
         for role, info in sorted(
                 (promo.get("promoted_weights") or {}).items()):
             rel = info.get("path") or f"{role}/latest/weights.json"
@@ -302,7 +320,9 @@ def verify_published_bundle(out: str) -> dict:
                                          "expected": info.get("sha256"),
                                          "actual": actual})
         checks["promotion"] = {
-            "candidate": promo.get("candidate"), "signature_valid": sig_ok,
+            "candidate": promo.get("candidate"),
+            "latest_status": promo.get("latest_status"),
+            "signature_valid": sig_ok,
             "file_mismatches": promo_mismatches,
             "historical_declaration": promo.get("historical_declaration")}
         mismatches += promo_mismatches
@@ -315,6 +335,35 @@ def verify_published_bundle(out: str) -> dict:
         mismatches.append({"path": "manifests/promotion.json",
                            "problem": "missing signed promotion record "
                                       "(H-05)"})
+
+    # Signed cycles 4-6 re-measurement report, when present: its
+    # signature must verify under the pinned key, and a latest/
+    # announcement must be backed by a gate pass in it.
+    remeasure_path = os.path.join(manifests,
+                                  "remeasure_4_6_report.json")
+    if os.path.exists(remeasure_path):
+        remeasure = _load_json(remeasure_path)
+        sig_ok = verify_signed_dict(remeasure,
+                                    pinned_public_key_hex=pinned)
+        checks["remeasure_4_6_report"] = {
+            "signature_valid": sig_ok,
+            "gate_passing_candidates":
+                remeasure.get("gate_passing_candidates"),
+            "latest_decision": remeasure.get("latest_decision")}
+        if not sig_ok:
+            mismatches.append({
+                "path": "manifests/remeasure_4_6_report.json",
+                "problem": "signature invalid or not by pinned key"})
+        latest_present = any(
+            os.path.exists(os.path.join(model_dir, role, "latest",
+                                        "weights.json"))
+            for role in ("orchestrator", "domestic_model"))
+        if latest_present and not remeasure.get(
+                "gate_passing_candidates"):
+            mismatches.append({
+                "path": "manifests/remeasure_4_6_report.json",
+                "problem": "latest weights announced but no bundle "
+                           "passed the re-measurement promotion gate"})
 
     # Reproducible published dataset digest (H-03).
     digest_path = os.path.join(dataset_dir, "dataset_digest.json")

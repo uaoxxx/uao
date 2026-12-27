@@ -1,6 +1,0 @@
-{
-  "alg": "ed25519",
-  "kernel_fingerprint": "b498a553bba82efe107654f72058adfae0d78eaab0d793414995404d7044f6c9",
-  "public_key_hex": "66b113a4c1a71bea7cba3d7dbf12744a9c23a8d630120d24908b45d5bd324d5c",
-  "signature_hex": "bd7711aa6bc9fa439dff68523a8f367cc4b389bced88e5816abd94d405c9eca2b26038db47185c24ca3d0696381b9a1c7d82ec868c05c428232cabd618198503"
-}

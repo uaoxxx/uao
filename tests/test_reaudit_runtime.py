@@ -99,7 +99,16 @@ class TestNR1SingleWriter(unittest.TestCase):
             # Re-audit N-15: no first-comer env override; the
             # operator-configured genesis public key is required.
             admin_key = ActorKey()
+            # Stage 2 S-02: official serve attests humans only by
+            # M-of-N ceremony; configure 2-of-3 registrars.
+            registrars = [(f"registrar-{i}", ActorKey())
+                          for i in range(3)]
             env = dict(os.environ, PYTHONPATH="src:.",
+                       UAOXXX_IDENTITY_REGISTRARS_JSON=json.dumps([
+                           {"human_id": h,
+                            "public_key_hex": k.public_key_hex}
+                           for h, k in registrars]),
+                       UAOXXX_IDENTITY_THRESHOLD="2",
                        UAOXXX_GENESIS_PUBLIC_KEY_HEX=
                        admin_key.public_key_hex,
                        UAOXXX_API_TOKEN="test-token-0123456789-abcdefghij-klmnop")
@@ -174,7 +183,9 @@ class TestNR1SingleWriter(unittest.TestCase):
                 self.assertNotEqual(out2.returncode, 0)
                 # Live server unharmed: enroll, grant, execute.
                 code, body = http("/api/enroll", "POST",
-                                  build_enroll_payload(ak, alice, dep))
+                                  build_enroll_payload(
+                                      ak, alice, dep,
+                                      identity_signers=registrars[:2]))
                 self.assertEqual(code, 201, body)
                 code, body = http(
                     "/api/grant", "POST",

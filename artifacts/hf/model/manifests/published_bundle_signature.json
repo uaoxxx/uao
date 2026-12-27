@@ -1,11 +1,11 @@
 {
-  "bundle_sha256": "cdb0eb915d247f96c9ec436857d4853b067215ad82afb76bd08e16b28df8ea34",
+  "bundle_sha256": "ba2ff8e38a0cdb1d09f4c8de5baf64f344a096566f6fc4caadf032ff3f513104",
   "candidate": null,
   "covers": "every file under artifacts/hf/model and artifacts/hf/dataset except this file itself; paths relative to artifacts/hf",
   "files": {
     "dataset/README.md": "0909ae6fa3624ceadcc792c2114bd97232e6fe42727c945aac8d5ffad21cb0ab",
     "dataset/cycle6_fresh_training.jsonl": "f10a43d20451b800058c339d7ddec42488d4681f9c2a72f0ed4f2ca38bdd88d4",
-    "dataset/dataset_digest.json": "5a1e3f50f91f4c6a24013a4358aeda2fb49973d56872902b5ed24ae3dc0b0237",
+    "dataset/dataset_digest.json": "d93fe3356525a05ea85f3daaf34f0527165557fa31a90046d05bb6aaf706d0ad",
     "dataset/held_out.jsonl": "f256aaf19e05c378af68bed04b79e438cc17a4ce7bbec5e4c61a2e7407ee2183",
     "dataset/replay.jsonl": "e990b7a85a735e85e570bfdfc733856b5dedbb99d097bfd979177dcf58599277",
     "dataset/shift5_evaluation.jsonl": "f689d5397cf812da02c7169da8d3705c9c813c4afe0d5792b27659ee651b91cd",
@@ -51,6 +51,6 @@
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "ed010ec6a2de95a858c77b70649036480fdd0645bb8a8a4cdc8a97ce22e993fc98a3832785904f6332fb5b9395c3165481537ecffc9de67526cebba7dce0c70e"
+    "signature_hex": "96d9628fad98902e3166921d9a2c674843e3db67477b76d2d6e13520ea2c94a076d7a2d6f031f247cf57ac4a0a9847ad072b347171f49121ec9037c00f96ff0b"
   }
 }

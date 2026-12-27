@@ -1,0 +1,53 @@
+{
+  "name": "domestic_model",
+  "kind": "logistic_regression",
+  "features": [
+    "risk",
+    "capability_maturity",
+    "actor_history",
+    "unknown_rate",
+    "context_match",
+    "signature_state",
+    "authority_present",
+    "authority_covers_operation",
+    "authority_risk_headroom",
+    "delegation_valid",
+    "operation_known",
+    "approval_required",
+    "approval_usable",
+    "adapter_known"
+  ],
+  "weights": {
+    "risk": -0.8781473183141012,
+    "capability_maturity": 1.4986086281596955,
+    "actor_history": 0.0,
+    "unknown_rate": -0.20434938638558442,
+    "context_match": 0.0,
+    "signature_state": 0.0,
+    "authority_present": 0.0,
+    "authority_covers_operation": 0.0,
+    "authority_risk_headroom": 0.5394914313466429,
+    "delegation_valid": 0.0,
+    "operation_known": 0.9505537652621472,
+    "approval_required": -1.2830227261874003,
+    "approval_usable": 0.46894437215493656,
+    "adapter_known": 0.0
+  },
+  "bias": -2.8540612307452324,
+  "context_adapter": {
+    "human": 0.0,
+    "company": -0.43415594264917107,
+    "industrial": 0.0,
+    "model": 0.0,
+    "tool": 0.0,
+    "agent": 0.0,
+    "lab": -0.6213005090611289,
+    "hospital": -0.4426387040955694,
+    "factory": -0.29775765334561044,
+    "state": -0.4731476802255833,
+    "home": -0.5850607413681687
+  },
+  "decision_threshold": 0.5,
+  "role": "propose_only_kernel_decides",
+  "guardrail": "risk>=1 and unknown_rate>=0.5 caps score at 0.49"
+}

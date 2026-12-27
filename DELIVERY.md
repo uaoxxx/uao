@@ -4,8 +4,8 @@
 - قراءة الحزمتين كاملتين (73 ملفًا)؛ مدقق v2: 50/50، مدقق v3: 179/179.
 - توليف وتصميم: 9 وثائق في docs/ (ROADMAP/GAPS/CONTRADICTIONS/LEARNING_AND_EVOLUTION
   + ARCHITECTURE/DESIGN_KERNEL/DESIGN_SHELL/DESIGN_LEARNING/DESIGN_METRICS).
-- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->23<!-- /docnum --> وحدة، <!-- docnum:src_lines -->11829<!-- /docnum --> سطر Python (`src/uaoxxx/`).
-- الاختبارات: <!-- docnum:tests -->497<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->80<!-- /docnum -->% (src+training، <!-- docnum:statements -->8299<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
+- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة، <!-- docnum:src_lines -->14570<!-- /docnum --> سطر Python (`src/uaoxxx/`).
+- الاختبارات: <!-- docnum:tests -->552<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->79<!-- /docnum -->% (src+training، <!-- docnum:statements -->9579<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
 - تدقيق عدائي خارجي: 108 عيوب + قسم 9 (11) + قسم 10 (7، عاليان) + قسم 11 (6) وقسم 12 (6) وقسم 13 (4، منخفضة/معلوماتية: معرّف نشر محفوظ للمسارات الرسمية، محاكاة dry-run لدليل النضوج) عولجت محليًا باختبارات عدائية؛ Q-05/Q-06/R-06 واشتقاق معرّف النشر البرمجي حدود معلنة لا إصلاح. انظر docs/AUDIT_REMEDIATION.md. لا ادعاء مطلق بضمانات مركزية — إعادة فحص مستقلة بعد القسم 13 لم تحدث. أرقام دورات 4–6 ملوثة (T-05) وتحتاج إعادة قياس.
 - وثائق جذر: README/STATUS/SECURITY/METRICS/LEARNING/OWNER_QUESTIONS/PROGRESS/
   MILESTONES/CHANGELOG + pyproject.toml + kernel.lock + release-check.sh
@@ -167,3 +167,15 @@ GitHub/HF. تحفظ: الميزات الحاسمة شبه حتمية لأن ال
 الرسمية `bash release-check.sh` بدل بت لا يحفظه snapshot push
 (تغيير مقصود موثق). حدود صريحة: حذف الحالة والعلامة والمفتاح
 معًا نشر جديد/قرار مالك، وكاتب يملك المفتاح يهزم الحماية.
+
+## مرحلة 4 من التوجيه (2026-12-27) — كسور مراجع مستقل
+محلي على `audit-r7-remediation` فوق `73fb1ab`، بانتظار إعادة فحص؛
+`kernel.lock` أُعيد توليده بلا توقيع.
+
+| البند | المعالجة | حدّ معلن |
+|---|---|---|
+| egress DNS/spawn/allowlist | منفذ أصل في DNS؛ قطع posix_spawn/spawn*/exec*/fork؛ التقاط عند التسجيل | كود داخل العملية بموارد سابقة؛ لا enforcer شبكي OS |
+| S-03 عقود | توقيعات جسم عقد قابلة تحقق + رفض تزوير دلالي + تصدير مسجل بـkernel= | بلا kernel= مخطط+توقيع فقط؛ حقول IAL/عزل ادعاءات موقّعة لا حقائق |
+| قياسات | 10000 متميزة معزولة TR/TA 100%؛ حذف ثقة إحصائية؛ serve دائم منفصل مقاس | إنتاجية serve دون 1000 بكثير؛ لا استنتاج إنتاج |
+| D3 | خصائص كود البوابة + قاعدة يدوية مكيفة 0.997 مقابل مرشحين 0.584/0.536 | انحراف تكييف مانع تفعيل؛ لا تفعيل/latest/HF |
+| هوية نصاب | وكيل بلا مشغّل مرفوض؛ فصل admin/مسجّلين؛ تطبيع معرّفات | هوية مسجّلين واقعية قرار مالك/IdP |

@@ -457,6 +457,14 @@ def make_server(kernel: Kernel, token_hash_hex: str,
         return 404, {"error": "not found"}
 
     _auth_failures: dict[str, list[float]] = {}
+    # R7 re-verify N-04: per-source wrong-token slot reservation.
+    # Parallel guesses reserve successive slots, so the 401 rate
+    # per source is bounded by the delay schedule instead of by
+    # thread count; excess guesses get an immediate 429 rather
+    # than occupying a worker sleeping.  The correct token is
+    # checked first and never reserves a slot (no lockout).
+    _auth_next_slot: dict[str, float] = {}
+    _auth_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         # Headers are already complete before a handler thread is
@@ -482,10 +490,14 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             # only on the failure path, in this handler thread;
             # a correct token never waits for it, so guessing
             # cannot lock the legitimate holder out.  Honest
-            # limit: parallel guessing still occupies handler
-            # workers for at most the 200ms cap each; complete
-            # legitimate requests queue in the header gate
-            # (ready_deadline_seconds) rather than being closed.
+            # R7 re-verify N-04: parallel guesses reserve
+            # successive per-source slots (401 rate bounded by
+            # the schedule, excess gets immediate 429, no
+            # sleeping worker).  Honest limit: a 429 still
+            # distinguishes a wrong guess from the correct
+            # token, so this bounds evaluated-401 rate and
+            # worker occupancy, not the existence of an oracle;
+            # the >=32-char token is the guessing defence.
             h = self.headers.get("Authorization", "")
             if h.startswith("Bearer ") and h[7:] and \
                     hmac.compare_digest(
@@ -496,22 +508,38 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                 ip = self.client_address[0] \
                     if self.client_address else "?"
                 now = time.time()
-                fails = [t for t in _auth_failures.get(ip, [])
-                         if now - t < 60]
-                fails.append(now)
-                _auth_failures[ip] = fails
-                if len(fails) > 3:
-                    time.sleep(min(
-                        0.20, 0.005 * 2 ** min(len(fails) - 4, 6)))
-                if len(_auth_failures) > 1024:
-                    # Bound memory: drop addresses whose failures
-                    # have all aged out, then oldest-inserted.
-                    for stale in [k for k, v in
-                                  list(_auth_failures.items())
-                                  if not v or now - v[-1] >= 60]:
-                        del _auth_failures[stale]
-                    while len(_auth_failures) > 1024:
-                        del _auth_failures[next(iter(_auth_failures))]
+                with _auth_lock:
+                    fails = [t for t in _auth_failures.get(ip, [])
+                             if now - t < 60]
+                    fails.append(now)
+                    _auth_failures[ip] = fails
+                    delay = 0.0
+                    if len(fails) > 3:
+                        delay = min(
+                            0.20,
+                            0.005 * 2 ** min(len(fails) - 4, 6))
+                    slot = max(now, _auth_next_slot.get(ip, 0.0))
+                    _auth_next_slot[ip] = slot + delay
+                    wait = slot - now
+                    if len(_auth_failures) > 1024:
+                        for stale in [k for k, v in
+                                      list(_auth_failures.items())
+                                      if not v or now - v[-1] >= 60]:
+                            del _auth_failures[stale]
+                            _auth_next_slot.pop(stale, None)
+                        while len(_auth_failures) > 1024:
+                            old_ip = next(iter(_auth_failures))
+                            del _auth_failures[old_ip]
+                            _auth_next_slot.pop(old_ip, None)
+                if wait > 1.0:
+                    # Excess parallel guess: refuse fast (429 via
+                    # _unauthorized) instead of sleeping a worker.
+                    self._rate_limited = True
+                    return False
+                if wait > 0:
+                    time.sleep(wait)
+                if delay:
+                    time.sleep(delay)
             return False
 
         def _send(self, code, body: bytes, content_type: str):
@@ -531,6 +559,10 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                        "application/json")
 
         def _unauthorized(self):
+            if getattr(self, "_rate_limited", False):
+                return self._json(429, {
+                    "error": "too many failed auth attempts "
+                             "from this source (rate limited)"})
             return self._json(401,
                               {"error": "unauthorized (fail closed)"})
 

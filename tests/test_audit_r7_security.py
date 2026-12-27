@@ -477,7 +477,7 @@ class TestM02Revocation(unittest.TestCase):
             # Snapshot provenance: a forged revocation signature
             # in the snapshot is refused at verification.
             snap = json.loads(json.dumps(k._snapshot()))
-            self.assertEqual(len(snap["revocations"]), 2)
+            self.assertEqual(len(snap["revocations"]), 3)  # authority+principal+key (N-05)
             snap["revocations"][0]["signature_hex"] = "00" * 64
             with self.assertRaises(Exception):
                 k._verify_snapshot_provenance(snap, k.audit)

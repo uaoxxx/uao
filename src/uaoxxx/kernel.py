@@ -1049,6 +1049,11 @@ class Kernel:
         # same id.
         self._revoked_authorities: dict[str, str] = {}
         self._revoked_principals: dict[str, str] = {}
+        # R7 re-verify N-05: public-key tombstones.  Revoking a
+        # principal also blacklists its key itself, so the same
+        # key cannot re-enroll under a new principal_id.
+        # key_hex -> (principal_id, admin signature hex)
+        self._revoked_keys: dict[str, tuple[str, str]] = {}
         self.policy = PolicyEngine(known_operations=set(operations))
         self.approvals = ApprovalStore()
         self.audit = AuditChain()
@@ -1193,7 +1198,8 @@ class Kernel:
             # digest bound); standalone anchoring would race it.
             anchor=None if self.state_store is not None else self.anchor,
             state_store=self.state_store,
-            attested_by=self.attested_by)
+            attested_by=self.attested_by,
+            revoked_authorities=self._revoked_authorities)
         self.gateway.deployment_id_getter = lambda: self.deployment_id
         self.gateway.admin_principal_id = self.admin_principal_id
         self.gateway.read_only = read_only
@@ -1479,7 +1485,12 @@ class Kernel:
                     + [{"kind": "principal", "target_id": tid,
                         "signature_hex": sig}
                        for tid, sig in
-                       sorted(self._revoked_principals.items())]),
+                       sorted(self._revoked_principals.items())]
+                    + [{"kind": "key", "target_id": key,
+                        "principal_id": pid,
+                        "signature_hex": sig}
+                       for key, (pid, sig) in
+                       sorted(self._revoked_keys.items())]),
                 "approvals": approvals,
                 "inbox": self.inbox.snapshot(),
                 "reconciler": {
@@ -1645,7 +1656,7 @@ class Kernel:
         for row in snap.get("revocations", []):
             kind, target = row.get("kind"), row.get("target_id")
             sig = row.get("signature_hex")
-            if kind not in ("authority", "principal") \
+            if kind not in ("authority", "principal", "key") \
                     or not isinstance(target, str) or not target:
                 raise AuditError(
                     "snapshot revocation row malformed (fail "
@@ -1654,8 +1665,29 @@ class Kernel:
                 raise AuditError(
                     "snapshot revokes the genesis admin (fail "
                     "closed, R7 M-02)")
-            msg = revocation_signing_message(
-                kind, target, deployment_id=self._deployment_id)
+            # Key tombstones are bound by the principal-revocation
+            # signature that created them (kind=principal,
+            # target=principal_id); the key itself is the row's
+            # target_id and must be a 64-hex Ed25519 key.
+            if kind == "key":
+                pid = row.get("principal_id")
+                if not isinstance(pid, str) or not pid or \
+                        len(target) != 64:
+                    raise AuditError(
+                        "snapshot key revocation row malformed "
+                        "(fail closed, R7 N-05)")
+                try:
+                    bytes.fromhex(target)
+                except ValueError:
+                    raise AuditError(
+                        "snapshot key revocation row malformed "
+                        "(fail closed, R7 N-05)")
+                msg = revocation_signing_message(
+                    "principal", pid,
+                    deployment_id=self._deployment_id)
+            else:
+                msg = revocation_signing_message(
+                    kind, target, deployment_id=self._deployment_id)
             if not sig or not verify_ed25519(
                     admin.public_key_ed25519, msg, sig):
                 raise AuditError(
@@ -1727,6 +1759,7 @@ class Kernel:
         # (tampered/legacy) snapshot also lists the revoked entry.
         self._revoked_authorities.clear()
         self._revoked_principals.clear()
+        self._revoked_keys.clear()
         for row in snap.get("revocations", []):
             if row.get("kind") == "authority":
                 self._revoked_authorities[row["target_id"]] = \
@@ -1734,9 +1767,18 @@ class Kernel:
             elif row.get("kind") == "principal":
                 self._revoked_principals[row["target_id"]] = \
                     row.get("signature_hex")
+            elif row.get("kind") == "key":
+                self._revoked_keys[row["target_id"]] = (
+                    row.get("principal_id"),
+                    row.get("signature_hex"))
         for aid in self._revoked_authorities:
             self._authorities.pop(aid, None)
             self._authority_provenance.pop(aid, None)
+        for key in self._revoked_keys:
+            for pid in [p for p, pr in self._principals.items()
+                        if pr.public_key_ed25519 == key]:
+                self._principals.pop(pid, None)
+                self._enrollment_signatures.pop(pid, None)
         for pid in self._revoked_principals:
             self._principals.pop(pid, None)
             self._enrollment_signatures.pop(pid, None)
@@ -2030,6 +2072,12 @@ class Kernel:
                 "principal is revoked; re-enrollment under the "
                 "same principal_id (including with a new key) is "
                 "refused (R7 M-02)")
+        if principal.public_key_ed25519 and \
+                principal.public_key_ed25519 in self._revoked_keys:
+            raise ValidationError(
+                "public key is revoked; re-enrollment of the "
+                "same key under any principal_id is refused "
+                "(R7 re-verify N-05)")
         if authority is not None:
             # R7 M-01: caps before any mutation, so a refused
             # carried authority leaves no half-enrolled principal.
@@ -2331,8 +2379,13 @@ class Kernel:
             self._revoked_authorities[target_id] = \
                 admin_signature_hex
         else:
-            existed = self._principals.pop(target_id, None) \
-                is not None
+            _revoked_principal = self._principals.pop(target_id, None)
+            existed = _revoked_principal is not None
+            if _revoked_principal is not None and \
+                    _revoked_principal.public_key_ed25519:
+                self._revoked_keys[
+                    _revoked_principal.public_key_ed25519] = (
+                        target_id, admin_signature_hex)
             self._enrollment_signatures.pop(target_id, None)
             self._attested_human_ids.pop(target_id, None)
             self._attested_by.pop(target_id, None)

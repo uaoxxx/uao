@@ -14,8 +14,8 @@
 | إنتاجية بوابة | 2029–2076 عملية/ث | نفس العيّنة والتشغيلات الثلاثة، عملية واحدة |
 | تبديل غلاف (تحوّر) | متوسط 2.291–2.335 ms، max 2.678–2.965 ms | n=18 تبديل سياق محلي، نفس التشغيلات الثلاثة |
 | سياقات مدعومة | <!-- docnum:contexts -->6<!-- /docnum --> | الهدف ≥10 **غير محقق** (M-18)؛ الموجود فعلًا في `shell.py:DEFAULT_CONTEXTS`: lab/company/hospital/factory/state/home |
-| اختبارات | <!-- docnum:tests -->486<!-- /docnum --> | unittest discovery؛ العدد مولّد بـ`scripts/update_doc_numbers.py` لا يدوي |
-| تغطية كود | <!-- docnum:coverage_pct -->80<!-- /docnum -->% | coverage src+training، <!-- docnum:statements -->8213<!-- /docnum --> عبارة؛ تُحدَّث بـ`--run-coverage` |
+| اختبارات | <!-- docnum:tests -->491<!-- /docnum --> | unittest discovery؛ العدد مولّد بـ`scripts/update_doc_numbers.py` لا يدوي |
+| تغطية كود | <!-- docnum:coverage_pct -->80<!-- /docnum -->% | coverage src+training، <!-- docnum:statements -->8259<!-- /docnum --> عبارة؛ تُحدَّث بـ`--run-coverage` |
 | سلامة تدقيق بعد الحمل | audit_ok=true، **4004 قيود** | benchmark n=2000 أُعيد تشغيله فعليًا 2026-12-27 (3 مرات، `audit_entries: 4004` في كلها) بعد إصلاح M-05: الميزانية الممنوحة = n × تكلفة echo الفعّالة (1.0) ضمن سقف المنح، فلم يعد يفشل عند n>1000 كما في التدقيق R7 |
 
 إعادة القياس: `PYTHONPATH=src .venv/bin/python scripts/benchmark.py 2000`
@@ -81,6 +81,19 @@ reversibility تخدم 0.0 بينما جداول shift/threshold التدريب�
 قيود deny/executed تُستبعد من مقام `unknown_rate`، ورفض `auto` قبل
 حلّ المحوّل يُنسب إلى `auto`. (5) سجلّ operational recorder لا يقلب
 unknown المُسوّى منفّذًا في عدّاداته، بينما حساب التشغيل يقلبه.
+(6) **البيانات الموقّعة المنشورة تخالف التعريف الموحَّد
+(إعادة تحقق R7، N-02):** نحو ثلثي سجلات
+`artifacts/hf/dataset/*.jsonl` تحمل `signature_state=0.5`
+(train ‏1131/1670، held_out ‏287/430، cycle6 ‏776/1200،
+shift6 ‏370/600) وهي قيمة لا ينتجها الكود الموحَّد إطلاقًا
+(1/0 فقط)؛ وكذلك `capability_maturity` و`budget_ratio`
+المنشوران من تعريفات سابقة. أي أن الأوزان والمقاييس
+المنشورة قيست على تعريف خصائص لم يعد موجودًا في التدريب
+ولا التشغيل، والكود الحالي لا يعيد إنتاج البيانات
+الموقّعة. لم تُعد توليد/توقيع البيانات في هذه المعالجة:
+إعادة التوليد بالتعريف الموحَّد وإعادة التدريب والقياس
+قرار مالك/دورة قادمة، والأثر التشغيلي محدود الآن لأنه
+لا latest معتمد والتشغيل بالقواعد.
 إغلاق (1) يتطلب إعادة تدريب على توزيع ما-بعد-البوابات أو نقل
 الاستدعاء — قرار تصميم/مالك، لا إصلاح صيغة.
 **M-08 توضيح أرقام:** كتلة `promotion_threshold.passed=true` المتداخلة

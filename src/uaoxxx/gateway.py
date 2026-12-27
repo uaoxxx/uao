@@ -178,7 +178,8 @@ class ToolGateway:
                  authorities: dict[str, Authority] | None = None,
                  inbox: CapabilityInbox | None = None,
                  anchor: ExternalAnchor | None = None,
-                 state_store=None, attested_by=None):
+                 state_store=None, attested_by=None,
+                 revoked_authorities=None):
         self.policy, self.approvals, self.audit = policy, approvals, audit
         self.reconciler, self.learning, self.shell = reconciler, learning, shell
         self.adapters = adapters
@@ -195,6 +196,11 @@ class ToolGateway:
         # "not wired" and every submission is denied, fail closed.
         self.principals = principals
         self.authorities = authorities
+        # R7 re-verify N-01: live revocation tombstones.  A
+        # delegated child never enters the registry, so registry
+        # absence cannot stop it; every chain link's id must be
+        # checked against this set at submit time.
+        self.revoked_authorities = revoked_authorities
         self.inbox = inbox
         self.anchor = anchor
         # N-03: durable replay/usage state when wired (SQLite); the
@@ -532,7 +538,7 @@ class ToolGateway:
                 if not ok:
                     return deny(2, why)
                 usage_authorities = list(delegation_chain)
-            elif authority is not None:
+            if not delegation_chain and authority is not None:
                 registered_auth = self.authorities.get(authority.authority_id)
                 if registered_auth is None:
                     return deny(2, "authority not registered in kernel")
@@ -540,6 +546,15 @@ class ToolGateway:
                     return deny(2, "presented authority differs from registered authority")
                 authority = registered_auth
                 usage_authorities = [authority]
+            # R7 re-verify N-01: revocation applies to EVERY link
+            # (root, intermediates, delegated head), not only to
+            # registered authorities.  Pre-revoking a leaked
+            # delegated id must stop execution under it.
+            if self.revoked_authorities:
+                for link in usage_authorities:
+                    if link.authority_id in self.revoked_authorities:
+                        return deny(2, "authority revoked (delegation "
+                                       "chain link revoked; R7 N-01)")
 
             # Step 3 — replay / unknown-outcome precheck (K-07/K-11/N-03).
             if self.state_store is not None:

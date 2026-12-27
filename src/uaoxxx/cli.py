@@ -4,7 +4,13 @@ verify-lock | serve
 These are all the commands that exist (O-07: the old docstring advertised
 two commands that were never implemented).
 
-serve (O-02/O-04): the API token comes from the environment, never argv
+serve (O-02/O-04, stage 2 S-01): the HTTP process is a proxy; the
+kernel runs in a separate ``kernel-process`` child behind
+HMAC-signed Unix-socket RPC and the proxy holds no kernel state.
+Identity (S-02): quorum M-of-N registrars from
+UAOXXX_IDENTITY_REGISTRARS_JSON + UAOXXX_IDENTITY_THRESHOLD by
+default; --identity-dev-mode is the declared development opt-in.
+The API token comes from the environment, never argv
 (argv is visible in `ps` / `docker inspect`):
     UAOXXX_API_TOKEN=... uaoxxx serve [--host H] [--port P]
 Bind host/port default to UAOXXX_BIND_HOST / UAOXXX_PORT, else
@@ -64,7 +70,8 @@ sharing one admin key refuse each other's signatures.  With
 generated instead (warned: signatures do not survive restart).
 """
 from __future__ import annotations
-import argparse, getpass, json, os, sys, time, uuid
+import argparse, getpass, json, os, secrets, shutil, subprocess
+import sys, tempfile, time, uuid
 from .categories import Authority, Effect, Principal, canonical_json
 from .client import ActorKey, enroll_principal, grant_authority, sign_request
 from .kernel import Kernel, official_kernel
@@ -81,7 +88,14 @@ def _kernel(args, read_only: bool = False) -> Kernel:
         print("warning: --skip-kernel-lock: kernel.lock fingerprint "
               "AND owner signature NOT verified "
               "(tests/development bypass only, H-02)", file=sys.stderr)
+    if getattr(args, "identity_dev_mode", False):
+        print("warning: --identity-dev-mode: single-admin (1-of-1) "
+              "human attestation, declared development mode only "
+              "(S-02); official deployments use M-of-N identity "
+              "registrars", file=sys.stderr)
     common = dict(
+        identity_mode="development"
+        if getattr(args, "identity_dev_mode", False) else None,
         model_dir="" if getattr(args, "no_model", False)
         else getattr(args, "model_dir", None),
         kernel_lock_path=getattr(args, "kernel_lock", None),
@@ -192,7 +206,8 @@ def _sign_lock(args) -> int:
     return 0
 
 def _demo(kernel: Kernel | None = None) -> dict:
-    k = kernel if kernel is not None else official_kernel(ephemeral=True)
+    k = kernel if kernel is not None else official_kernel(
+        ephemeral=True, identity_mode="development")
     if k.admin_principal_id is not None:
         raise ValueError(
             "demo requires a fresh deployment: this state file is "
@@ -217,6 +232,67 @@ def _demo(kernel: Kernel | None = None) -> dict:
     return {"result": r.status, "reason": r.reason, "output": r.output,
             "latency_ms": round(r.latency_ms, 3), "status": k.status()}
 
+def _forwarded_state_args(args) -> list:
+    out = []
+    for flag, attr in (("--state-path", "state_path"),
+                       ("--deployment-id", "deployment_id"),
+                       ("--model-dir", "model_dir"),
+                       ("--kernel-lock", "kernel_lock"),
+                       ("--anchor-key-file", "anchor_key_file")):
+        value = getattr(args, attr, None)
+        if value:
+            out += [flag, str(value)]
+    for flag, attr in (("--ephemeral", "ephemeral"),
+                       ("--no-model", "no_model"),
+                       ("--skip-kernel-lock", "skip_kernel_lock"),
+                       ("--identity-dev-mode", "identity_dev_mode")):
+        if getattr(args, attr, False):
+            out.append(flag)
+    return out
+
+
+def _kernel_process(args) -> int:
+    """Internal: the separate kernel process behind official serve
+    (S-01).  Builds the kernel, wires adapters (egress-guarded in
+    this process), and serves HMAC-signed RPC on a Unix socket.
+    The HTTP proxy process never constructs a Kernel."""
+    secret = os.environ.get("UAOXXX_KERNEL_RPC_SECRET", "")
+    if len(secret) < 32:
+        print("error: UAOXXX_KERNEL_RPC_SECRET missing/short; "
+              "kernel-process is internal to serve (S-01)",
+              file=sys.stderr)
+        return 2
+    from .api import make_dispatch
+    from .ipc import KernelRPCServer
+    from .shell import register_shell_adapters
+    kernel = _kernel(args)
+    register_shell_adapters(
+        kernel,
+        http_base_url=os.environ.get("UAOXXX_HTTP_BASE_URL") or None,
+        webhook_url=os.environ.get("UAOXXX_WEBHOOK_URL") or None,
+        openai_base_url=os.environ.get("UAOXXX_OPENAI_BASE_URL")
+        or None,
+        openai_model=os.environ.get("UAOXXX_OPENAI_MODEL",
+                                    "mock-model"),
+        openai_api_key=os.environ.get("OPENAI_API_KEY"))
+    rpc = KernelRPCServer(args.socket_path, secret,
+                          make_dispatch(kernel))
+    rpc.start()
+    print(f"kernel process pid={os.getpid()} rpc={args.socket_path}",
+          file=sys.stderr, flush=True)
+    import signal, threading
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    try:
+        while not stop.wait(0.5):
+            pass
+    finally:
+        rpc.stop()
+        kernel.close()
+    return 0
+
+
 def _serve(args) -> int:
     token = os.environ.get(args.token_env, "")
     if not token:
@@ -224,10 +300,6 @@ def _serve(args) -> int:
               "unset or empty; refusing to serve without authentication "
               "(token is never taken from argv)", file=sys.stderr)
         return 2
-    # F-08: minimum length AND minimal diversity -- a 32-char
-    # token of one repeated character is as guessable as "a".
-    # Generate one with: python3 -c "import secrets;
-    # print(secrets.token_urlsafe(32))"
     if len(token) < 32 or len(set(token)) < 8:
         print("error: API token must be at least 32 characters "
               "with at least 8 distinct characters; refusing to "
@@ -236,46 +308,109 @@ def _serve(args) -> int:
               "print(secrets.token_urlsafe(32))\"",
               file=sys.stderr)
         return 2
-    from .api import make_server, token_hash
-    from .shell import register_shell_adapters
-    kernel = _kernel(args)
-    # H-03: wire http/webhook/openai adapters only when configured.
-    register_shell_adapters(
-        kernel,
-        http_base_url=os.environ.get("UAOXXX_HTTP_BASE_URL") or None,
-        webhook_url=os.environ.get("UAOXXX_WEBHOOK_URL") or None,
-        openai_base_url=os.environ.get("UAOXXX_OPENAI_BASE_URL") or None,
-        openai_model=os.environ.get("UAOXXX_OPENAI_MODEL", "mock-model"),
-        openai_api_key=os.environ.get("OPENAI_API_KEY"))
+    from .api import _is_loopback_host, make_server, token_hash
+    from .ipc import KernelRPCClient, KernelRPCUnavailable
     host = args.host or os.environ.get("UAOXXX_BIND_HOST", "127.0.0.1")
-    port = args.port if args.port is not None else int(os.environ.get("UAOXXX_PORT", "8765"))
-    try:
-        srv = make_server(kernel, token_hash(token), host=host,
-                          port=port)
-    except ValueError as e:
-        print(f"error: {e}", file=sys.stderr)
-        kernel.close()
+    port = args.port if args.port is not None else int(
+        os.environ.get("UAOXXX_PORT", "8765"))
+    if not _is_loopback_host(host) and os.environ.get(
+            "UAOXXX_ALLOW_NON_LOOPBACK_HTTP") != "1":
+        print(f"error: refusing to bind non-loopback host {host!r} "
+              "over plain HTTP (F-09)", file=sys.stderr)
         return 2
-    if host not in ("127.0.0.1", "localhost", "::1"):
-        print(f"warning: binding non-loopback {host} over plain "
-              "HTTP by explicit UAOXXX_ALLOW_NON_LOOPBACK_HTTP=1 "
-              "acknowledgement (F-09); the token travels in "
-              "cleartext unless a TLS proxy fronts this service",
-              file=sys.stderr)
-    print(f"serving on http://{host}:{srv.server_address[1]}", file=sys.stderr)
-    # R6 M-03: docker stop / systemctl stop send SIGTERM; shut
-    # down gracefully so kernel.close() persists final state.
-    import signal, threading
-    def _stop(signum, frame):
-        threading.Thread(target=srv.shutdown, daemon=True).start()
-    signal.signal(signal.SIGTERM, _stop)
+    # S-01: spawn the kernel as a separate process; this HTTP
+    # process is a proxy holding no kernel state or shared memory.
+    secret = secrets.token_urlsafe(48)
+    tmpdir = tempfile.mkdtemp(prefix="uaoxxx-kernel-")
+    os.chmod(tmpdir, 0o700)
+    sock = os.path.join(tmpdir, "kernel.sock")
+    child_env = dict(os.environ, UAOXXX_KERNEL_RPC_SECRET=secret)
+    child_env.pop(args.token_env, None)  # token is proxy-only
+    # Same code in the child even when run from a source tree.
+    pkg_parent = os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))
+    child_env["PYTHONPATH"] = pkg_parent + (
+        os.pathsep + child_env["PYTHONPATH"]
+        if child_env.get("PYTHONPATH") else "")
+    child = subprocess.Popen(
+        [sys.executable, "-m", "uaoxxx.cli", "kernel-process",
+         "--socket-path", sock] + _forwarded_state_args(args),
+        env=child_env)
+    # Adapter configuration/secrets belong to the kernel process;
+    # drop them from the proxy's environment after spawning.
+    for name in ("OPENAI_API_KEY", "UAOXXX_HTTP_BASE_URL",
+                 "UAOXXX_WEBHOOK_URL", "UAOXXX_OPENAI_BASE_URL"):
+        os.environ.pop(name, None)
+    client = KernelRPCClient(sock, secret)
     try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        srv.shutdown()
+        deadline = time.time() + 120
+        while True:
+            if child.poll() is not None:
+                print("error: kernel process exited during startup "
+                      f"rc={child.returncode} (S-01)",
+                      file=sys.stderr)
+                return 1
+            try:
+                client.call("/api/status", {})
+                break
+            except KernelRPCUnavailable:
+                if time.time() > deadline:
+                    print("error: kernel process did not become "
+                          "ready (S-01)", file=sys.stderr)
+                    child.terminate()
+                    return 1
+                time.sleep(0.1)
+        try:
+            srv = make_server(None, token_hash(token), host=host,
+                              port=port, rpc_client=client)
+        except ValueError as e:
+            print(f"error: {e}", file=sys.stderr)
+            child.terminate()
+            return 2
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            print(f"warning: binding non-loopback {host} over plain "
+                  "HTTP by explicit UAOXXX_ALLOW_NON_LOOPBACK_HTTP=1 "
+                  "acknowledgement (F-09)", file=sys.stderr)
+        print(f"serving on http://{host}:{srv.server_address[1]} "
+              f"(http pid={os.getpid()}, kernel pid={child.pid}; "
+              "separate kernel process, S-01)", file=sys.stderr)
+        import signal, threading
+        def _stop(signum, frame):
+            threading.Thread(target=srv.shutdown,
+                             daemon=True).start()
+        signal.signal(signal.SIGTERM, _stop)
+        signal.signal(signal.SIGINT, _stop)
+        thread = threading.Thread(target=srv.serve_forever,
+                                  daemon=True)
+        thread.start()
+        kernel_died = False
+        try:
+            while thread.is_alive():
+                if child.poll() is not None:
+                    # Fail closed: no kernel, no serving from
+                    # proxy memory (there is none).
+                    kernel_died = True
+                    print("error: kernel process died; shutting "
+                          "down HTTP proxy (S-01)", file=sys.stderr)
+                    # Brief grace so an in-flight submit can
+                    # answer 202 unknown_outcome at the cut
+                    # instead of a dropped connection.
+                    time.sleep(1.0)
+                    srv.shutdown()
+                    break
+                thread.join(timeout=0.2)
+        except KeyboardInterrupt:
+            srv.shutdown()
+        srv.server_close()
+        return 1 if kernel_died else 0
     finally:
-        kernel.close()  # release the single-writer flock (N-R1)
-    return 0
+        if child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 def main(argv=None) -> int:
     # allow_abbrev=False: otherwise "--token X" would be silently accepted
@@ -324,6 +459,14 @@ def main(argv=None) -> int:
                  "first boot of a fresh deployment; missing key "
                  "on an existing deployment refuses boot, R3-1)")
         parser.add_argument(
+            "--identity-dev-mode", action="store_true",
+            help="declared development identity mode: single-admin "
+                 "(1-of-1) human attestation, announced in status; "
+                 "official deployments omit this and configure "
+                 "M-of-N identity registrars via "
+                 "UAOXXX_IDENTITY_REGISTRARS_JSON + "
+                 "UAOXXX_IDENTITY_THRESHOLD (S-02)")
+        parser.add_argument(
             "--skip-kernel-lock", action="store_true",
             help="explicit tests/development bypass of kernel.lock "
                  "fingerprint + owner-signature boot verification "
@@ -364,6 +507,12 @@ def main(argv=None) -> int:
     sv.add_argument("--port", type=int, default=None,
                     help="bind port (default: UAOXXX_PORT or 8765)")
     _state_args(sv)
+    kp = sub.add_parser(
+        "kernel-process",
+        help="internal: separate kernel process behind serve "
+             "(HMAC-signed Unix-socket RPC, S-01); spawned by serve")
+    kp.add_argument("--socket-path", required=True)
+    _state_args(kp)
     sv.add_argument("--token-env", default="UAOXXX_API_TOKEN",
                     help="name of env var holding the API token "
                          "(default: UAOXXX_API_TOKEN)")
@@ -376,7 +525,12 @@ def main(argv=None) -> int:
             print(json.dumps(k.status(), indent=2))
         finally:
             k.close()
+    elif args.cmd == "kernel-process":
+        return _kernel_process(args)
     elif args.cmd == "demo":
+        # Demo is declared development mode (S-02): it mints its
+        # own throwaway operator identity with no registrar quorum.
+        args.identity_dev_mode = True
         k = _kernel(args)
         try:
             print(json.dumps(_demo(k), indent=2, ensure_ascii=False))

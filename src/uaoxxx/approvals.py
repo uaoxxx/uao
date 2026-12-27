@@ -15,12 +15,21 @@ Hardening (K-05/K-06/K-20):
   requester's (the human themselves, or the responsible operator of a
   machine/agent requester) and the approver's, and they must differ.
   A missing identity is a refusal, never a skipped check.
-* At effective risk R3 the approver must be a human principal
-  (``kind == "human"``) distinct from the requester/operator.
-* At effective risk R2+ the approver must hold a registered Ed25519 key
-  and sign the approval message over the effect fingerprint; the
-  signature is verified at approve time and again at consume time.
-  An approver without a key cannot approve R2+ at all.
+* At effective risk R2 and above the approver must be a human
+  principal (``kind == "human"``) distinct from the
+  requester/operator (stage 2: agent approval is refused at R2+,
+  not merely documented).  Below R2 a non-human approver's
+  approval is explicitly attributed to its attested operator
+  identity (``attribution == "operator:<human_id>"`` on the record
+  and in the audit chain), never presented as a human approval.
+* At EVERY effective risk (C-01, directive stage 1) the approver must
+  hold a registered Ed25519 key and sign the approval message over
+  the effect fingerprint; the signature is verified at approve time
+  and again at consume time.  No approval record attributed to a
+  human is ever created without that human's valid signature, in
+  any path (in-process, HTTP, IPC): a transport token alone, or
+  naming an approver_id, approves nothing.  An approver without a
+  key cannot approve at all.
 * Effective risk comes from the kernel operation floor (K-02), so
   declaring ``pay`` as R0 does not downgrade its approval requirements.
 """
@@ -59,6 +68,11 @@ class Approval:
     signature_hex: str | None = None
     effective_risk: str = "R1"
     operation: str = ""
+    # Stage 2 attribution: for a non-human approver these name the
+    # attested operator the approval is attributed to; for a human
+    # approver attribution is "human:<id>" and operator is None.
+    approver_operator_human_id: str | None = None
+    attribution: str = ""
 
 class ApprovalStore:
     def __init__(self, ttl_seconds: float = 900.0):
@@ -147,36 +161,42 @@ class ApprovalStore:
                 "approval requires approver human/operator identity (SoD)")
         if requester.human_identity_id == approver.human_identity_id:
             raise ApprovalError("self-approval forbidden (same human_identity_id)")
-        # K-05: R3 needs an actually-human, independent approver.
-        if RISK_LEVELS[eff] >= RISK_LEVELS["R3"] and approver.kind != "human":
-            raise ApprovalError("R3 approval requires a distinct human approver")
-        # K-20: R2+ needs a key-holding approver's real signature.
-        if RISK_LEVELS[eff] >= RISK_LEVELS["R2"]:
-            if not approver.public_key_ed25519:
-                raise ApprovalError(
-                    "approver without a registered key cannot approve R2+")
-            msg = approval_signing_message(
-                effect, requester.principal_id, approver.principal_id,
-                deployment_id=self._deployment_id())
-            if not signature_hex or not verify_ed25519(
-                    approver.public_key_ed25519, msg, signature_hex):
-                raise ApprovalError("approval signature missing or invalid")
-        elif signature_hex is not None:
-            # A presented signature must still be genuine.
-            if not approver.public_key_ed25519 or not verify_ed25519(
-                    approver.public_key_ed25519,
-                    approval_signing_message(
-                        effect, requester.principal_id,
-                        approver.principal_id,
-                        deployment_id=self._deployment_id()),
-                    signature_hex):
-                raise ApprovalError("approval signature invalid")
+        # K-05/stage 2: R2+ needs an actually-human, independent
+        # approver; an agent approver is refused there outright.
+        if RISK_LEVELS[eff] >= RISK_LEVELS["R2"] and approver.kind != "human":
+            raise ApprovalError(
+                "R2+ approval requires a distinct human approver; "
+                "agent approval refused at R2+ (stage 2)")
+        # C-01: EVERY approval needs a key-holding approver's real
+        # signature, at R0/R1 exactly as at R2/R3.  The old R2+-only
+        # rule let a bearer-token holder mint an unsigned R1 approval
+        # naming any attested human and execute past the cost /
+        # model-gate / tighten approval gates, with the audit chain
+        # attributing the approval to the human who never signed.
+        if not approver.public_key_ed25519:
+            raise ApprovalError(
+                "approver without a registered key cannot approve "
+                "(C-01: unsigned approval refused at every risk)")
+        msg = approval_signing_message(
+            effect, requester.principal_id, approver.principal_id,
+            deployment_id=self._deployment_id())
+        if not signature_hex or not verify_ed25519(
+                approver.public_key_ed25519, msg, signature_hex):
+            raise ApprovalError(
+                "approval signature missing or invalid (C-01: no "
+                "approval is attributed to a human without their "
+                "valid signature, at any risk)")
         a = Approval(uuid.uuid4().hex, fingerprint,
                      requester.principal_id, requester.human_identity_id,
                      approver.principal_id, approver.human_identity_id,
                      now, now + self.ttl, False,
                      approver.kind, approver.public_key_ed25519,
-                     signature_hex, eff, effect.operation)
+                     signature_hex, eff, effect.operation,
+                     None if approver.kind == "human"
+                     else approver.human_identity_id,
+                     f"human:{approver.human_identity_id}"
+                     if approver.kind == "human"
+                     else f"operator:{approver.human_identity_id}")
         with self._lock:
             self._by_id[a.approval_id] = a
         if self.on_change is not None:
@@ -195,6 +215,20 @@ class ApprovalStore:
         with self._lock:
             self._by_id = {}
             for row in rows or []:
+                row = dict(row)
+                # Pre-stage-2 rows carry no attribution label; it is
+                # derived from kind+human id (the signature and
+                # attestation checks in validate() still govern).
+                if not row.get("attribution") and \
+                        row.get("approver_human_id"):
+                    if row.get("approver_kind") == "human":
+                        row["attribution"] = \
+                            f"human:{row['approver_human_id']}"
+                    else:
+                        row["approver_operator_human_id"] = \
+                            row["approver_human_id"]
+                        row["attribution"] = \
+                            f"operator:{row['approver_human_id']}"
                 a = Approval(**row)
                 self._by_id[a.approval_id] = a
 
@@ -251,25 +285,61 @@ class ApprovalStore:
                 != a.requester_human_id):
             raise ApprovalError(
                 "approval human identity is not attested (N-02)")
-        if RISK_LEVELS[eff] >= RISK_LEVELS["R3"] and a.approver_kind != "human":
-            raise ApprovalError("R3 approval requires a distinct human approver")
-        if RISK_LEVELS[eff] >= RISK_LEVELS["R2"]:
-            if not a.approver_public_key_ed25519 or not a.signature_hex:
-                raise ApprovalError("unsigned approval cannot authorise R2+")
-            msg = approval_signing_message(
-                effect, a.requester_principal_id, a.approver_principal_id,
-                deployment_id=self._deployment_id())
-            if not verify_ed25519(a.approver_public_key_ed25519, msg,
-                                  a.signature_hex):
-                raise ApprovalError("approval signature does not verify")
-            if self.principals is not None:
-                registered = self.principals.get(a.approver_principal_id)
-                if registered is None \
-                        or registered.public_key_ed25519 != a.approver_public_key_ed25519 \
-                        or registered.human_identity_id != a.approver_human_id \
-                        or registered.kind != a.approver_kind:
-                    raise ApprovalError("approver is not the registered principal")
+        if RISK_LEVELS[eff] >= RISK_LEVELS["R2"] and a.approver_kind != "human":
+            raise ApprovalError(
+                "R2+ approval requires a distinct human approver; "
+                "agent approval refused at R2+ (stage 2)")
+        # Attribution must be explicit and exact: a restored agent
+        # approval without operator attribution authorises nothing.
+        if a.approver_kind == "human":
+            if a.attribution != f"human:{a.approver_human_id}" or \
+                    a.approver_operator_human_id is not None:
+                raise ApprovalError(
+                    "human approval attribution malformed (stage 2)")
+        elif a.approver_operator_human_id != a.approver_human_id or \
+                a.attribution != f"operator:{a.approver_human_id}":
+            raise ApprovalError(
+                "non-human approval without explicit operator "
+                "attribution refused (stage 2)")
+        # C-01: consume-time re-verification at EVERY risk, so a
+        # restored/forged unsigned approval row authorises nothing.
+        if not a.approver_public_key_ed25519 or not a.signature_hex:
+            raise ApprovalError(
+                "unsigned approval cannot authorise any risk (C-01)")
+        msg = approval_signing_message(
+            effect, a.requester_principal_id, a.approver_principal_id,
+            deployment_id=self._deployment_id())
+        if not verify_ed25519(a.approver_public_key_ed25519, msg,
+                              a.signature_hex):
+            raise ApprovalError("approval signature does not verify")
+        if self.principals is not None:
+            registered = self.principals.get(a.approver_principal_id)
+            if registered is None \
+                    or registered.public_key_ed25519 != a.approver_public_key_ed25519 \
+                    or registered.human_identity_id != a.approver_human_id \
+                    or registered.kind != a.approver_kind:
+                raise ApprovalError("approver is not the registered principal")
         return a
+
+    def verified_present(self, approval_id: str | None,
+                         effect: Effect,
+                         requester: Principal | None = None,
+                         effective_risk: str | None = None) -> bool:
+        """True only if ``approval_id`` names a real, currently
+        usable approval for this effect (stage 2 reviewer break).
+
+        A forged/unknown/unsigned/expired/mismatched approval_id is
+        NOT "approval present" for learning records or model
+        features -- presence is verified, never inferred from the
+        caller supplying a string."""
+        if not approval_id:
+            return False
+        try:
+            self.validate(approval_id, effect, requester=requester,
+                          effective_risk=effective_risk)
+        except Exception:
+            return False
+        return True
 
     def consume(self, approval_id: str, effect: Effect,
                 now: float | None = None,

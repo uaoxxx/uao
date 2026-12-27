@@ -153,6 +153,7 @@ from .errors import AuditError, MutationError, ValidationError
 from .gateway import ToolGateway
 from .inbox import CapabilityInbox
 from .kernel_lock import (KERNEL_ABI, KERNEL_FILES, kernel_fingerprint,
+                          PINNED_KERNEL_LOCK_PUBLIC_KEY_HEX,
                           verify_lock, verify_lock_signature)
 from .models import default_model_dir, load_model_bundle
 from .learning import KernelLearning
@@ -211,6 +212,35 @@ def authority_signing_message(authority: Authority,
         "deployment_id": deployment_id,
         "register_authority": authority.authority_fingerprint(),
         "principal_id": authority.principal_id})
+
+def revocation_signing_message(kind: str, target_id: str,
+                               deployment_id: str | None = None
+                               ) -> bytes:
+    """Bytes the admin signs to revoke (R7 M-02).
+
+    ``kind`` is ``"authority"`` or ``"principal"``; revoking a
+    principal revokes its registered key with it (the key is bound
+    to the principal_id, and that id can never be re-enrolled --
+    key rotation means a new principal_id, a declared limit).
+    Revocation is a monotonic tombstone: replaying the same admin
+    signature re-revokes the same target and can never resurrect
+    or widen anything, so no nonce is needed."""
+    if kind not in ("authority", "principal"):
+        raise ValidationError(
+            f"revocation kind must be authority|principal, got {kind!r}")
+    return canonical_json({
+        "deployment_id": deployment_id,
+        "revoke": {"kind": kind, "target_id": target_id}})
+
+def authority_revocation_signing_message(
+        authority_id: str, deployment_id: str | None = None) -> bytes:
+    return revocation_signing_message(
+        "authority", authority_id, deployment_id=deployment_id)
+
+def principal_revocation_signing_message(
+        principal_id: str, deployment_id: str | None = None) -> bytes:
+    return revocation_signing_message(
+        "principal", principal_id, deployment_id=deployment_id)
 
 def grant_signing_message(principal_id: str, operations, resources=(),
                           budget=1000.0, expires_at=None, max_depth=3,
@@ -1011,6 +1041,14 @@ class Kernel:
         self._attested_by: dict[str, str] = {}
         self._consumed_grant_nonces: set[str] = set()
         self._consumed_maturation_nonces: set[str] = set()
+        # R7 M-02 revocation tombstones: target_id -> admin
+        # signature hex that revoked it.  Persisted in the
+        # security snapshot and re-verified at load (N-R2 style),
+        # so a revoked authority/principal stays revoked across
+        # restarts and can never be re-registered under the
+        # same id.
+        self._revoked_authorities: dict[str, str] = {}
+        self._revoked_principals: dict[str, str] = {}
         self.policy = PolicyEngine(known_operations=set(operations))
         self.approvals = ApprovalStore()
         self.audit = AuditChain()
@@ -1391,7 +1429,9 @@ class Kernel:
                 "adapter_name": u.adapter_name,
                 "principal_id": u.principal_id,
                 "decision_id": u.decision_id,
-                "reconciled_by": u.reconciled_by}
+                "reconciled_by": u.reconciled_by,
+                "learning_label_eligible":
+                    u.learning_label_eligible}
                 for u in self.reconciler._unknown.values()]
             unknown_ids = {u["effect_id"] for u in rec_unknown
                            if not u["reconciled"]}
@@ -1427,6 +1467,19 @@ class Kernel:
                     for a in self._authorities.values()],
                 "attested_human_ids": dict(self._attested_human_ids),
                 "attested_by": dict(self._attested_by),
+                # R7 M-02: revocation tombstones with the admin
+                # signature that created each, re-verified at
+                # load; revoked entries are absent from the
+                # principals/authorities lists above.
+                "revocations": (
+                    [{"kind": "authority", "target_id": tid,
+                      "signature_hex": sig}
+                     for tid, sig in
+                     sorted(self._revoked_authorities.items())]
+                    + [{"kind": "principal", "target_id": tid,
+                        "signature_hex": sig}
+                       for tid, sig in
+                       sorted(self._revoked_principals.items())]),
                 "approvals": approvals,
                 "inbox": self.inbox.snapshot(),
                 "reconciler": {
@@ -1583,6 +1636,32 @@ class Kernel:
                 raise AuditError(
                     f"authority {auth.authority_id!r} has no signed "
                     "provenance in snapshot (boot refused, N-R2)")
+        # R7 M-02: every revocation tombstone must carry a valid
+        # genesis-admin signature over kind+target+deployment;
+        # deleting or forging one in the snapshot fails boot
+        # rather than resurrecting the revoked entry.  (Deleting
+        # the whole revocations list is bound by the anchor
+        # digest like every other snapshot field.)
+        for row in snap.get("revocations", []):
+            kind, target = row.get("kind"), row.get("target_id")
+            sig = row.get("signature_hex")
+            if kind not in ("authority", "principal") \
+                    or not isinstance(target, str) or not target:
+                raise AuditError(
+                    "snapshot revocation row malformed (fail "
+                    "closed, R7 M-02)")
+            if kind == "principal" and target == admin_id:
+                raise AuditError(
+                    "snapshot revokes the genesis admin (fail "
+                    "closed, R7 M-02)")
+            msg = revocation_signing_message(
+                kind, target, deployment_id=self._deployment_id)
+            if not sig or not verify_ed25519(
+                    admin.public_key_ed25519, msg, sig):
+                raise AuditError(
+                    f"revocation signature for {kind} {target!r} "
+                    "does not verify at load (boot refused, "
+                    "R7 M-02)")
         for pid, hid in snap.get("attested_human_ids", {}).items():
             p = principals.get(pid)
             if p is None or p.human_identity_id != hid:
@@ -1644,6 +1723,29 @@ class Kernel:
             snap.get("attested_human_ids", {}))
         self._attested_by.clear()
         self._attested_by.update(snap.get("attested_by", {}))
+        # R7 M-02: restore tombstones and enforce them even if a
+        # (tampered/legacy) snapshot also lists the revoked entry.
+        self._revoked_authorities.clear()
+        self._revoked_principals.clear()
+        for row in snap.get("revocations", []):
+            if row.get("kind") == "authority":
+                self._revoked_authorities[row["target_id"]] = \
+                    row.get("signature_hex")
+            elif row.get("kind") == "principal":
+                self._revoked_principals[row["target_id"]] = \
+                    row.get("signature_hex")
+        for aid in self._revoked_authorities:
+            self._authorities.pop(aid, None)
+            self._authority_provenance.pop(aid, None)
+        for pid in self._revoked_principals:
+            self._principals.pop(pid, None)
+            self._enrollment_signatures.pop(pid, None)
+            self._attested_human_ids.pop(pid, None)
+            self._attested_by.pop(pid, None)
+            for aid in [a for a, auth in self._authorities.items()
+                        if auth.principal_id == pid]:
+                self._authorities.pop(aid, None)
+                self._authority_provenance.pop(aid, None)
         self.approvals.restore(snap.get("approvals", []))
         self.inbox.restore(snap.get("inbox", []))
         self.reconciler.restore(snap.get("reconciler", {}))
@@ -1877,11 +1979,65 @@ class Kernel:
             raise ValidationError(
                 f"{what} requires a valid admin enrollment signature (N-02)")
 
+    def _validate_authority_caps(self, authority: Authority) -> None:
+        """R7 M-01: the grant caps bind EVERY registration path.
+
+        ``grant`` already enforced them; ``register_authority``
+        (and an authority carried by enrollment/genesis) did not,
+        so a 10-year / 1e15-budget / 10M-call / depth-64 authority
+        registered and executed.  Same bounds, same messages,
+        checked before any registry mutation or signature/nonce
+        consumption: budget <= 1e12, max_depth in [0,16],
+        max_calls in [1,1e6], expires_at in (now, now+7 days]."""
+        budget = require_finite(authority.budget, "budget",
+                                minimum=0.0)
+        if budget > MAX_GRANT_BUDGET:
+            raise ValidationError(
+                f"authority budget above cap {MAX_GRANT_BUDGET:g} "
+                "(L-07/R7 M-01)")
+        if isinstance(authority.max_depth, bool) \
+                or not isinstance(authority.max_depth, int) \
+                or not 0 <= authority.max_depth <= MAX_GRANT_DEPTH:
+            raise ValidationError(
+                f"authority max_depth must be an integer in "
+                f"[0, {MAX_GRANT_DEPTH}] (L-07/R7 M-01)")
+        if isinstance(authority.max_calls, bool) \
+                or not isinstance(authority.max_calls, int) \
+                or not 1 <= authority.max_calls <= MAX_GRANT_CALLS:
+            raise ValidationError(
+                f"authority max_calls must be an integer in "
+                f"[1, {MAX_GRANT_CALLS}] (L-07/R7 M-01)")
+        expires_at = require_finite(authority.expires_at,
+                                    "expires_at")
+        if expires_at <= time.time():
+            raise ValidationError(
+                "authority expires_at is in the past; refusing to "
+                "register an already-expired authority "
+                "(L-06/R7 M-01)")
+        if expires_at > time.time() + MAX_SIGNATURE_TTL_SECONDS:
+            raise ValidationError(
+                "authority expires_at beyond the 7-day signature "
+                "expiry cap (R-05/R7 M-01); re-grant instead of "
+                "registering far-future authority")
+
     def _register_principal_impl(self, principal: Principal,
                            authority: Authority | None = None, *,
                            genesis: bool = False,
                            enrollment_signature_hex: str | None = None
                            ) -> Principal:
+        if principal.principal_id in self._revoked_principals:
+            raise ValidationError(
+                "principal is revoked; re-enrollment under the "
+                "same principal_id (including with a new key) is "
+                "refused (R7 M-02)")
+        if authority is not None:
+            # R7 M-01: caps before any mutation, so a refused
+            # carried authority leaves no half-enrolled principal.
+            self._validate_authority_caps(authority)
+            if authority.authority_id in self._revoked_authorities:
+                raise ValidationError(
+                    "authority is revoked; re-registration refused "
+                    "(R7 M-02)")
         existing = self._principals.get(principal.principal_id)
         if genesis and self.admin_principal_id is not None:
             # C-05: genesis is one-time per deployment, including
@@ -1969,6 +2125,18 @@ class Kernel:
                                       nonce: str | None = None,
                                       signature_hex: str | None = None
                                       ) -> Authority:
+        # Defense in depth (R7 M-01/M-02): every path that puts
+        # an authority in the registry passes the caps and the
+        # revocation tombstones, whatever the caller checked.
+        self._validate_authority_caps(authority)
+        if authority.authority_id in self._revoked_authorities:
+            raise ValidationError(
+                "authority is revoked; re-registration refused "
+                "(R7 M-02)")
+        if authority.principal_id in self._revoked_principals:
+            raise ValidationError(
+                "principal is revoked; authority registration "
+                "refused (R7 M-02)")
         if authority.principal_id not in self._principals:
             raise ValidationError(
                 "cannot register authority for unregistered principal")
@@ -2011,7 +2179,14 @@ class Kernel:
 
     def _register_authority_impl(self, authority: Authority, *,
                            admin_signature_hex: str | None = None) -> Authority:
-        """Register an authority; requires the admin's signature (N-02)."""
+        """Register an authority; requires the admin's signature
+        (N-02) and passes the same caps as ``grant`` (R7 M-01:
+        this path previously bypassed every grant bound)."""
+        self._validate_authority_caps(authority)
+        if authority.authority_id in self._revoked_authorities:
+            raise ValidationError(
+                "authority is revoked; re-registration refused "
+                "(R7 M-02)")
         existing = self._authorities.get(authority.authority_id)
         if existing is not None and existing == authority:
             return existing
@@ -2043,6 +2218,11 @@ class Kernel:
         if principal_id not in self._principals:
             raise ValidationError(
                 "cannot grant authority to unregistered principal")
+        if authority_id is not None and \
+                authority_id in self._revoked_authorities:
+            # Before any nonce is consumed (R7 M-02).
+            raise ValidationError(
+                "authority_id is revoked; grant refused (R7 M-02)")
         budget = require_finite(budget, "budget", minimum=0.0)
         if budget > MAX_GRANT_BUDGET:
             raise ValidationError(
@@ -2116,6 +2296,64 @@ class Kernel:
         return self._register_authority_unchecked(
             authority, source="grant", nonce=nonce,
             signature_hex=admin_signature_hex)
+
+    def _revoke_impl(self, kind: str, target_id: str, *,
+                     admin_signature_hex: str | None = None) -> dict:
+        """Admin-signed revocation (R7 M-02).
+
+        Removes the authority (or the principal, its key, its
+        authorities, attestation and adapter bindings) from the
+        live registries -- the gateway then refuses it as
+        unregistered -- and records a signed tombstone persisted
+        in the security snapshot, so the same id can never be
+        re-registered/re-enrolled, including after restart.
+        Revoking a not-yet-registered id is allowed (pre-revoking
+        a leaked grant) and idempotent.  The genesis admin
+        principal itself cannot be revoked: it is the trust root
+        that signs revocations; replacing it is an owner-level
+        redeployment, not a runtime operation."""
+        if not isinstance(target_id, str) or not target_id:
+            raise ValidationError("revocation target_id required")
+        if kind == "principal" and \
+                target_id == self.admin_principal_id:
+            raise ValidationError(
+                "genesis admin principal cannot be revoked "
+                "(trust root; R7 M-02)")
+        self._verify_admin_signature(
+            revocation_signing_message(
+                kind, target_id, deployment_id=self.deployment_id),
+            admin_signature_hex, f"revoke a {kind}")
+        existed = False
+        if kind == "authority":
+            existed = self._authorities.pop(target_id, None) \
+                is not None
+            self._authority_provenance.pop(target_id, None)
+            self._revoked_authorities[target_id] = \
+                admin_signature_hex
+        else:
+            existed = self._principals.pop(target_id, None) \
+                is not None
+            self._enrollment_signatures.pop(target_id, None)
+            self._attested_human_ids.pop(target_id, None)
+            self._attested_by.pop(target_id, None)
+            for aid in [a for a, auth in self._authorities.items()
+                        if auth.principal_id == target_id]:
+                self._authorities.pop(aid, None)
+                self._authority_provenance.pop(aid, None)
+            for adapter in [name for name, pid in
+                            self.reconciler.adapter_bindings.items()
+                            if pid == target_id]:
+                del self.reconciler.adapter_bindings[adapter]
+            self._revoked_principals[target_id] = \
+                admin_signature_hex
+        self.audit.append(
+            f"{kind}_revoked", self.admin_principal_id,
+            {"kind": kind, "target_id": target_id,
+             "existed": existed,
+             "signature_sha256": hashlib.sha256(
+                 bytes.fromhex(admin_signature_hex)).hexdigest()})
+        return {"revoked": True, "kind": kind,
+                "target_id": target_id, "existed": existed}
 
     def _mature_capability_impl(self, capability_id: str, approver: Principal,
                           resources=None,
@@ -2322,6 +2560,22 @@ class Kernel:
         return self._transact(
             lambda: self._grant_impl(*args, **kwargs))
 
+    def revoke_authority(self, authority_id: str, *,
+                         admin_signature_hex: str | None = None):
+        """Admin-signed, durable authority revocation (R7 M-02)."""
+        self._require_writer("authority revocation")
+        return self._transact(lambda: self._revoke_impl(
+            "authority", authority_id,
+            admin_signature_hex=admin_signature_hex))
+
+    def revoke_principal(self, principal_id: str, *,
+                         admin_signature_hex: str | None = None):
+        """Admin-signed, durable principal/key revocation (M-02)."""
+        self._require_writer("principal revocation")
+        return self._transact(lambda: self._revoke_impl(
+            "principal", principal_id,
+            admin_signature_hex=admin_signature_hex))
+
     def mature_capability(self, *args, **kwargs):
         self._require_writer("capability maturation")
         return self._transact(
@@ -2432,9 +2686,14 @@ class Kernel:
     def _reconcile_unknown_impl(self, effect_or_id, evidence,
                           resolution: str) -> dict:
         """Official reconciliation (H-01): bound evidence only --
-        adapter-bound registered key or distinct attested human.
-        Audited, persisted, and paired as a later outcome for the
-        gateway decision when known (M-07)."""
+        adapter-bound registered key (distinct from the
+        requester, R7 H-03) or distinct attested human.  Audited
+        and persisted.  A learning label is produced ONLY for an
+        ``executed`` resolution attested by a distinct attested
+        human (R7 H-03: bound agents/services reconcile the
+        operational fact, they do not label); ``not_executed``
+        never labels (R7 M-07: an adapter failure is neutral
+        evidence about the decision, not proof it was wrong)."""
         self._require_writer("reconciliation")
         from .categories import Effect as _Effect
         if isinstance(effect_or_id, _Effect):
@@ -2458,18 +2717,30 @@ class Kernel:
              "evidence": evidence.evidence_id,
              "reconciled_by": unknown.reconciled_by})
         outcome = None
-        if unknown.decision_id:
+        if resolution != "executed":
+            label_reason = ("not_executed is neutral (adapter "
+                            "failure, R7 M-07); no learning label")
+        elif not unknown.learning_label_eligible:
+            label_reason = ("reconciler is not a distinct attested "
+                            "human (R7 H-03); operational "
+                            "reconciliation only, no learning label")
+        elif not unknown.decision_id:
+            label_reason = "no gateway decision to label"
+        else:
+            label_reason = None
             try:
                 outcome = self.learning.record_later_outcome(
-                    unknown.decision_id,
-                    "success" if resolution == "executed" else "failure")
+                    unknown.decision_id, "success")
                 self._maybe_propose_evolution()
             except Exception:
                 outcome = None  # already paired; reconciliation stands
+                label_reason = "decision already labelled"
         return {"effect_id": effect.effect_id,
                 "status": "reconciled", "resolution": resolution,
                 "reconciled_by": unknown.reconciled_by,
-                "later_outcome": outcome}
+                "later_outcome": outcome,
+                "learning_label": outcome,
+                "learning_label_reason": label_reason}
 
     def _maybe_propose_evolution(self, min_failures: int = 3):
         """M-07: repeated incorrect decisions become an audited
@@ -2712,6 +2983,10 @@ class Kernel:
                 "kernel_lock_signature_verified":
                     self.kernel_lock_signature_verified,
                 "kernel_lock_key_source": self.kernel_lock_key_source,
+                # L-12 R7: expose the pinned key so a substituted
+                # trust root (H-01) is visible from status.
+                "kernel_lock_pinned_public_key_hex":
+                    PINNED_KERNEL_LOCK_PUBLIC_KEY_HEX,
                 "kernel_lock_skipped": self.kernel_lock_skipped,
                 "principals": len(self._principals),
                 "authorities": len(self._authorities),

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "uaoxxx"
 version = "0.1.0"
-description = "Digital living system: signature-locked kernel (kernel.lock + owner signature; not structurally immutable), mutating shell, learning/evolution/mutation. No specific user."
+description = "Digital living system: signature-locked kernel (kernel.lock + owner signature; not structurally immutable), adaptive shell (mutation is data-level, shell code is lock-covered), learning/evolution. No specific user."
 requires-python = ">=3.11"
 # Compatible range for library consumers; CI/reproducible installs use
 # the exact pins in requirements.txt / requirements-dev.txt (L-10).

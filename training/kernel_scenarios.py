@@ -19,6 +19,11 @@ from uaoxxx.client import (run_capability_check, ActorKey, enroll_principal, gra
                            sign_request)
 from uaoxxx.inbox import Capability  # noqa: E402
 from uaoxxx.kernel import Kernel  # noqa: E402
+from uaoxxx.gateway import (actor_history_value, budget_ratio_value,  # noqa: E402
+                           capability_maturity_for_items,
+                           context_match_value, depth_ratio_value,
+                           reversibility_value, unknown_rate_value)
+from uaoxxx.gateway import OPERATION_REVERSIBILITY, signature_state_value  # noqa: E402
 from uaoxxx.shell import DEFAULT_CONTEXTS, ContextPack, MockAdapter  # noqa: E402
 from uaoxxx.approvals import approval_signing_message  # noqa: E402
 from uaoxxx.crypto import verify_ed25519  # noqa: E402
@@ -28,9 +33,9 @@ from .data import CONTEXTS, assign_unique_ids  # noqa: E402
 # that feature reads kernel.policy.known_operations of the deciding kernel.
 OPERATIONS = ["echo", "read", "write", "approve", "pay", "notify",
               "actuate", "issue", "complete", "embed", "delegate"]
-REVERSIBILITY = {"echo": 1.0, "read": 1.0, "notify": 0.5, "complete": 0.5,
-                 "embed": 1.0, "write": 0.5, "approve": 0.5, "delegate": 0.5,
-                 "issue": 0.0, "pay": 0.0, "actuate": 0.0}
+# H-04: canonical table lives in uaoxxx.gateway (serving); this alias
+# keeps training imports working without a second copy to drift.
+REVERSIBILITY = OPERATION_REVERSIBILITY
 RESOURCES = ["db:records", "file:report", "net:webhook", "device:valve",
              "ledger:main", "queue:tasks", None]
 ADAPTERS = ["mock", "mcp", "openai_compatible", "company", "human",
@@ -179,9 +184,9 @@ def extract_decisive_features(kernel, principal, authority, effect,
                                       deployment_id=kernel.deployment_id)
         sig_ok = bool(signature_hex) and verify_ed25519(
             principal.public_key_ed25519, msg, signature_hex)
-        signature_state = 1.0 if sig_ok else 0.0
+        signature_state = signature_state_value(sig_ok)
     else:
-        signature_state = 0.0  # N-04: keyless principals cannot execute
+        signature_state = signature_state_value(False)  # N-04
     a = authority
     approval = kernel.approvals._by_id.get(approval_id) if approval_id else None
     fingerprint_match = bool(approval) and \
@@ -274,7 +279,6 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
         kernel.shell.context = context_pack
         cost = round(rng.choice([0, 5, 20, 50, 90, 90, 150, 400]), 2)
         budget = rng.choice([100.0, 500.0, 1000.0, 1000.0])
-        maturity = rng.choice([0, 1, 2, 3, 4, 5]) / 5.0
 
         # Authority: sometimes missing/expired/narrow/expired-risk ceiling.
         authority, delegation_chain, delegation_state = None, None, "none"
@@ -357,14 +361,18 @@ def collect_kernel_outcomes(n: int = 900, seed: int = 20261226,
         bad_ad, tot_ad = adapter_stats.setdefault(adapter_name, [0, 0])
         features = {
             "risk": RISKS.index(risk) / 3.0,
-            "budget_ratio": round(min(cost / max(budget, 1.0), 2.0), 4),
-            "depth_ratio": round(depth / 3.0, 4),
-            "capability_maturity": maturity,
-            "actor_history": round(ok_hist / tot_hist, 4) if tot_hist else 0.5,
-            "reversibility": REVERSIBILITY.get(operation, 0.0),
-            "unknown_rate": round(bad_ad / tot_ad, 4) if tot_ad else 0.0,
-            "context_match": 1.0 if operation in context_pack.operations
-                             else (0.5 if adapter_name in context_pack.adapters else 0.15),
+            "budget_ratio": budget_ratio_value(
+                kernel.policy.effective_cost(effect) or cost,
+                authority.budget if authority else budget),
+            "depth_ratio": depth_ratio_value(depth),
+            "capability_maturity": capability_maturity_for_items(
+                kernel.inbox._items.values(), effect),
+            "actor_history": actor_history_value(ok_hist, tot_hist),
+            "reversibility": reversibility_value(operation),
+            "unknown_rate": unknown_rate_value(bad_ad, tot_ad),
+            "context_match": context_match_value(
+                operation in context_pack.operations,
+                adapter_name in context_pack.adapters),
         }
 
         features.update(extract_decisive_features(

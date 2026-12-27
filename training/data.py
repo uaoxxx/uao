@@ -17,7 +17,7 @@ FEATURES = ["risk", "budget_ratio", "depth_ratio", "capability_maturity",
 # deterministic predictors because the kernel itself is deterministic; that
 # is rule-surface capture, not label leakage, and is documented as such.
 DECISIVE_FEATURES = [
-    "signature_state",            # 1 valid / 0.5 no key required / 0 missing-or-invalid
+    "signature_state",            # 1 valid / 0 missing, invalid, or keyless (H-04)
     "authority_present", "authority_belongs_to_principal",
     "authority_covers_operation", "authority_covers_resource",
     "authority_risk_headroom",    # (ceiling-risk+3)/6; 0 if no authority
@@ -35,13 +35,24 @@ FEATURE_PROVENANCE = {
         "source": src}
     for f, src in {
         "risk": "effect.risk as presented",
-        "budget_ratio": "effect.cost / granted budget as presented",
-        "depth_ratio": "delegation depth as presented",
-        "capability_maturity": "scenario capability maturity as presented",
-        "actor_history": "actor outcomes strictly before this request",
-        "reversibility": "operation class table",
-        "unknown_rate": "adapter outcomes strictly before this request",
-        "context_match": "shell context pack vs operation/adapter",
+        # H-04: the eight base features are computed by the
+        # canonical helpers in uaoxxx.gateway -- the same code the
+        # serving gateway uses -- in every generator.
+        "budget_ratio": ("gateway.budget_ratio_value: kernel effective "
+                         "cost / presented authority budget, cap 2.0"),
+        "depth_ratio": "gateway.depth_ratio_value: delegation depth / 3",
+        "capability_maturity": ("gateway.capability_maturity_for_items: "
+                                "covering inbox item stage (activated=1.0)"),
+        "actor_history": ("gateway.actor_history_value: this actor's "
+                          "executed/presented strictly before this request"),
+        "reversibility": ("gateway.OPERATION_REVERSIBILITY table; novel "
+                          "shift/threshold operations use their axes table "
+                          "in training but serve 0.0 (residual, METRICS)"),
+        "unknown_rate": ("gateway.unknown_rate_value: this adapter's "
+                         "non-executed/presented strictly before this "
+                         "request (name is a misnomer)"),
+        "context_match": ("gateway.context_match_value: 1.0 operation in "
+                          "pack / 0.5 adapter only / 0.15 neither"),
         "signature_state": "Ed25519 verify of presented signature with public key",
         "authority_present": "authority object presented or not",
         "authority_belongs_to_principal": "authority.principal_id vs principal",

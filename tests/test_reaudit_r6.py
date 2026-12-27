@@ -226,13 +226,20 @@ class TestSlowConnectionDosN01(ApiCase):
             print(f"\nN-01 measured: slow_pending={pending} "
                   f"threads={threads} legit_status={code} "
                   f"legit_elapsed={elapsed:.3f}s")
-            self.assertGreaterEqual(pending, 140)
+            # R7 H-02: per-source pending cap (64) now bounds one
+            # source's idle sockets; the old >=140 expectation was
+            # the pre-cap behaviour.  Legit must still succeed.
+            self.assertLessEqual(pending, 64)
+            self.assertGreaterEqual(pending, 60)
             self.assertLess(threads, 40)
             self.assertEqual(code, 200)
             self.assertLess(elapsed, 5.0)
             # Still fine after another trickle round.
             for s in socks:
-                s.sendall(b"X-Trickle: 2\r\n")
+                try:
+                    s.sendall(b"X-Trickle: 2\r\n")
+                except OSError:
+                    pass  # R7 H-02: evicted idle sockets are closed
             code, _ = self._http(port, "/api/status")
             self.assertEqual(code, 200)
         finally:

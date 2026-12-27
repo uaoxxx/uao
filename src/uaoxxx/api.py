@@ -470,20 +470,22 @@ def make_server(kernel: Kernel, token_hash_hex: str,
 
         def _auth_ok(self) -> bool:
             # Re-audit N-06: the correct token is checked FIRST
-            # and always passes.  The previous order returned
-            # False once 20 failures from an address were recorded
-            # -- including failures from requests with no
-            # Authorization header at all -- so 20 unauthenticated
-            # requests locked the legitimate token holder out
-            # (trivially, behind NAT/reverse proxy where everyone
-            # shares one address).  Now only presented-but-wrong
-            # bearer tokens count as guessing failures, missing
-            # headers do not count, and failure history can never
-            # block a correct token.  Wrong tokens still get 401
-            # (the throttle's observable effect is the recorded
-            # failure count, exposed for operators via
-            # server.auth_failure_count; a >=16-char random token
-            # is not guessable at any rate this endpoint allows).
+            # and always passes, with no delay.  Only
+            # presented-but-wrong bearer tokens count as guessing
+            # failures, missing headers do not count, and failure
+            # history can never block a correct token (trivially
+            # important behind NAT/reverse proxy where everyone
+            # shares one address).
+            # R7 M-06: a wrong token is additionally slowed by an
+            # increasing delay (first 3 failures in 60s free, then
+            # 5ms doubling to a 200ms cap).  The delay is paid
+            # only on the failure path, in this handler thread;
+            # a correct token never waits for it, so guessing
+            # cannot lock the legitimate holder out.  Honest
+            # limit: parallel guessing still occupies handler
+            # workers for at most the 200ms cap each; complete
+            # legitimate requests queue in the header gate
+            # (ready_deadline_seconds) rather than being closed.
             h = self.headers.get("Authorization", "")
             if h.startswith("Bearer ") and h[7:] and \
                     hmac.compare_digest(
@@ -498,6 +500,9 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                          if now - t < 60]
                 fails.append(now)
                 _auth_failures[ip] = fails
+                if len(fails) > 3:
+                    time.sleep(min(
+                        0.20, 0.005 * 2 ** min(len(fails) - 4, 6)))
                 if len(_auth_failures) > 1024:
                     # Bound memory: drop addresses whose failures
                     # have all aged out, then oldest-inserted.
@@ -630,6 +635,24 @@ class _APIServer(ThreadingHTTPServer):
       trickling does not extend it), and a header size cap.
       Slow/incomplete connections die at the deadline; they never
       occupy a worker.
+    * R7 H-02: one source may hold at most
+      ``max_pending_per_source`` (64) pending/ready sockets, so a
+      single unauthenticated client cannot fill the global 1024
+      queue.  When a source is at its cap (or the global queue is
+      full) and a new connection from that same source arrives,
+      the OLDEST still-incomplete pending socket from that source
+      is evicted to make room: idle/trickling sockets are
+      sacrificed for the newest connection, which is how a
+      legitimate request from the SAME address (shared NAT, or
+      the local flood test) still gets in and completes its
+      headers instead of being refused behind 1030 idle sockets.
+      Complete-header (ready) sockets are never evicted.  Honest
+      limits: a source flooding new connections continuously can
+      evict its own earlier incomplete sockets (including a
+      legitimate one that has not finished its headers yet --
+      the window is the time to send one header block), and
+      many distinct sources can still fill the global queue;
+      there is no network-level DDoS protection here.
     * R6 round-2 (CPU spin): a level-triggered selector plus
       MSG_PEEK never consumes the peeked bytes, so an incomplete
       header stayed "readable" forever and one unauthenticated
@@ -645,8 +668,9 @@ class _APIServer(ThreadingHTTPServer):
       at most ~1s added latency, well inside the header deadline.
     * Only complete-header requests consume one of ``max_threads``
       worker slots.  A legitimate request therefore succeeds while
-      hundreds of tricklers are pending: its headers complete
-      immediately and it is dispatched ahead of them.  Complete
+      tricklers are pending (at most ``max_pending_per_source``
+      per source, R7 H-02): its headers complete immediately and
+      it is dispatched ahead of them.  Complete
       requests that arrive while all workers are busy queue in the
       gate (bounded, with their own deadline) instead of being
       closed outright.
@@ -659,6 +683,7 @@ class _APIServer(ThreadingHTTPServer):
     request_queue_size = 512
     max_threads = 64
     max_pending_headers = 1024
+    max_pending_per_source = 64
     max_header_bytes = 16384
     header_deadline_seconds = 10.0
     ready_deadline_seconds = 30.0
@@ -680,24 +705,63 @@ class _APIServer(ThreadingHTTPServer):
 
     # -- accept path: register with the gate, never block ---------
     def process_request(self, request, client_address):
+        source = client_address[0] if client_address else "?"
+        evicted = None
         with self._gate_lock:
+            per_source = sum(
+                1 for e in self._pending.values()
+                if e["addr"] and e["addr"][0] == source) + sum(
+                1 for _s, addr, _d in self._ready
+                if addr and addr[0] == source)
             full = len(self._pending) + len(self._ready) \
-                >= self.max_pending_headers
+                >= self.max_pending_headers \
+                or per_source >= self.max_pending_per_source
+            if full:
+                # R7 H-02: evict this source's oldest incomplete
+                # pending socket (never a ready one) so the new
+                # connection -- possibly the legitimate request
+                # sharing the attacker's address -- gets the slot.
+                candidates = [
+                    e for e in self._pending.values()
+                    if e["addr"] and e["addr"][0] == source]
+                if candidates:
+                    oldest = min(candidates,
+                                 key=lambda e: e["accepted_at"])
+                    evicted = oldest["sock"]
+                    self._pending.pop(evicted.fileno(), None)
+                    try:
+                        self._selector.unregister(evicted)
+                    except (KeyError, ValueError, OSError):
+                        pass
+                    full = False
             if not full:
                 try:
                     request.setblocking(False)
                     self._selector.register(
                         request, selectors.EVENT_READ)
+                    now = time.monotonic()
                     self._pending[request.fileno()] = {
                         "sock": request, "addr": client_address,
-                        "deadline": time.monotonic()
+                        "accepted_at": now,
+                        "deadline": now
                         + self.header_deadline_seconds,
                         "peeked_len": 0, "registered": True,
                         "next_check": 0.0, "interval": 0.0}
                 except (OSError, ValueError):
                     full = True
+        if evicted is not None:
+            self.shutdown_request(evicted)
         if full:
             self.shutdown_request(request)
+
+    def pending_header_count_for(self, source: str) -> int:
+        """Pending+ready sockets currently held by one source."""
+        with self._gate_lock:
+            return sum(
+                1 for e in self._pending.values()
+                if e["addr"] and e["addr"][0] == source) + sum(
+                1 for _s, addr, _d in self._ready
+                if addr and addr[0] == source)
 
     def process_request_thread(self, request, client_address):
         try:

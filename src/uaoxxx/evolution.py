@@ -145,6 +145,10 @@ class EvolutionEngine:
         from collections import Counter
         failing_op = Counter(
             o.get("context") or "" for o in wrong).most_common(1)[0][0]
+        if not failing_op:
+            # L-08 R7: no operation identified -> no proposal at all;
+            # operation=None would tighten every operation.
+            return None
         for step in self.steps:
             rec = self.learning.records.get(step.record_id)
             if step.status == "proposed" and rec is not None and \

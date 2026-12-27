@@ -72,6 +72,91 @@ from .policy import OPERATION_MIN_RISK, PolicyEngine
 from .shell import Adapter, Shell
 from .unknown import Reconciler
 
+# --- Canonical model-feature definitions (audit R7 H-04) -------------
+# Single source shared by serving (this module) and training
+# (training/kernel_scenarios.py, shift.py, threshold.py,
+# operational.py import these helpers).  Before H-04 the two sides
+# computed eight features differently (global vs per-actor/per-adapter
+# histories, ``1-risk`` vs a reversibility table, three constants at
+# serve time, different budget/depth formulas and caps), so published
+# training metrics did not describe the served feature vector.
+# Residuals that formula-sharing cannot remove are documented in
+# METRICS.md (H-04/H-05 section): the model is only invoked after
+# steps 1/4/5 pass, so signature_state/context_match/
+# capability_maturity are degenerate (=1.0) on every served request
+# even though they are now computed from the real signature/context/
+# inbox stage; training records include pre-gate denials where they
+# vary.  Operations outside OPERATION_REVERSIBILITY (onboarded novel
+# operations) serve reversibility 0.0 -- there is no per-operation
+# reversibility registry to read a real value from.
+OPERATION_REVERSIBILITY = {"echo": 1.0, "read": 1.0, "notify": 0.5,
+                           "complete": 0.5, "embed": 1.0, "write": 0.5,
+                           "approve": 0.5, "delegate": 0.5, "issue": 0.0,
+                           "pay": 0.0, "actuate": 0.0}
+# Inbox stage -> maturity on the training scale (0, .2, ..., 1.0).
+CAPABILITY_STAGE_MATURITY = {"proposed": 0.0, "discovered": 0.0,
+                             "quarantined": 0.2, "inspected": 0.4,
+                             "tested": 0.6, "approved": 0.8,
+                             "activated": 1.0}
+
+def reversibility_value(operation: str, table: dict | None = None) -> float:
+    return (table or OPERATION_REVERSIBILITY).get(operation, 0.0)
+
+def capability_maturity_value(stage: str | None) -> float:
+    return CAPABILITY_STAGE_MATURITY.get(stage or "", 0.0)
+
+def capability_maturity_for_items(items, effect) -> float:
+    """Maturity of the capability that would cover ``effect``: the
+    named capability if presented, else the most mature covering
+    item, else the most mature item for the operation, else 0.0.
+    Covering mirrors gateway step 5 (resource scope, internal:<op>
+    marker for resource-less effects)."""
+    items = list(items or [])
+    if getattr(effect, "capability_id", None) is not None:
+        for item in items:
+            if item.capability.capability_id == effect.capability_id:
+                return capability_maturity_value(item.stage)
+        return 0.0
+    covering, same_op = [], []
+    for item in items:
+        if item.capability.operation != effect.operation:
+            continue
+        same_op.append(item)
+        if effect.resource is None:
+            ok = (f"internal:{effect.operation}"
+                  in item.capability.resources)
+        else:
+            ok = ("*" in item.capability.resources
+                  or effect.resource in item.capability.resources)
+        if ok:
+            covering.append(item)
+    pool = covering or same_op
+    return max((capability_maturity_value(i.stage) for i in pool),
+               default=0.0)
+
+def context_match_value(operation_in_context: bool,
+                        adapter_in_context: bool) -> float:
+    return 1.0 if operation_in_context else (
+        0.5 if adapter_in_context else 0.15)
+
+def budget_ratio_value(cost: float, budget: float) -> float:
+    """cost / granted budget, capped at 2.0 (training cap; the old
+    serve-side cap of 1.0 was H-04 skew)."""
+    return round(min(cost / max(budget, 1.0), 2.0), 4)
+
+def depth_ratio_value(depth: int) -> float:
+    """Delegation depth (chain length - 1) / 3, uncapped, as trained."""
+    return round(depth / 3.0, 4)
+
+def actor_history_value(ok: int, total: int) -> float:
+    return round(ok / total, 4) if total else 0.5
+
+def unknown_rate_value(bad: int, total: int) -> float:
+    return round(bad / total, 4) if total else 0.0
+
+def signature_state_value(valid: bool) -> float:
+    return 1.0 if valid else 0.0
+
 @dataclass
 class GatewayResult:
     status: str  # executed|denied|unknown_outcome
@@ -142,6 +227,12 @@ class ToolGateway:
         # against a live server's state file); submit then denies
         # at step 0 before any reservation or adapter call.
         self.read_only = False
+        # H-04: incremental prior-outcome counters for model
+        # features (actor/adapter), fed from the audit chain by
+        # _prior_outcome_counts; scanned = entries already folded in.
+        self._outcome_counts = {"scanned": 0, "actor": {},
+                                "adapter": {}, "pending_unknown": {}}
+        self._outcome_counts_lock = threading.Lock()
         self._consumed_fingerprints: set[str] = set()
         self._consumed_idempotency: dict[str, str] = {}  # key -> fingerprint
         # authority_id -> {"calls": int, "spent": float}  (K-04)
@@ -158,14 +249,84 @@ class ToolGateway:
                 self.last_anchor_error = str(e)  # the decision path; status
                 # reports the stale anchor via verify_against.
 
+    def _prior_outcome_counts(self, principal_id: str,
+                              adapter_name: str) -> tuple[int, int, int, int]:
+        """(actor_ok, actor_total, adapter_bad, adapter_total) over
+        prior terminal gateway outcomes in the audit chain, strictly
+        before the current request (its terminal entry is not yet
+        written at step 6).  Definitions match training (H-04):
+        actor_history = executed / presented for THIS principal;
+        unknown_rate = non-executed / presented for THIS adapter
+        (the training name is a misnomer: the numerator is every
+        non-executed outcome, not only unknown_outcome).  An
+        unknown_outcome later reconciled as executed flips to
+        executed, as the training label does.  Entries written
+        before adapter attribution was added to deny/executed
+        details carry no adapter and are excluded from the adapter
+        denominator (documented residual, METRICS.md).  Counters are
+        folded incrementally from the chain (each entry processed
+        once), so feature computation stays O(new entries), not
+        O(chain) per request."""
+        with self._outcome_counts_lock:
+            st = self._outcome_counts
+            entries = self.audit.entries
+            if st["scanned"] > len(entries):  # chain replaced/reset
+                st = self._outcome_counts = {
+                    "scanned": 0, "actor": {}, "adapter": {},
+                    "pending_unknown": {}}
+            for e in entries[st["scanned"]:]:
+                detail = e.detail if isinstance(e.detail, dict) else {}
+                if e.event in ("unknown_reconciled", "reconciled"):
+                    prior = st["pending_unknown"].pop(
+                        detail.get("effect"), None)
+                    if prior is not None and \
+                            detail.get("resolution") == "executed":
+                        actor, adapter = prior
+                        st["actor"][actor][0] += 1
+                        if adapter is not None:
+                            st["adapter"][adapter][0] -= 1
+                    continue
+                if e.event not in ("executed", "deny", "adapter_error",
+                                   "unknown_outcome"):
+                    continue
+                executed = e.event == "executed"
+                a = st["actor"].setdefault(e.actor, [0, 0])
+                a[1] += 1
+                a[0] += 1 if executed else 0
+                adapter = detail.get("adapter")
+                if adapter is not None:
+                    b = st["adapter"].setdefault(adapter, [0, 0])
+                    b[1] += 1
+                    b[0] += 0 if executed else 1
+                if e.event == "unknown_outcome":
+                    st["pending_unknown"][detail.get("effect")] = \
+                        (e.actor, adapter)
+            st["scanned"] = len(entries)
+            actor_ok, actor_total = st["actor"].get(
+                principal_id, (0, 0))
+            adapter_bad, adapter_total = st["adapter"].get(
+                adapter_name, (0, 0))
+            return actor_ok, actor_total, adapter_bad, adapter_total
+
     def _model_features(self, principal, authority, effect,
                         adapter_name, eff_risk, decision, approval_id,
-                        delegation_chain, usage_authorities) -> dict:
+                        delegation_chain, usage_authorities,
+                        signature_hex=None, delegation_signatures=None,
+                        presented_adapter_name=None) -> dict:
         """Feature vector for the published logistic models (C-03),
         built only from facts the gateway has already verified at
         step 6 (registered principal/authority, valid signature,
-        activated capability, policy decision).  Unknown facts are
-        0.0, matching the training feature semantics."""
+        activated capability, policy decision).  The eight H-04
+        features use the canonical helpers above -- the same code
+        training imports -- computed from real state (this actor's
+        and this adapter's prior audit outcomes, the reversibility
+        table, the covering capability's inbox stage, the active
+        context pack, and a fresh verification of the presented
+        signature), never constants.  They still come out 1.0 for
+        signature/context/maturity on any request that reaches
+        step 6, because steps 1/4/5 already passed; that
+        conditioning difference vs training records is documented
+        in METRICS.md, not hidden.  Unknown facts are 0.0."""
         risk = RISK_LEVELS.get(eff_risk or effect.risk, 1) / 3.0
         approval = self.approvals.get(approval_id) if approval_id \
             else None
@@ -177,28 +338,44 @@ class ToolGateway:
         covers_op = bool(auth and effect.operation in auth.operations)
         covers_res = bool(auth and (effect.resource is None
                                     or effect.resource in auth.resources))
-        budget_ratio = 0.0
-        if auth and auth.budget > 0:
-            budget_ratio = min(1.0, (self.policy.effective_cost(effect) or effect.cost) / auth.budget)
-        depth_ratio = 0.0
-        if delegation_chain and delegation_chain[0].max_depth > 0:
-            depth_ratio = min(1.0, (len(delegation_chain) - 1)
-                              / delegation_chain[0].max_depth)
-        outcomes = self.learning.outcomes
-        actor_history = (sum(1 for o in outcomes if o.get("correct"))
-                         / len(outcomes)) if outcomes else 0.5
-        dispatched = max(1, len(self.reconciler._seen_idempotency))
+        # No authority presented: no granted budget exists to ratio
+        # against, so 0.0 (training scenarios always drew a budget
+        # axis even when authority was withheld -- residual, METRICS).
+        budget_ratio = budget_ratio_value(
+            self.policy.effective_cost(effect) or effect.cost,
+            auth.budget) if auth else 0.0
+        depth_ratio = depth_ratio_value(
+            len(delegation_chain) - 1) if delegation_chain else 0.0
+        actor_ok, actor_total, adapter_bad, adapter_total = \
+            self._prior_outcome_counts(principal.principal_id,
+                                       adapter_name)
+        context = self.shell.context
+        sig_valid = False
+        if principal.public_key_ed25519 and signature_hex:
+            # The signature binds the PRESENTED adapter name ("auto"
+            # included), not the step-4 resolved one.
+            msg = request_signing_message(
+                effect, presented_adapter_name or adapter_name,
+                approval_id, delegation_chain, delegation_signatures,
+                deployment_id=(self.deployment_id_getter()
+                               if self.deployment_id_getter else None))
+            sig_valid = verify_ed25519(
+                principal.public_key_ed25519, msg, signature_hex)
         return {
             "risk": risk,
             "budget_ratio": budget_ratio,
             "depth_ratio": depth_ratio,
-            "capability_maturity": 1.0,  # step 5 passed
-            "actor_history": actor_history,
-            "reversibility": 1.0 - risk,
-            "unknown_rate": min(
-                1.0, self.reconciler.unknown_count() / dispatched),
-            "context_match": 1.0,  # step 4 passed
-            "signature_state": 1.0,  # step 1 verified
+            "capability_maturity": capability_maturity_for_items(
+                self.inbox._items.values() if self.inbox else [],
+                effect),
+            "actor_history": actor_history_value(actor_ok, actor_total),
+            "reversibility": reversibility_value(effect.operation),
+            "unknown_rate": unknown_rate_value(adapter_bad,
+                                               adapter_total),
+            "context_match": context_match_value(
+                effect.operation in context.operations,
+                adapter_name in context.adapters),
+            "signature_state": signature_state_value(sig_valid),
             "authority_present": 1.0 if auth else 0.0,
             "authority_belongs_to_principal": 1.0 if auth and
                 auth.principal_id == principal.principal_id else 0.0,
@@ -237,6 +414,7 @@ class ToolGateway:
                delegation_chain: list[Authority] | None = None,
                delegation_signatures: list[str] | None = None) -> GatewayResult:
         start = time.time()
+        presented_adapter_name = adapter_name  # signature binds this (H-04)
         decision_id = uuid.uuid4().hex
         recorded = False
         model_proposal: dict | None = None
@@ -263,7 +441,12 @@ class ToolGateway:
         def deny(step: int, reason: str, eff_risk=None) -> GatewayResult:
             effect.status = "denied"
             detail = {"effect": effect.effect_id, "step": step,
-                      "why": reason, "decision_id": decision_id}
+                      "why": reason, "decision_id": decision_id,
+                      # H-04: adapter attribution so per-adapter
+                      # unknown_rate can be computed from the audit
+                      # chain (presented name before step-4 "auto"
+                      # resolution, resolved name after it).
+                      "adapter": adapter_name}
             if model_proposal is not None:
                 detail["model_proposal"] = model_proposal
             self._audit("deny", principal.principal_id, detail)
@@ -283,7 +466,8 @@ class ToolGateway:
         if at_capacity:
             self._audit("deny", principal.principal_id,
                         {"effect": effect.effect_id, "step": 0,
-                         "why": "capacity reached"})
+                         "why": "capacity reached",
+                         "adapter": adapter_name})
             record("reject")
             raise CapacityError("capacity reached; fail-closed refusal (no degradation)")
         try:
@@ -450,12 +634,23 @@ class ToolGateway:
             # computed from the verified request context and audited
             # with the decision; accept never overrides policy, and
             # reject (below) only adds an approval requirement.
-            if self.model_bundle is not None:
+            # Rules-mode bundles propose None regardless of features
+            # (models.ModelBundle.propose); computing the vector
+            # anyway taxed every request (H-04 audit scan made it
+            # visible in benchmark).  Unknown-shaped bundles (no
+            # mode/models attributes) still get features.
+            _bundle = self.model_bundle
+            if _bundle is not None and not (
+                    getattr(_bundle, "mode", "weights") != "weights"
+                    or getattr(_bundle, "models", None) == {}):
                 model_proposal = self.model_bundle.propose(
                     self._model_features(
                         principal, authority, effect, adapter_name,
                         eff_risk, decision, approval_id,
-                        delegation_chain, usage_authorities),
+                        delegation_chain, usage_authorities,
+                        signature_hex=signature_hex,
+                        delegation_signatures=delegation_signatures,
+                        presented_adapter_name=presented_adapter_name),
                     context=context.environment)
             if not decision.allowed:
                 return deny(6, decision.reason, decision.effective_risk)
@@ -661,7 +856,8 @@ class ToolGateway:
                 try:
                     self._audit("adapter_error", principal.principal_id,
                                 {"effect": effect.effect_id,
-                                 "why": str(e)})
+                                 "why": str(e),
+                                 "adapter": adapter_name})
                 except Exception as audit_e:
                     self.last_anchor_error = \
                         f"adapter_error audit failed: {audit_e}"
@@ -679,6 +875,7 @@ class ToolGateway:
             detail = {"effect": effect.effect_id,
                       "evidence": evidence.digest(),
                       "effective_risk": eff_risk,
+                      "adapter": adapter_name,
                       "decision_id": decision_id}
             if model_proposal is not None:
                 detail["model_proposal"] = model_proposal

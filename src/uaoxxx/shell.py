@@ -72,7 +72,9 @@ def _post_json_once(url: str, payload: dict, timeout: float,
     req = urllib.request.Request(
         url, data=body, method="POST",
         headers={"Content-Type": "application/json", **(headers or {})})
-    opener = urllib.request.build_opener(_NoRedirect)
+    # L-09 R7: no env proxy -- http(s)_proxy must not reroute dispatch.
+    opener = urllib.request.build_opener(
+        _NoRedirect, urllib.request.ProxyHandler({}))
     try:
         with opener.open(req, timeout=timeout) as r:
             status = r.status

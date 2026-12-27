@@ -38,6 +38,10 @@ from uaoxxx.categories import Authority, Effect, Evidence, Principal, canonical_
 from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,  # noqa: E402
                            sign_delegation_link, sign_request)
 from uaoxxx.kernel import Kernel  # noqa: E402
+from uaoxxx.gateway import (actor_history_value, budget_ratio_value,  # noqa: E402
+                           capability_maturity_for_items,
+                           context_match_value, depth_ratio_value,
+                           reversibility_value, unknown_rate_value)
 from uaoxxx.shell import ContextPack, MockAdapter  # noqa: E402
 from .data import assign_unique_ids  # noqa: E402
 from .kernel_scenarios import (OPERATIONS, RISKS,  # noqa: E402
@@ -116,7 +120,6 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
             budget = cost            # exactly at budget boundary
         elif rng.random() < 0.15:
             budget = max(cost - 0.01, 0.0)   # one cent short
-        maturity = rng.choice([0, 1, 2, 3, 4, 5]) / 5.0
 
         authority, delegation_chain, delegation_state, depth = None, None, "none", 0
         delegation_signatures = None
@@ -190,14 +193,18 @@ def collect_shift_outcomes(n: int = 600, seed: int = 20261228) -> tuple[list[dic
         bad_ad, tot_ad = adapter_stats.setdefault(adapter_name, [0, 0])
         features = {
             "risk": RISKS.index(risk) / 3.0,
-            "budget_ratio": round(min(cost / max(budget, 1.0), 2.0), 4),
-            "depth_ratio": round(depth / 3.0, 4),
-            "capability_maturity": maturity,
-            "actor_history": round(ok_hist / tot_hist, 4) if tot_hist else 0.5,
-            "reversibility": REVERSIBILITY_SHIFT.get(operation, 0.0),
-            "unknown_rate": round(bad_ad / tot_ad, 4) if tot_ad else 0.0,
-            "context_match": 1.0 if operation in ctx.operations
-                             else (0.5 if adapter_name in ctx.adapters else 0.15),
+            "budget_ratio": budget_ratio_value(
+                kernel.policy.effective_cost(effect) or cost,
+                authority.budget if authority else budget),
+            "depth_ratio": depth_ratio_value(depth),
+            "capability_maturity": capability_maturity_for_items(
+                kernel.inbox._items.values(), effect),
+            "actor_history": actor_history_value(ok_hist, tot_hist),
+            "reversibility": reversibility_value(operation, REVERSIBILITY_SHIFT),
+            "unknown_rate": unknown_rate_value(bad_ad, tot_ad),
+            "context_match": context_match_value(
+                operation in ctx.operations,
+                adapter_name in ctx.adapters),
         }
         features.update(extract_decisive_features(
             kernel, principal, authority, effect, adapter_name,
@@ -294,7 +301,7 @@ CANDIDATE4_THRESHOLD = {
 def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[dict], dict]:
     from uaoxxx.shell import DEFAULT_CONTEXTS
     from .data import CONTEXTS
-    from .kernel_scenarios import RESOURCES, REVERSIBILITY
+    from .kernel_scenarios import RESOURCES
     rng = random.Random(seed)
     kernel = Kernel()
     kernel.adapters["ambiguous"] = MockAdapter(fail_mode="ambiguous")
@@ -329,7 +336,6 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
         budget = rng.choice([100.0, 250.0, 500.0, 1000.0, 1000.0])
         if rng.random() < 0.3:
             budget = max(cost, 1.0)
-        maturity = rng.choice([0, 1, 2, 3, 4, 5]) / 5.0
         authority, delegation_chain, delegation_state, depth = None, None, "none", 0
         delegation_signatures = None
         if rng.random() >= 0.03:
@@ -387,14 +393,18 @@ def collect_broader_outcomes(n: int = 900, seed: int = 20261229) -> tuple[list[d
         bad_ad, tot_ad = adapter_stats.setdefault(adapter_name, [0, 0])
         features = {
             "risk": RISKS.index(risk) / 3.0,
-            "budget_ratio": round(min(cost / max(budget, 1.0), 2.0), 4),
-            "depth_ratio": round(depth / 3.0, 4),
-            "capability_maturity": maturity,
-            "actor_history": round(ok_hist / tot_hist, 4) if tot_hist else 0.5,
-            "reversibility": REVERSIBILITY.get(operation, 0.0),
-            "unknown_rate": round(bad_ad / tot_ad, 4) if tot_ad else 0.0,
-            "context_match": 1.0 if operation in ctx.operations
-                             else (0.5 if adapter_name in ctx.adapters else 0.15),
+            "budget_ratio": budget_ratio_value(
+                kernel.policy.effective_cost(effect) or cost,
+                authority.budget if authority else budget),
+            "depth_ratio": depth_ratio_value(depth),
+            "capability_maturity": capability_maturity_for_items(
+                kernel.inbox._items.values(), effect),
+            "actor_history": actor_history_value(ok_hist, tot_hist),
+            "reversibility": reversibility_value(operation),
+            "unknown_rate": unknown_rate_value(bad_ad, tot_ad),
+            "context_match": context_match_value(
+                operation in ctx.operations,
+                adapter_name in ctx.adapters),
         }
         features.update(extract_decisive_features(
             kernel, principal, authority, effect, adapter_name,

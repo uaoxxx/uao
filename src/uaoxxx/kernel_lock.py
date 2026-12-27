@@ -41,14 +41,23 @@ to it too, and relocating the lock without src/ beside it does
 not skip the check (R-03).  A sitecustomize/usercustomize
 loaded from outside the interpreter's own sysconfig directories
 -- e.g. one PYTHONPATH directory, no tree/lock/bytecode touched
--- is refused, and the in-memory OPERATION_MIN_RISK must equal
-the locked policy.py literal (R-02).  What remains open, at
-full size: whoever controls the process environment AND can
-also replace this package's own modules (or the interpreter)
-can make the check lie about itself; environment control alone
-no longer suffices for the paths above, but closing the rest
-needs an external verifier / signed image / locked-down
-environment, an owner decision -- not a claim made here.  The
+-- is refused, the in-memory OPERATION_MIN_RISK must equal
+the locked policy.py literal (R-02), and an already-loaded
+standard-library module shadowed from outside the
+interpreter's own directories (Q-01: one uuid.py on
+PYTHONPATH wrapping policy functions, tree/lock/bytecode and
+every package module untouched) is refused.  What remains
+open, stated plainly: controlling the process environment
+ALONE still suffices to bypass this lock.  Any PYTHONPATH
+directory is in-process code execution before and after the
+check; shadowing a stdlib or dependency module first
+imported after boot, .pth hooks, or replacing this package's
+modules/interpreter all remain open at the same cost.  The
+lock is NOT protection against whoever controls the process
+environment.  Closing that needs an external verifier /
+signed image / an environment that forbids PYTHONPATH, an
+owner decision (OWNER_QUESTIONS item 21) -- not a claim made
+here.  The
 ``public_key_hex`` inside the signature file is informational only
 and must equal the trusted key, so a signature made by any other
 key is refused even when it is self-consistent.

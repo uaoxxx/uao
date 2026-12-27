@@ -90,6 +90,11 @@ class TestPycachePrefix(unittest.TestCase):
 
 class TestPackageLocation(unittest.TestCase):
     def test_package_outside_locked_tree_refused(self):
+        # Superseded by content guard (re-audit 9497901 R-01):
+        # an empty src/uaoxxx beside the lock no longer matches
+        # the lock fingerprint, so boot refuses on content --
+        # while a genuine installed package boots (see
+        # test_reaudit_9497901 Docker-layout test).
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "src", "uaoxxx"))
             lock = os.path.join(d, "kernel.lock")
@@ -97,7 +102,7 @@ class TestPackageLocation(unittest.TestCase):
             with self.assertRaises(MutationError) as cm:
                 official_kernel(ephemeral=True, model_dir="",
                                 kernel_lock_path=lock)
-            self.assertIn("not the locked tree", str(cm.exception))
+            self.assertIn("does not match", str(cm.exception))
 
 
 class TestFreshnessGuards(unittest.TestCase):

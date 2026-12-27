@@ -51,8 +51,8 @@ def make_kernel():
     return k, admin_key, keys, people, auth
 
 
-def submit_echo(k, keys, people, auth, pid, bad_sig=False):
-    e = Effect(uuid.uuid4().hex, "echo", pid, None, {}, 0, "R1")
+def submit_echo(k, keys, people, auth, pid, bad_sig=False, cost=0):
+    e = Effect(uuid.uuid4().hex, "echo", pid, None, {}, cost, "R1")
     sig = sign_request(keys[pid], e, "mock",
                        deployment_id=k.deployment_id)
     return k.gateway.submit(people[pid], auth[pid], e, "mock",
@@ -92,7 +92,7 @@ class FeatureParityTests(unittest.TestCase):
             "alice").status, "executed")
         self.assertEqual(submit_echo(
             self.k, self.keys, self.people, self.auth,
-            "alice", bad_sig=True).status, "denied")
+            "alice", cost=1000).status, "denied")
         for _ in range(3):
             self.assertEqual(submit_echo(
                 self.k, self.keys, self.people, self.auth,
@@ -107,7 +107,7 @@ class FeatureParityTests(unittest.TestCase):
         # mcp: never presented = 0.0 (old global rate would be > 0).
         submit_echo(self.k, self.keys, self.people, self.auth, "alice")
         submit_echo(self.k, self.keys, self.people, self.auth,
-                    "alice", bad_sig=True)
+                    "alice", cost=1000)
         for _ in range(3):
             submit_echo(self.k, self.keys, self.people, self.auth, "bob")
         f, _, _ = self.features("alice", adapter="mock")
@@ -221,7 +221,9 @@ class BenchmarkBudgetTests(unittest.TestCase):
         out = json.loads(buf.getvalue())
         self.assertEqual(out["sample_n"], 1001)
         self.assertTrue(out["audit_ok"])
-        self.assertEqual(out["audit_entries"], 2006)
+        # Stage 3 D4: the 1001st decision prunes one at the cap and
+        # that deletion is itself an audited decision (+1 entry).
+        self.assertEqual(out["audit_entries"], 2007)
 
 
 if __name__ == "__main__":

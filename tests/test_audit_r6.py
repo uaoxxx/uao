@@ -242,14 +242,17 @@ class TestApiHardening(unittest.TestCase):
 
 
 class TestMisc(unittest.TestCase):
-    def test_l02_nonce_pruning_by_age_not_alphabet(self):
+    def test_l02_nonce_never_evicted_h01(self):
+        # H-01 supersedes the old pruning assertion: evicting the
+        # oldest nonce after 10000 made consumed signatures
+        # replayable.  No nonce is ever evicted now.
         k = Kernel()
         k._consume_nonce("zzzz-oldest")
         for i in range(10000):
             k._consume_nonce(f"n{i:05d}")
-        self.assertNotIn("zzzz-oldest", k._consumed_outcome_nonces)
+        self.assertIn("zzzz-oldest", k._consumed_outcome_nonces)
         self.assertIn("n09999", k._consumed_outcome_nonces)
-        self.assertEqual(len(k._consumed_outcome_nonces), 10000)
+        self.assertEqual(len(k._consumed_outcome_nonces), 10001)
 
     def test_l05_ipc_refuses_non_socket_path(self):
         from uaoxxx.ipc import KernelServer

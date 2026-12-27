@@ -46,7 +46,11 @@ class TestR7Misc(unittest.TestCase):
                              {"http_proxy": "http://127.0.0.1:9",
                               "https_proxy": "http://127.0.0.1:9"}), \
                 mock.patch("uaoxxx.shell.urllib.request.build_opener", spy):
-            out = _post_json_once("http://example.invalid/execute", {}, 1.0)
+            # S-01 egress deny-by-default: direct callers must
+            # name the operator-configured origin explicitly.
+            out = _post_json_once(
+                "http://example.invalid/execute", {}, 1.0,
+                allowed_origins={("http", "example.invalid", 80)})
         self.assertEqual(out["status"], "executed")
         proxies = [h for h in seen["handlers"]
                    if h.__class__.__name__ == "ProxyHandler"]

@@ -341,9 +341,17 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
             pinned = sign_lock_with_temp_key(
                 lock_path, write_lock(lock_path))
             state = os.path.join(d, "state.db")
+            # Stage 2 S-02: M-of-N identity registrars (2-of-3).
+            registrars = [(f"registrar-{i}", ActorKey())
+                          for i in range(3)]
+            registrar_config = [
+                {"human_id": h, "public_key_hex": k.public_key_hex}
+                for h, k in registrars]
             kernel = official_kernel(
                 state_path=state, kernel_lock_path=lock_path,
-                pinned_kernel_lock_key_hex=pinned)
+                pinned_kernel_lock_key_hex=pinned,
+                identity_registrars=registrar_config,
+                identity_threshold=2)
             srv = make_server(kernel, token_hash("tok"),
                               host="127.0.0.1", port=0)
             port = srv.server_address[1]
@@ -364,7 +372,7 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
                     admin_key.public_key_hex
                 self.addCleanup(os.environ.pop,
                                 "UAOXXX_GENESIS_PUBLIC_KEY_HEX", None)
-                admin = Principal("root-admin", "service", "human-root",
+                admin = Principal("root-admin", "service", None,
                                   admin_key.public_key_hex)
                 alice = Principal("alice", "agent", "human-alice",
                                   alice_key.public_key_hex)
@@ -387,10 +395,17 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
                                              ActorKey().public_key_hex),
                                    dep))
                 self.assertEqual(code, 409)
+                # Admin alone attests no human (S-02): refused.
+                code, body = http(
+                    port, "/api/enroll", "POST",
+                    body=build_enroll_payload(admin_key, bob, dep))
+                self.assertEqual(code, 403, body)
                 for p in (alice, bob):
                     code, body = http(
                         port, "/api/enroll", "POST",
-                        body=build_enroll_payload(admin_key, p, dep))
+                        body=build_enroll_payload(
+                            admin_key, p, dep,
+                            identity_signers=registrars[:2]))
                     self.assertEqual(code, 201, body)
                 # Unsigned enrollment refused (no open registration).
                 code, _ = http(port, "/api/enroll", "POST", body={
@@ -453,7 +468,9 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
             # Restart: no re-bootstrap needed, state restored.
             kernel2 = official_kernel(
                 state_path=state, kernel_lock_path=lock_path,
-                pinned_kernel_lock_key_hex=pinned)
+                pinned_kernel_lock_key_hex=pinned,
+                identity_registrars=registrar_config,
+                identity_threshold=2)
             self.assertEqual(kernel2.status()["principals"], 3)
             self.assertTrue(kernel2.status()["bootstrap_complete"])
             kernel2.close()

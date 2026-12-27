@@ -1,0 +1,121 @@
+{
+  "measured_at": "2026-12-27T20:44:55Z",
+  "command": "PYTHONPATH=src:. .venv/bin/python scripts/measure_stage4.py",
+  "machine": "Linux x86_64 python 3.12.3",
+  "scope": "TR/TA: local in-process non-durable kernel, mock adapter, distinct scripted cases; serve IPC: separate processes + durable state (see transport); not L3, not production, no statistical-confidence claim",
+  "tr_ta_10000": {
+    "n": 10000,
+    "distinct_cases": 10000,
+    "oracle_accept": 4000,
+    "oracle_reject": 6000,
+    "true_accept_rate": 1.0,
+    "true_reject_rate": 1.0,
+    "false_accepts": 0,
+    "false_rejects": 0,
+    "ood_cases": 2000,
+    "category_isolation": "every reject case repaired to oracle-accept by flipping only its category's rule (asserted in generate_cases)",
+    "per_category": {
+      "pay_self_approval": {
+        "n": 500,
+        "correct": 500
+      },
+      "amount_over_budget_ood": {
+        "n": 500,
+        "correct": 500
+      },
+      "accept_declared_r2_approved": {
+        "n": 500,
+        "correct": 500
+      },
+      "bad_signature": {
+        "n": 500,
+        "correct": 500
+      },
+      "no_authority": {
+        "n": 500,
+        "correct": 500
+      },
+      "target_mismatch_ood": {
+        "n": 500,
+        "correct": 500
+      },
+      "unknown_operation_ood": {
+        "n": 1000,
+        "correct": 1000
+      },
+      "ceiling_below_floor": {
+        "n": 500,
+        "correct": 500
+      },
+      "accept_low_risk": {
+        "n": 2000,
+        "correct": 2000
+      },
+      "pay_without_approval": {
+        "n": 500,
+        "correct": 500
+      },
+      "authority_wrong_resource": {
+        "n": 500,
+        "correct": 500
+      },
+      "accept_pay_approved": {
+        "n": 1000,
+        "correct": 1000
+      },
+      "capability_not_activated": {
+        "n": 500,
+        "correct": 500
+      },
+      "accept_high_cost_approved": {
+        "n": 500,
+        "correct": 500
+      },
+      "authority_wrong_operation": {
+        "n": 500,
+        "correct": 500
+      }
+    },
+    "gateway_latency_ms": {
+      "p50": 0.894,
+      "p95": 1.711,
+      "max": 61.158
+    },
+    "audit_entries": 32007,
+    "audit_ok": true,
+    "statistical_confidence": "none claimed: scripted non-iid cases; no production-rate inference (stage-3 rule-of-three note deleted)"
+  },
+  "serve_ipc": {
+    "sequential": {
+      "n": 500,
+      "executed": 500,
+      "latency_ms": {
+        "mean": 7.844,
+        "p50": 7.468,
+        "p95": 10.323,
+        "max": 15.123
+      },
+      "throughput_per_sec": 127.5
+    },
+    "concurrent": {
+      "n": 2000,
+      "workers": 8,
+      "executed": 2000,
+      "latency_ms": {
+        "mean": 33.032,
+        "p50": 26.735,
+        "p95": 48.558,
+        "max": 2464.712
+      },
+      "throughput_per_sec": 218.9
+    },
+    "serve_status": {
+      "durable_state": true,
+      "identity_mode": "quorum",
+      "kernel_lock_skipped": true,
+      "principals": 3
+    },
+    "transport": "official serve: HTTP proxy process + separate kernel process (HMAC RPC Unix socket), durable SQLite state + anchor/HWM, quorum identity, signed request (client signing inside timing), --skip-kernel-lock declared (lock unsigned pending owner), mock adapter, echo R0"
+  },
+  "golden_draft_sha256": "8d8e8a784c91bd4ae8e9f38ac850d2ceba7cf685cd387784d97c367876f59744"
+}

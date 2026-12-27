@@ -43,3 +43,16 @@ must not choose the root admin, and there is no environment
 override back to first-comer genesis (re-audit N-08/N-15). In
 compose this is `${UAOXXX_GENESIS_PUBLIC_KEY_HEX:?...}` so
 `docker compose up` fails loudly until it is set.
+
+## Identity registrars (stage 2 S-02) — required operator configuration
+
+Official `serve` attests human identities only by M-of-N ceremony:
+set `UAOXXX_IDENTITY_REGISTRARS_JSON` (list of
+`{human_id, public_key_hex}`) and `UAOXXX_IDENTITY_THRESHOLD`
+(M>=2, N>=2) before first boot. Without them the kernel boots
+`quorum_unconfigured` and refuses human attestation fail-closed;
+there is no official 1-of-1 mode (`--identity-dev-mode` is the
+declared development opt-in only). Compose requires both variables.
+The kernel also runs as a separate process behind the HTTP proxy
+(HMAC-signed Unix-socket RPC) inside the same container; splitting
+uid/container and OS-level egress policy remain operator decisions.

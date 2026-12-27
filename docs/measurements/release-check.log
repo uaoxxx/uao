@@ -1,0 +1,15 @@
+Command: bash release-check.sh (rc=1, owner signature only)
+== doc numbers match the tree (R4-3) ==
+doc numbers ok
+== unit tests ==
+Ran 538 tests in 67.173s
+unit tests ok
+== kernel lock ==
+  "fingerprint_valid": true,
+kernel lock fingerprint VALID; failure is the owner signature only
+== CLI demo ==
+demo ok
+== benchmark smoke (n=200) ==
+benchmark ok
+RELEASE CHECK FAILED: kernel-lock-owner-signature
+Only the owner signature is missing: fingerprint valid, all other

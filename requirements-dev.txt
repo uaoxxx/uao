@@ -2,3 +2,5 @@
 # which is only needed to measure, never at runtime.
 -r requirements.txt
 coverage==7.18.0
+# S-03/S-08: pinned contract validator (dev/CI only, never runtime).
+jsonschema==4.23.0

@@ -1,0 +1,367 @@
+== doc numbers match the tree (R4-3) ==
+doc numbers ok
+== unit tests ==
+../home/hatch/workspace/uaoxxx/tests/test_audit_comprehensive_runtime.py:288: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpn9jf003q/state.db.anchor.json' mode='r' encoding='utf-8'>
+  snap = json.load(open(anchor_path))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_audit_comprehensive_runtime.py:290: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpn9jf003q/state.db.anchor.json' mode='w' encoding='utf-8'>
+  json.dump(snap, open(anchor_path, "w"))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+........../home/hatch/workspace/uaoxxx/tests/../src/uaoxxx/kernel.py:964: ResourceWarning: unclosed file <_io.BufferedReader name='/home/hatch/workspace/uaoxxx/src/uaoxxx/policy.py'>
+  "rb").read())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.../home/hatch/workspace/uaoxxx/tests/test_audit_comprehensive_runtime.py:676: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpsuid_slx/kernel.lock' mode='w' encoding='utf-8'>
+  json.dump(lock, open(lock_path, "w"))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.../home/hatch/workspace/uaoxxx/tests/test_audit_comprehensive_runtime.py:975: ResourceWarning: unclosed file <_io.BufferedReader name='/home/hatch/workspace/uaoxxx/tests/../src/uaoxxx/web/index.html'>
+  open(packaged, "rb").read())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+................................../home/hatch/workspace/uaoxxx/tests/../scripts/verify_local_artifacts.py:59: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp8w43i9q9/hf/model/manifests/weights_manifest.json' mode='r' encoding='utf-8'>
+  manifest = json.load(open(path, encoding="utf-8"))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+........................................----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 57270)
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/socketserver.py", line 692, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/usr/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/usr/lib/python3.12/socketserver.py", line 761, in __init__
+    self.handle()
+  File "/usr/lib/python3.12/http/server.py", line 436, in handle
+    self.handle_one_request()
+  File "/usr/lib/python3.12/http/server.py", line 424, in handle_one_request
+    method()
+  File "/home/hatch/workspace/uaoxxx/tests/test_audit_interfaces.py", line 309, in do_POST
+    self.end_headers(); self.wfile.write(payload)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/socketserver.py", line 840, in write
+    self._sock.sendall(b)
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+............worker: gateway.submit raised; item dropped, worker continues
+Traceback (most recent call last):
+  File "/home/hatch/workspace/uaoxxx/tests/../src/uaoxxx/worker.py", line 39, in _run
+    self.results.append(self.gateway.submit(*args, **kwargs))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/uaoxxx/tests/test_audit_interfaces.py", line 239, in submit
+    raise RuntimeError("capacity boom")
+RuntimeError: capacity boom
+....................................................................................................warning: --skip-kernel-lock: kernel.lock fingerprint AND owner signature NOT verified (tests/development bypass only, H-02)
+warning: --identity-dev-mode: single-admin (1-of-1) human attestation, declared development mode only (S-02); official deployments use M-of-N identity registrars
+............../home/hatch/workspace/uaoxxx/tests/test_audit_section11.py:263: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/hatch/workspace/uaoxxx/tests/../STATUS.md' mode='r' encoding='utf-8'>
+  status = open(os.path.join(ROOT, "STATUS.md")).read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_audit_section11.py:264: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/hatch/workspace/uaoxxx/tests/../docs/ARCHITECTURE.md' mode='r' encoding='utf-8'>
+  arch = open(os.path.join(ROOT, "docs", "ARCHITECTURE.md")).read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.........................................../home/hatch/workspace/uaoxxx/tests/test_audit_training.py:236: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp6ha_jq_h/model/manifests/cycle-0001/weights_manifest.json' mode='r' encoding='utf-8'>
+  weights_manifest = json.load(open(os.path.join(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+................REFUSED: HF_TOKEN not set in environment; failing closed. Inject it via GitHub Secrets / Secure Vault, never in code.
+../home/hatch/workspace/uaoxxx/tests/test_audit_v3_hf_history.py:79: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/hatch/workspace/uaoxxx/tests/../artifacts/hf/model/manifests/anchor_proof.json' mode='r' encoding='utf-8'>
+  proof = json.load(open(os.path.join(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+../home/hatch/workspace/uaoxxx/tests/test_audit_v3_hf_history.py:65: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/hatch/workspace/uaoxxx/tests/../artifacts/hf/model/README.md' mode='r' encoding='utf-8'>
+  text = open(os.path.join(HF, rel)).read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_audit_v3_hf_history.py:65: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/hatch/workspace/uaoxxx/tests/../artifacts/hf/dataset/README.md' mode='r' encoding='utf-8'>
+  text = open(os.path.join(HF, rel)).read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_audit_v3_hf_history.py:72: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/hatch/workspace/uaoxxx/tests/../artifacts/hf/dataset/dataset_digest.json' mode='r' encoding='utf-8'>
+  obj = json.load(open(os.path.join(HF, rel)))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_audit_v3_hf_history.py:72: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/hatch/workspace/uaoxxx/tests/../artifacts/hf/model/manifests/audit_remediation_report.json' mode='r' encoding='utf-8'>
+  obj = json.load(open(os.path.join(HF, rel)))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+../home/hatch/workspace/uaoxxx/tests/test_audit_v3_hf_history.py:38: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp46jc2p82/dataset/replay.jsonl' mode='r' encoding='utf-8'>
+  lines = open(path).read().splitlines()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_audit_v3_hf_history.py:42: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp46jc2p82/dataset/replay.jsonl' mode='w' encoding='utf-8'>
+  open(path, "w").write("\n".join(lines) + "\n")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+........................./usr/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name=3 encoding='utf-8'>
+  if method() is not None:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+......................................../home/hatch/workspace/uaoxxx/tests/test_kernel.py:82: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpja6rdxat/id.pub' mode='r' encoding='utf-8'>
+  pub = open(f"{d}/id.pub").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_kernel.py:83: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpja6rdxat/msg.sig' mode='r' encoding='utf-8'>
+  sig = open(f"{d}/msg.sig").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..................../home/hatch/workspace/uaoxxx/tests/../src/uaoxxx/kernel.py:964: ResourceWarning: unclosed file <_io.BufferedReader name='/home/hatch/workspace/uaoxxx/src/uaoxxx/policy.py'>
+  "rb").read())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.........................../home/hatch/workspace/uaoxxx/tests/test_operational.py:217: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpwhoq7422/records.jsonl' mode='r' encoding='utf-8'>
+  self.assertGreater(len(open(out).readlines()), 500)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+REFUSED: operational data NOT fit to train: only 887 records (< 100000 minimum)
+./home/hatch/workspace/uaoxxx/tests/test_operational.py:203: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpysihfks3/train.jsonl' mode='r' encoding='utf-8'>
+  lines = open(os.path.join(d, f"{name}.jsonl")).readlines()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_operational.py:203: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpysihfks3/validation.jsonl' mode='r' encoding='utf-8'>
+  lines = open(os.path.join(d, f"{name}.jsonl")).readlines()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_operational.py:203: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpysihfks3/test.jsonl' mode='r' encoding='utf-8'>
+  lines = open(os.path.join(d, f"{name}.jsonl")).readlines()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+................................................../home/hatch/workspace/uaoxxx/tests/test_reaudit_5ed7d6c.py:68: ResourceWarning: unclosed file <_io.BufferedReader name='/home/hatch/workspace/uaoxxx/src/uaoxxx/policy.py'>
+  source = open(policy_src, "rb").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./home/hatch/workspace/uaoxxx/tests/test_reaudit_9497901.py:72: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpbwdbc1_u/site-packages/uaoxxx/policy.py' mode='r' encoding='utf-8'>
+  src = open(pol).read().replace('"pay": "R3"', '"pay": "R0"')
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_reaudit_9497901.py:74: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpbwdbc1_u/site-packages/uaoxxx/policy.py' mode='w' encoding='utf-8'>
+  open(pol, "w").write(src)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./home/hatch/workspace/uaoxxx/tests/test_reaudit_9497901.py:128: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpesh52r9k/evil/uaoxxx/policy.py' mode='r' encoding='utf-8'>
+  evil_src = open(pol).read().replace(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_reaudit_9497901.py:130: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpesh52r9k/evil/uaoxxx/policy.py' mode='w' encoding='utf-8'>
+  open(pol, "w").write(evil_src)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_reaudit_9497901.py:132: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpesh52r9k/evil/uaoxxx/kernel_lock.py' mode='a' encoding='utf-8'>
+  open(kl, "a").write(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+........................................................../usr/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 encoding='utf-8'>
+  if method() is not None:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./home/hatch/workspace/uaoxxx/tests/test_reaudit_runtime.py:69: ResourceWarning: unclosed file <_io.BufferedReader name='/tmp/tmp8yxd18iv/s.db'>
+  before = {p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_reaudit_runtime.py:69: ResourceWarning: unclosed file <_io.BufferedReader name='/tmp/tmp8yxd18iv/s.db.anchor.json'>
+  before = {p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_reaudit_runtime.py:81: ResourceWarning: unclosed file <_io.BufferedReader name='/tmp/tmp8yxd18iv/s.db'>
+  after = {p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_reaudit_runtime.py:81: ResourceWarning: unclosed file <_io.BufferedReader name='/tmp/tmp8yxd18iv/s.db.anchor.json'>
+  after = {p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+../home/hatch/workspace/uaoxxx/tests/test_reaudit_runtime.py:286: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpmjpw7htk/s.db.anchor.json' mode='r' encoding='utf-8'>
+  anchor = json.load(open(state + ".anchor.json"))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_reaudit_runtime.py:288: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpmjpw7htk/s.db.anchor.json' mode='w' encoding='utf-8'>
+  json.dump(anchor, open(state + ".anchor.json", "w"))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+../home/hatch/workspace/uaoxxx/tests/test_reaudit_runtime.py:236: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpriu82br_/s.db.anchor.json' mode='r' encoding='utf-8'>
+  anchor = json.load(open(state + ".anchor.json"))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/hatch/workspace/uaoxxx/tests/test_reaudit_runtime.py:238: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpriu82br_/s.db.anchor.json' mode='w' encoding='utf-8'>
+  json.dump(anchor, open(state + ".anchor.json", "w"))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+................................../home/hatch/workspace/uaoxxx/tests/test_training_loop.py:55: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpn3j9mil_/model/orchestrator/candidates/candidate-0001/weights.json' mode='r' encoding='utf-8'>
+  model = LogisticModel.from_dict(json.load(open(weights)))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.../home/hatch/workspace/uaoxxx/tests/test_training_loop.py:45: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpn3j9mil_/model/manifests/dataset_digest.json' mode='r' encoding='utf-8'>
+  manifest = json.load(open(path))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+...REFUSED: HF_TOKEN not set in environment; failing closed. Inject it via GitHub Secrets / Secure Vault, never in code.
+.
+----------------------------------------------------------------------
+Ran 552 tests in 62.217s
+
+OK
+
+H-02 measured: idle=300 pending=64 per_source=64 legit=200 elapsed=0.003s
+
+M-06 measured: 12 wrong tokens in 0.721s codes={401}
+{"collected": 887, "stats": {"contexts": 900, "excluded_unknown": 13, "excluded_incomplete": 0, "excluded_no_outcome": 0, "label_sources": {"denied": 618, "executed": 216, "reconciled": 34, "appeal": 19}, "records": 887, "audit_entries": 3910, "audit_verified": true}, "out": "/tmp/tmpwhoq7422/records.jsonl"}
+{
+ "stats": {
+  "contexts": 900,
+  "excluded_unknown": 13,
+  "excluded_incomplete": 0,
+  "excluded_no_outcome": 0,
+  "label_sources": {
+   "denied": 618,
+   "executed": 216,
+   "reconciled": 34,
+   "appeal": 19
+  },
+  "records": 887,
+  "audit_entries": 3910,
+  "audit_verified": true
+ },
+ "duplicates_removed": 0,
+ "quality": {
+  "records": 887,
+  "accept": 258,
+  "reject": 629,
+  "accept_fraction": 0.2909,
+  "time_range": [
+   1798404782.1186817,
+   1798404783.3958087
+  ],
+  "contexts": [
+   "company",
+   "factory",
+   "home",
+   "hospital",
+   "lab",
+   "state"
+  ],
+  "operations": [
+   "actuate",
+   "approve",
+   "complete",
+   "delegate",
+   "destroy",
+   "echo",
+   "embed",
+   "issue",
+   "notify",
+   "pay",
+   "read",
+   "write"
+  ],
+  "drift": {
+   "risk": 0.0011,
+   "budget_ratio": 0.0218,
+   "depth_ratio": 0.0,
+   "capability_maturity": 0.0001,
+   "actor_history": 0.0591,
+   "reversibility": 0.0079,
+   "unknown_rate": 0.042,
+   "context_match": 0.0008,
+   "signature_state": 0.0156,
+   "authority_present": 0.0359,
+   "authority_belongs_to_principal": 0.0359,
+   "authority_covers_operation": 0.0266,
+   "authority_covers_resource": 0.0244,
+   "authority_risk_headroom": 0.0262,
+   "authority_not_expired": 0.0359,
+   "authority_budget_covers": 0.0583,
+   "delegation_valid": 0.0,
+   "operation_known": 0.0001,
+   "approval_required": 0.055,
+   "approval_present": 0.0487,
+   "approval_distinct_human": 0.0487,
+   "approval_fingerprint_match": 0.0487,
+   "approval_usable": 0.0487,
+   "adapter_known": 0.0
+  },
+  "max_drift_feature": "actor_history",
+  "max_drift": 0.0591,
+  "label_rate_drift": 0.0322
+ },
+ "gate_failures": []
+}
+{"sha256": "33f4cd2d6a9a2e2301e4774b7957592e36800063948d1aaa9800cafaa197c84d", "records": 887, "duplicates_removed": 0, "production_data": false, "splits": {"train": {"records": 620, "accept": 186, "time_range": [1798404782.1186817, 1798404783.0228367]}, "validation": {"records": 133, "accept": 38, "time_range": [1798404783.0242846, 1798404783.205513]}, "test": {"records": 134, "accept": 34, "time_range": [1798404783.206722, 1798404783.3958087]}}, "upload": "dry-run only; no upload performed by this module"}
+
+N-01 measured: slow_pending=64 threads=4 legit_status=200 legit_elapsed=0.003s
+
+[round2 H-04] samples=100 changed=100 rate=1.0 labelled=10 incorrect_accepts=3 evidence_backed=True
+
+[round2 gate] 1-byte conn: 0.008s CPU / 2.00s wall (auditor before: 3.0/3.0)
+
+N-04 measured: 100 parallel wrong in 1.137s 401=14 429=86 evaluated=14
+uaoxxx/model (model, private) <- /home/hatch/workspace/uaoxxx/tests/../training/../artifacts/hf/model: 28 files
+  README.md
+  orchestrator/candidates/candidate-0001/weights.json
+  orchestrator/candidates/candidate-0002/weights.json
+  orchestrator/candidates/candidate-0003/weights.json
+  orchestrator/candidates/candidate-0004/weights.json
+  orchestrator/candidates/candidate-0005/weights.json
+  orchestrator/candidates/candidate-0006/weights.json
+  domestic_model/candidates/candidate-0001/weights.json
+  domestic_model/candidates/candidate-0002/weights.json
+  domestic_model/candidates/candidate-0003/weights.json
+  domestic_model/candidates/candidate-0004/weights.json
+  domestic_model/candidates/candidate-0005/weights.json
+  domestic_model/candidates/candidate-0006/weights.json
+  manifests/anchor_proof.json
+  manifests/audit_remediation_report.json
+  manifests/bundle_signature.json
+  manifests/dataset_digest.json
+  manifests/evaluation_report.json
+  manifests/pinned_public_key.json
+  manifests/promotion.json
+  manifests/published_bundle_signature.json
+  manifests/remeasure_4_6_report.json
+  manifests/shift_report.json
+  manifests/threshold6_report.json
+  manifests/threshold_report.json
+  manifests/training_report.json
+  manifests/weights_manifest.json
+  manifests/promotions/promotion-candidate-0004.json
+uaoxxx/dataset (dataset, private) <- /home/hatch/workspace/uaoxxx/tests/../training/../artifacts/hf/dataset: 11 files
+  README.md
+  cycle6_fresh_training.jsonl
+  dataset_digest.json
+  held_out.jsonl
+  replay.jsonl
+  shift5_evaluation.jsonl
+  shift6_evaluation.jsonl
+  shift_evaluation.jsonl
+  train.jsonl
+  validation6_threshold.jsonl
+  validation_threshold.jsonl
+commit message: candidate-0006: joint training cycle 6 (candidates + manifests, flat published layout)
+uaoxxx/model (model, private) <- /home/hatch/workspace/uaoxxx/tests/../training/../artifacts/hf/model: 28 files
+  README.md
+  orchestrator/candidates/candidate-0001/weights.json
+  orchestrator/candidates/candidate-0002/weights.json
+  orchestrator/candidates/candidate-0003/weights.json
+  orchestrator/candidates/candidate-0004/weights.json
+  orchestrator/candidates/candidate-0005/weights.json
+  orchestrator/candidates/candidate-0006/weights.json
+  domestic_model/candidates/candidate-0001/weights.json
+  domestic_model/candidates/candidate-0002/weights.json
+  domestic_model/candidates/candidate-0003/weights.json
+  domestic_model/candidates/candidate-0004/weights.json
+  domestic_model/candidates/candidate-0005/weights.json
+  domestic_model/candidates/candidate-0006/weights.json
+  manifests/anchor_proof.json
+  manifests/audit_remediation_report.json
+  manifests/bundle_signature.json
+  manifests/dataset_digest.json
+  manifests/evaluation_report.json
+  manifests/pinned_public_key.json
+  manifests/promotion.json
+  manifests/published_bundle_signature.json
+  manifests/remeasure_4_6_report.json
+  manifests/shift_report.json
+  manifests/threshold6_report.json
+  manifests/threshold_report.json
+  manifests/training_report.json
+  manifests/weights_manifest.json
+  manifests/promotions/promotion-candidate-0004.json
+uaoxxx/dataset (dataset, private) <- /home/hatch/workspace/uaoxxx/tests/../training/../artifacts/hf/dataset: 11 files
+  README.md
+  cycle6_fresh_training.jsonl
+  dataset_digest.json
+  held_out.jsonl
+  replay.jsonl
+  shift5_evaluation.jsonl
+  shift6_evaluation.jsonl
+  shift_evaluation.jsonl
+  train.jsonl
+  validation6_threshold.jsonl
+  validation_threshold.jsonl
+commit message: candidate-0006: joint training cycle 6 (candidates + manifests, flat published layout)
+dry-run only; nothing uploaded. Pass --execute with HF_TOKEN set to upload.
+unit tests ok
+== kernel lock ==
+{
+  "lock_valid": false,
+  "fingerprint_valid": true,
+  "signature_valid": false,
+  "kernel_lock_key_source": null,
+  "errors": [
+    "kernel.lock signature verification failed: kernel.lock signature missing: kernel.lock.sig not found; an unsigned kernel.lock is refused \u2014 the owner must sign it (uaoxxx sign-lock kernel.lock --key <pem>) before official boot"
+  ]
+}
+kernel lock fingerprint VALID; failure is the owner signature only
+(expected until the owner re-signs kernel.lock.sig; not a code failure)
+== CLI demo ==
+(lock unsigned: demo runs with --skip-kernel-lock, labelled)
+warning: --skip-kernel-lock: kernel.lock fingerprint AND owner signature NOT verified (tests/development bypass only, H-02)
+warning: --identity-dev-mode: single-admin (1-of-1) human attestation, declared development mode only (S-02); official deployments use M-of-N identity registrars
+warning: --ephemeral: security state is in-memory only and will NOT survive restart (P-04/C-02); deployment_id is random per-process unless --deployment-id/UAOXXX_DEPLOYMENT_ID is set (S-01)
+demo ok
+== benchmark smoke (n=200) ==
+benchmark ok
+RELEASE CHECK FAILED: kernel-lock-owner-signature
+Only the owner signature is missing: fingerprint valid, all other
+steps measured above. Owner step: sign kernel.lock.sig, then re-run.

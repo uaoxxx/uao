@@ -1,0 +1,11 @@
+{
+  "status": "DRAFT - unsigned, not gs-v1.0",
+  "cases": 1000,
+  "distinct_cases": 1000,
+  "oracle_accept": 396,
+  "oracle_reject": 604,
+  "ood_cases": 203,
+  "sha256": "8d8e8a784c91bd4ae8e9f38ac850d2ceba7cf685cd387784d97c367876f59744",
+  "label_source": "independent spec oracle in scripts/measure_stage4.py (not kernel decision); distinct cases, isolated categories",
+  "promotion_requirement": "owner/auditor review + 2-of-N human signature + >=10000 cases with >=2000 OOD per v3 M1; draft alone closes nothing"
+}

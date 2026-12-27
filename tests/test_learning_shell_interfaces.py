@@ -50,7 +50,8 @@ class TestLearningEvolutionMutationCycle(unittest.TestCase):
             k.learning.observe("error", "", "", "L1", "tighten")
     def test_evolution_gate_rejects_small_sample(self):
         k = Kernel()
-        for _ in range(4): k.learning.record_outcome("accept", "failure")
+        # R7 L-08: proposal must be operation-scoped; name the op.
+        for _ in range(4): k.learning.record_outcome("accept", "failure", "echo")
         step = k.evolution.propose_from_failures(3)
         with self.assertRaises(LearningError):
             k.evolution.apply(step, HISTORY[:3])

@@ -59,12 +59,16 @@ from uaoxxx.categories import Effect, Evidence, Principal, canonical_json  # noq
 from uaoxxx.client import (ActorKey, enroll_principal, grant_authority,  # noqa: E402
                            sign_request)
 from uaoxxx.kernel import Kernel  # noqa: E402
+from uaoxxx.gateway import (actor_history_value, budget_ratio_value,  # noqa: E402
+                           capability_maturity_for_items,
+                           context_match_value, depth_ratio_value,
+                           reversibility_value, unknown_rate_value)
 from uaoxxx.shell import DEFAULT_CONTEXTS, MockAdapter  # noqa: E402
 from uaoxxx.store import AuditStore  # noqa: E402
 
 from .data import (CONTAMINATION_WARNING, FEATURES_V3, canonical,  # noqa: E402
                    record_content_sha256, validate_unique_ids)
-from .kernel_scenarios import (OPERATIONS, RESOURCES, REVERSIBILITY,  # noqa: E402
+from .kernel_scenarios import (OPERATIONS, RESOURCES,  # noqa: E402
                                RISKS, aligned_context_pack,
                                extract_decisive_features,
                                setup_trust_root, signed_approve,
@@ -169,19 +173,26 @@ class OperationalRecorder:
                        delegation_chain, capability_maturity, context_pack):
         ok, tot = self._actor_hist.get(principal.principal_id, [0, 0])
         bad, atot = self._adapter_hist.get(adapter_name, [0, 0])
-        budget = authority.budget if authority else 0.0
+        # H-04: canonical gateway helpers, same code as serving.
+        # capability_maturity=None reads the real inbox stage; an
+        # explicit caller value is a scenario axis, not kernel state.
+        if capability_maturity is None:
+            capability_maturity = capability_maturity_for_items(
+                self.kernel.inbox._items.values(), effect)
         return {
             "risk": RISKS.index(effect.risk) / 3.0,
-            "budget_ratio": round(min(effect.cost / max(budget, 1.0), 2.0), 4),
-            "depth_ratio": round((len(delegation_chain) - 1) / 3.0, 4)
+            "budget_ratio": budget_ratio_value(
+                self.kernel.policy.effective_cost(effect) or effect.cost,
+                authority.budget) if authority else 0.0,
+            "depth_ratio": depth_ratio_value(len(delegation_chain) - 1)
                            if delegation_chain else 0.0,
             "capability_maturity": capability_maturity,
-            "actor_history": round(ok / tot, 4) if tot else 0.5,
-            "reversibility": REVERSIBILITY.get(effect.operation, 0.0),
-            "unknown_rate": round(bad / atot, 4) if atot else 0.0,
-            "context_match": 1.0 if effect.operation in context_pack.operations
-                             else (0.5 if adapter_name in context_pack.adapters
-                                   else 0.15),
+            "actor_history": actor_history_value(ok, tot),
+            "reversibility": reversibility_value(effect.operation),
+            "unknown_rate": unknown_rate_value(bad, atot),
+            "context_match": context_match_value(
+                effect.operation in context_pack.operations,
+                adapter_name in context_pack.adapters),
         }
 
     def register_actor_key(self, principal_id: str, key: ActorKey) -> None:
@@ -192,7 +203,7 @@ class OperationalRecorder:
 
     def record_submit(self, principal, authority, effect, adapter_name="mock",
                       signature_hex=None, approval_id=None,
-                      delegation_chain=None, capability_maturity=0.5,
+                      delegation_chain=None, capability_maturity=None,
                       context_pack=None, delegation_signatures=None):
         if signature_hex is None and principal.principal_id in self._actor_keys:
             signature_hex = sign_request(
@@ -573,7 +584,6 @@ def run_local_gateway_demo(n: int = 900, seed: int = 20261227,
         result = recorder.record_submit(
             principal, authority, effect, adapter_name=adapter_name,
             signature_hex=signature_hex, approval_id=approval_id,
-            capability_maturity=rng.choice([0, 1, 2, 3, 4, 5]) / 5.0,
             context_pack=context_pack)
         counts[result.status] = counts.get(result.status, 0) + 1
         if result.status == "unknown_outcome" and rng.random() < 0.6:

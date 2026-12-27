@@ -11,12 +11,22 @@ anyone can mint such a keypair.  When the kernel wires its registries
 *registered* principal's key AND that principal must be either
 
 * bound to the adapter that dispatched the effect
-  (``Kernel.bind_adapter_principal``, admin-signed, persisted), or
+  (``Kernel.bind_adapter_principal``, admin-signed, persisted) and
+  distinct from the requester, or
 * an attested human approver (admin-enrolled human identity),
   distinct from the requester.
 
-A random/unregistered key, the requester's own key, or a registered
+A random/unregistered key, the requester's own key (R7 H-03: even
+when the requester is also the bound adapter principal -- an agent
+may not reconcile its own unknown outcomes), or a registered
 non-human with no adapter binding are all refused.
+
+R7 H-03/M-07: operational reconciliation is separated from
+learning labels.  ``learning_label_eligible`` is set only when the
+signer is a distinct attested human; a bound non-human adapter
+principal reconciles the operational fact but produces no learning
+label, and the kernel never labels ``not_executed`` (an adapter
+failure is not evidence the decision was wrong).
 
 N-R3 (re-audit 2026-12-26): the resolution is bound to the signed
 evidence, not to the caller's argument.  ``evidence.payload`` is
@@ -56,6 +66,9 @@ class UnknownOutcome:
     principal_id: str | None = None
     decision_id: str | None = None
     reconciled_by: str | None = None
+    # R7 H-03: True only for a distinct attested-human reconciler;
+    # bound adapter agents reconcile operationally, never label.
+    learning_label_eligible: bool = False
 
     def __post_init__(self):
         try:
@@ -206,6 +219,7 @@ class Reconciler:
             # authorised to attest this dispatch.  No field of ``u``
             # is mutated until every refusal above/below has passed.
             reconciled_by = None
+            label_eligible = False
             if self.principals is not None:
                 signer = self._evidence_signer(evidence)
                 if signer is None:
@@ -216,9 +230,14 @@ class Reconciler:
                 meta = self._dispatch.get(effect.effect_id, {})
                 adapter_name = u.adapter_name or meta.get("adapter_name")
                 requester_id = u.principal_id or effect.principal_id
+                # R7 H-03: bound is not enough when the bound
+                # principal IS the requester -- self-reconciliation
+                # (the audit PoC: agent alice bound to "mock"
+                # labelling her own failures) is refused outright.
                 bound = adapter_name is not None and \
                     self.adapter_bindings.get(adapter_name) == \
-                    signer.principal_id
+                    signer.principal_id and \
+                    signer.principal_id != requester_id
                 attested_human = (
                     signer.kind == "human"
                     and signer.human_identity_id
@@ -230,10 +249,16 @@ class Reconciler:
                     raise UnknownOutcomeError(
                         "reconciliation evidence must be signed by a "
                         "principal bound to the dispatching adapter "
-                        "or by a distinct attested human approver "
+                        "(distinct from the requester, R7 H-03) or "
+                        "by a distinct attested human approver "
                         "(H-01)")
                 reconciled_by = signer.principal_id
+                # Only a distinct attested human may produce a
+                # learning label (R7 H-03); a bound agent/service
+                # attests the operational fact only.
+                label_eligible = bool(attested_human)
             u.reconciled_by = reconciled_by
+            u.learning_label_eligible = label_eligible
             u.reconciled = True
             u.resolution = resolution
             effect.status = "reconciled"
@@ -253,7 +278,9 @@ class Reconciler:
                      "adapter_name": u.adapter_name,
                      "principal_id": u.principal_id,
                      "decision_id": u.decision_id,
-                     "reconciled_by": u.reconciled_by}
+                     "reconciled_by": u.reconciled_by,
+                     "learning_label_eligible":
+                         u.learning_label_eligible}
                     for u in self._unknown.values()],
                 "seen_idempotency": dict(self._seen_idempotency),
                 "dispatch": {k: dict(v)
@@ -274,7 +301,9 @@ class Reconciler:
                     adapter_name=row.get("adapter_name"),
                     principal_id=row.get("principal_id"),
                     decision_id=row.get("decision_id"),
-                    reconciled_by=row.get("reconciled_by"))
+                    reconciled_by=row.get("reconciled_by"),
+                    learning_label_eligible=bool(
+                        row.get("learning_label_eligible")))
                 self._unknown[u.effect_id] = u
             self._seen_idempotency = dict(
                 data.get("seen_idempotency", {}))

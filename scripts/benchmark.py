@@ -20,8 +20,16 @@ def main(n=2000):
                                    admin_key.public_key_hex), genesis=True)
     alice = enroll_principal(k, admin_key, Principal(
         "alice", "agent", "h-alice", key.public_key_hex))
+    # M-05 (R7): each echo is charged the kernel effective-cost floor
+    # (1.0) against the authority budget, so the old default budget
+    # (1000) exhausted at n=1001 and the documented n=2000 run
+    # failed.  Grant exactly n calls and n * unit cost, derived
+    # from the policy floor -- still far under the grant caps
+    # (budget <= 1e12, max_calls <= 1e6, L-07).
+    unit_cost = k.policy.effective_cost(
+        Effect("probe", "echo", "alice", None, {}, 0, "R1")) or 1.0
     auth = grant_authority(k, admin_key, "alice", ["echo"], risk_ceiling="R3",
-                           max_calls=1_000_000)  # L-07 grant cap
+                           budget=n * unit_cost, max_calls=n)
     lat = []
     start = time.perf_counter()
     for _ in range(n):

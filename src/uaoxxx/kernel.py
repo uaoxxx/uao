@@ -7,11 +7,25 @@ principal is an explicit *genesis admin* (``genesis_admin=`` at boot or
 that admin is the documented trust root of this deployment.  Every
 later enrollment, authority registration and grant requires the
 admin's Ed25519 signature over the exact object being registered --
-which is also the attestation of any ``human_identity_id`` it carries.
-A self-claimed human with a self-held key therefore cannot approve
-R3: approvals require attested identities (see approvals.py).  Who
-holds the admin key / attests humans in a real deployment (owner key,
-IdP, HSM) is an owner decision; the kernel only verifies signatures.
+which is admission to the registry, NOT human attestation on the
+official path.  Identity registry (stage 2 S-02): in quorum mode
+(the official default) a ``human_identity_id`` -- a human principal,
+or an agent's operator attribution -- is attested only by an
+M-of-N identity ceremony: at least M (M>=2, N>=2; 1-of-1 is
+refused at boot) distinct registrar humans, configured by the
+operator (``UAOXXX_IDENTITY_REGISTRARS_JSON`` +
+``UAOXXX_IDENTITY_THRESHOLD``), sign the exact principal/authority/
+deployment/nonce/expiry; same-human double signatures, insufficient
+signatures, self-attestation and revoked registrar keys are
+refused, and the proof is persisted and re-verified at boot.  The
+genesis admin alone can therefore mint no human (Sybil sock-puppets
+cannot approve or mature the inbox).  Without configured registrars
+the official kernel is ``quorum_unconfigured`` and human attestation
+is refused fail-closed.  A programmatic ``Kernel()`` and an explicit
+``--identity-dev-mode`` are declared development mode (single-admin
+attestation, announced in status) -- never the official default.
+Who the registrars are (owner/IdP/HSM ceremony) remains an owner
+decision; the kernel only verifies signatures.
 
 Role separation (P-02): the genesis admin is the trust root and
 NOT an executor -- the gateway refuses every effect requested by
@@ -147,7 +161,7 @@ from types import MappingProxyType
 from .approvals import ApprovalStore
 from .audit import AuditChain, ExternalAnchor
 from .categories import (Authority, Capability, Principal, canonical_json,
-                         require_finite)
+                         normalize_identity_id, require_finite)
 from .crypto import verify_ed25519
 from .errors import AuditError, MutationError, ValidationError
 from .gateway import ToolGateway
@@ -205,6 +219,110 @@ def enrollment_signing_message(principal: Principal,
         "authority_fingerprint": authority.authority_fingerprint()
         if authority is not None else None})
 
+def identity_ceremony_signing_message(
+        principal: Principal, authority: Authority | None = None, *,
+        registrar_human_id: str, nonce: str, expires_at: float,
+        deployment_id: str | None = None) -> bytes:
+    """One registrar's signature in an M-of-N identity ceremony.
+
+    Binds the exact principal (including human_identity_id and key),
+    any carried authority, this deployment, the ceremony nonce and
+    expiry, and the registrar's own human identity -- a signature
+    cannot be replayed for another principal/deployment or counted
+    for a different registrar (stage 2 S-02)."""
+    return canonical_json({
+        "deployment_id": deployment_id,
+        "identity_attestation": {
+            "principal": _principal_dict(principal),
+            "authority_fingerprint":
+                authority.authority_fingerprint()
+                if authority is not None else None,
+            "registrar_human_id": normalize_identity_id(
+                registrar_human_id, "registrar_human_id"),
+            "nonce": nonce, "expires_at": float(expires_at)}})
+
+
+def identity_registrar_revocation_signing_message(
+        public_key_hex: str, *,
+        deployment_id: str | None = None) -> bytes:
+    """Admin signature revoking one identity-registrar key."""
+    return canonical_json({
+        "deployment_id": deployment_id,
+        "revoke_identity_registrar_key": public_key_hex})
+
+
+def _resolve_identity_config(registrars, threshold, revoked_keys,
+                             mode):
+    """Validate M-of-N identity config; returns
+    (mode, {human_id: key_hex}, threshold, {revoked key_hex}).
+
+    1-of-1 is refused outright: threshold and registrar count must
+    both be >= 2, human ids and keys distinct."""
+    revoked = {str(k).lower() for k in (revoked_keys or ())}
+    if registrars:
+        if not isinstance(registrars, (list, tuple)):
+            raise ValidationError(
+                "identity registrars must be a list of "
+                "{human_id, public_key_hex} (S-02)")
+        table: dict[str, str] = {}
+        keys: set[str] = set()
+        for row in registrars:
+            if not isinstance(row, dict):
+                raise ValidationError(
+                    "identity registrar row must be an object (S-02)")
+            hid = row.get("human_id")
+            if isinstance(hid, str):
+                # Stage 4: "Registrar-1" and " registrar-1 " are
+                # one registrar; duplicates after normalization
+                # are refused below, never counted twice.
+                hid = normalize_identity_id(hid, "registrar human_id")
+            key = row.get("public_key_hex")
+            if not isinstance(hid, str) or not hid or \
+                    not isinstance(key, str) or len(key) != 64:
+                raise ValidationError(
+                    "identity registrar needs human_id and a 64-hex "
+                    "Ed25519 public_key_hex (S-02)")
+            try:
+                bytes.fromhex(key)
+            except ValueError:
+                raise ValidationError(
+                    "identity registrar public_key_hex is not hex "
+                    "(S-02)")
+            key = key.lower()
+            if hid in table:
+                raise ValidationError(
+                    f"duplicate identity registrar human {hid!r}; "
+                    "one human is one registrar (S-02)")
+            if key in keys:
+                raise ValidationError(
+                    "duplicate identity registrar key; one key is "
+                    "one registrar (S-02)")
+            table[hid] = key
+            keys.add(key)
+        if isinstance(threshold, bool) or \
+                not isinstance(threshold, int):
+            raise ValidationError(
+                "identity threshold M must be an integer (S-02)")
+        if len(table) < 2 or threshold < 2:
+            raise ValidationError(
+                "identity quorum must be M-of-N with M>=2 and "
+                "N>=2; 1-of-1 identity attestation is refused "
+                "on the official path (S-02)")
+        if threshold > len(table):
+            raise ValidationError(
+                "identity threshold M exceeds registrar count N "
+                "(S-02)")
+        return "quorum", table, threshold, revoked
+    if mode == "development":
+        return "development", {}, None, revoked
+    if mode == "quorum":
+        return "quorum_unconfigured", {}, None, revoked
+    if mode is None:
+        # Programmatic Kernel(): declared development mode.
+        return "development", {}, None, revoked
+    raise ValidationError(f"unknown identity_mode {mode!r} (S-02)")
+
+
 def authority_signing_message(authority: Authority,
                               deployment_id: str | None = None) -> bytes:
     """Bytes the admin signs to register an authority (N-02/R-01)."""
@@ -228,6 +346,8 @@ def revocation_signing_message(kind: str, target_id: str,
     if kind not in ("authority", "principal"):
         raise ValidationError(
             f"revocation kind must be authority|principal, got {kind!r}")
+    if kind == "principal":
+        target_id = normalize_identity_id(target_id, "principal_id")
     return canonical_json({
         "deployment_id": deployment_id,
         "revoke": {"kind": kind, "target_id": target_id}})
@@ -264,7 +384,8 @@ def grant_signing_message(principal_id: str, operations, resources=(),
         "deployment_id": deployment_id,
         "grant_authority": {
             "authority_id": authority_id, "nonce": nonce,
-            "principal_id": principal_id,
+            "principal_id": normalize_identity_id(
+                principal_id, "principal_id"),
             "operations": sorted(operations),
             "resources": sorted(resources),
             "budget": float(budget),
@@ -872,6 +993,10 @@ def official_kernel(state_path: str | None = None,
                     pinned_kernel_lock_key_hex: str | None = None,
                     skip_kernel_lock: bool = False,
                     anchor_key_file: str | None = None,
+                    identity_registrars=None,
+                    identity_threshold=None,
+                    identity_revoked_keys=None,
+                    identity_mode: str | None = None,
                     **kwargs) -> "Kernel":
     """Kernel for official run paths (CLI serve/demo/status, API
     embedders, docker-compose entrypoint) -- S-01/P-04/C-02/C-03/H-02.
@@ -964,7 +1089,38 @@ def official_kernel(state_path: str | None = None,
         model_dir = default_model_dir()
     elif model_dir == "":
         model_dir = None
+    # S-02: official identity mode is quorum by default.  Registrar
+    # config comes from arguments or operator environment; explicit
+    # identity_mode="development" is the declared dev opt-in only.
+    if identity_registrars is None and os.environ.get(
+            "UAOXXX_IDENTITY_REGISTRARS_JSON"):
+        try:
+            identity_registrars = json.loads(os.environ[
+                "UAOXXX_IDENTITY_REGISTRARS_JSON"])
+        except ValueError as e:
+            raise MutationError(
+                "UAOXXX_IDENTITY_REGISTRARS_JSON is not valid JSON; "
+                f"official startup refused (S-02): {e}") from e
+    if identity_threshold is None and os.environ.get(
+            "UAOXXX_IDENTITY_THRESHOLD"):
+        try:
+            identity_threshold = int(os.environ[
+                "UAOXXX_IDENTITY_THRESHOLD"])
+        except ValueError as e:
+            raise MutationError(
+                "UAOXXX_IDENTITY_THRESHOLD is not an integer; "
+                "official startup refused (S-02)") from e
+    if identity_revoked_keys is None and os.environ.get(
+            "UAOXXX_IDENTITY_REVOKED_KEYS"):
+        identity_revoked_keys = [
+            k.strip() for k in os.environ[
+                "UAOXXX_IDENTITY_REVOKED_KEYS"].split(",")
+            if k.strip()]
     common = dict(model_dir=model_dir,
+                  identity_registrars=identity_registrars,
+                  identity_threshold=identity_threshold,
+                  identity_revoked_keys=identity_revoked_keys,
+                  identity_mode=identity_mode or "quorum",
                   pinned_model_key_hex=pinned_model_key_hex,
                   kernel_lock_verified=lock_verified,
                   kernel_lock_signature_verified=signature_verified,
@@ -994,7 +1150,11 @@ class Kernel:
                  kernel_lock_skipped: bool = False,
                  read_only: bool = False,
                  anchor_key_file: str | None = None,
-                 anchor_key: bytes | None = None):
+                 anchor_key: bytes | None = None,
+                 identity_registrars=None,
+                 identity_threshold: int | None = None,
+                 identity_revoked_keys=None,
+                 identity_mode: str | None = None):
         # R-01/S-01: explicit deployment id wins (arg, then env).
         # With a state store it is persisted (or a random one is
         # generated and persisted) below; only without either does
@@ -1020,7 +1180,7 @@ class Kernel:
         self._hwm_snapshot: dict | None = None
         self._hwm_legacy_path: str | None = None
         self._legacy_state = False
-        self._consumed_outcome_nonces: dict[str, float] = {}  # nonce->at, insertion-ordered (R6 L-02)
+        self._consumed_outcome_nonces: dict[str, float] = {}  # nonce->at; NEVER evicted (H-01)
         # N-R1: read-only kernels (uaoxxx status) never write state,
         # chain or anchor and refuse every mutation/execution.
         self.read_only = read_only
@@ -1039,6 +1199,17 @@ class Kernel:
         self.admin_principal_id: str | None = None
         self._attested_human_ids: dict[str, str] = {}
         self._attested_by: dict[str, str] = {}
+        # S-02 identity registry (M-of-N ceremony).  Resolved
+        # before any state restore so boot provenance can verify
+        # persisted ceremony proofs against this configuration.
+        (self.identity_mode, self._identity_registrars,
+         self.identity_threshold,
+         self._identity_revoked_keys) = _resolve_identity_config(
+            identity_registrars, identity_threshold,
+            identity_revoked_keys, identity_mode)
+        self._identity_ceremonies: dict[str, dict] = {}
+        # principal_id -> admin-signed registrar-key tombstones
+        self._identity_revoked_tombstones: dict[str, str] = {}
         self._consumed_grant_nonces: set[str] = set()
         self._consumed_maturation_nonces: set[str] = set()
         # R7 M-02 revocation tombstones: target_id -> admin
@@ -1182,6 +1353,10 @@ class Kernel:
         self.approvals.operation_min_risk = self.policy.operation_min_risk
         self.approvals.principals = self.principals
         self.approvals.attested_human_ids = self.attested_human_ids
+        # D4/I-19: every learning deletion lands in the audit chain
+        # as a recorded decision; no silent prune.
+        self.learning.on_deletion = lambda entry: self.audit.append(
+            "deletion_decision", "kernel", dict(entry))
         self.learning.principals = self.principals
         self.learning.attested_human_ids = self.attested_human_ids
         self.inbox.attested_human_ids = self.attested_human_ids
@@ -1473,6 +1648,18 @@ class Kernel:
                     for a in self._authorities.values()],
                 "attested_human_ids": dict(self._attested_human_ids),
                 "attested_by": dict(self._attested_by),
+                # S-02: ceremony proofs + registrar-key tombstones,
+                # re-verified at boot against configured registrars.
+                "identity": {
+                    "ceremonies": {
+                        pid: dict(proof) for pid, proof in
+                        self._identity_ceremonies.items()},
+                    "revoked_registrar_keys": [
+                        {"public_key_hex": key,
+                         "signature_hex": sig}
+                        for key, sig in sorted(
+                            self._identity_revoked_tombstones
+                            .items())]},
                 # R7 M-02: revocation tombstones with the admin
                 # signature that created each, re-verified at
                 # load; revoked entries are absent from the
@@ -1521,8 +1708,13 @@ class Kernel:
                     "config": dict(self.shell.context.config)},
                 "shell_learning": {k: dict(v) for k, v in
                                    self.shell.learning.stats.items()},
+                # H-01: with a durable store the consumed-nonce
+                # TABLE is the record (never truncated); the
+                # snapshot carries the full list only for ephemeral
+                # rollback, never a last-10000 window.
                 "consumed_outcome_nonces":
-                    list(self._consumed_outcome_nonces)[-10000:],
+                    ([] if self.state_store is not None
+                     else list(self._consumed_outcome_nonces)),
             }
 
     def _verify_snapshot_provenance(self, snap, chain) -> None:
@@ -1694,6 +1886,20 @@ class Kernel:
                     f"revocation signature for {kind} {target!r} "
                     "does not verify at load (boot refused, "
                     "R7 M-02)")
+        identity_snap = snap.get("identity") or {}
+        ceremonies = identity_snap.get("ceremonies") or {}
+        for row in identity_snap.get("revoked_registrar_keys") or []:
+            key, sig = row.get("public_key_hex"), row.get(
+                "signature_hex")
+            if not isinstance(key, str) or not sig or not \
+                    verify_ed25519(
+                        admin.public_key_ed25519,
+                        identity_registrar_revocation_signing_message(
+                            key, deployment_id=self._deployment_id),
+                        sig):
+                raise AuditError(
+                    "identity registrar revocation tombstone does "
+                    "not verify at load (boot refused, S-02)")
         for pid, hid in snap.get("attested_human_ids", {}).items():
             p = principals.get(pid)
             if p is None or p.human_identity_id != hid:
@@ -1701,10 +1907,41 @@ class Kernel:
                     "attested human identity does not match the "
                     "enrolled principal (boot refused, N-R2)")
             by = snap.get("attested_by", {}).get(pid)
-            if by not in (admin_id, pid if pid == admin_id else None):
+            if isinstance(by, str) and by.startswith("quorum:"):
+                # S-02: re-verify the persisted ceremony proof
+                # against the CURRENT registrar configuration.
+                # Without registrars the attestation is
+                # unverifiable and boot refuses -- never a silent
+                # downgrade to admin attestation.
+                if self.identity_mode != "quorum":
+                    raise AuditError(
+                        "snapshot carries quorum-attested humans "
+                        "but identity registrars are not configured "
+                        f"(mode={self.identity_mode}); boot refused "
+                        "rather than downgrading attestation (S-02)")
+                carried_auth = carried.get(pid)
+                try:
+                    self._verify_identity_ceremony(
+                        p, carried_auth, ceremonies.get(pid),
+                        check_revoked=False)
+                except Exception as e:
+                    raise AuditError(
+                        f"identity ceremony proof for {pid!r} "
+                        f"does not verify at load ({e}); boot "
+                        "refused (S-02)") from e
+            elif by in (admin_id, pid if pid == admin_id else None):
+                if self.identity_mode != "development":
+                    raise AuditError(
+                        "snapshot carries single-admin (1-of-1) "
+                        "human attestation but this kernel is in "
+                        f"{self.identity_mode} identity mode; boot "
+                        "refused (S-02: no official 1-of-1; use "
+                        "explicit development mode only for a "
+                        "development deployment)")
+            else:
                 raise AuditError(
-                    "human attestation not by the genesis admin "
-                    "(boot refused, N-R2)")
+                    "human attestation provenance unknown "
+                    "(boot refused, N-R2/S-02)")
 
     def _restore_snapshot(self, snap: dict, chain=None,
                           learning_state: dict | None = None) -> None:
@@ -1755,6 +1992,18 @@ class Kernel:
             snap.get("attested_human_ids", {}))
         self._attested_by.clear()
         self._attested_by.update(snap.get("attested_by", {}))
+        identity_snap = snap.get("identity") or {}
+        self._identity_ceremonies = {
+            pid: dict(proof) for pid, proof in
+            (identity_snap.get("ceremonies") or {}).items()}
+        self._identity_revoked_tombstones = {
+            row["public_key_hex"]: row.get("signature_hex")
+            for row in identity_snap.get(
+                "revoked_registrar_keys") or []
+            if isinstance(row, dict)
+            and isinstance(row.get("public_key_hex"), str)}
+        for key in self._identity_revoked_tombstones:
+            self._identity_revoked_keys.add(key.lower())
         # R7 M-02: restore tombstones and enforce them even if a
         # (tampered/legacy) snapshot also lists the revoked entry.
         self._revoked_authorities.clear()
@@ -1784,6 +2033,7 @@ class Kernel:
             self._enrollment_signatures.pop(pid, None)
             self._attested_human_ids.pop(pid, None)
             self._attested_by.pop(pid, None)
+            self._identity_ceremonies.pop(pid, None)
             for aid in [a for a, auth in self._authorities.items()
                         if auth.principal_id == pid]:
                 self._authorities.pop(aid, None)
@@ -1831,6 +2081,12 @@ class Kernel:
             snap.get("shell_learning", {}).items()}
         self._consumed_outcome_nonces = {
             n: 0.0 for n in snap.get("consumed_outcome_nonces", [])}
+        if self.state_store is not None:
+            # H-01: union with the durable table (the snapshot list
+            # is empty in durable mode; pre-H-01 snapshots may carry
+            # a truncated list, the table + chain check govern).
+            for n in self.state_store.consumed_outcome_nonces():
+                self._consumed_outcome_nonces.setdefault(n, 0.0)
 
     def _seed_learning_persist_trackers(self) -> None:
         self._persisted_decision_hashes = {
@@ -1926,12 +2182,42 @@ class Kernel:
                 self._persisting = False
                 self._persist_cond.notify_all()
 
-    def _consume_nonce(self, nonce: str) -> None:
-        """R6 L-02: prune by insertion age, never alphabetically."""
+    def _nonce_consumed(self, nonce: str) -> bool:
+        if nonce in self._consumed_outcome_nonces:
+            return True
+        return (self.state_store is not None
+                and self.state_store.outcome_nonce_consumed(nonce))
+
+    def _consume_nonce(self, nonce: str, subject: str = "",
+                       signature_hex: str | None = None) -> None:
+        """H-01: consume exactly once, NEVER evict.
+
+        The old 10,000-entry cap evicted the oldest nonce, so any
+        registered key-holder flooding 10,001 signed proposals made
+        a human's consumed nonce reusable inside its 300s freshness
+        window.  Now the in-memory set only grows and, with durable
+        state, the store table records the nonce atomically before
+        the operation proceeds, so replay is refused after any
+        number of intervening requests and after restart.  Growth
+        is the declared cost (same as grant/maturation nonces);
+        flooding can grow storage, it cannot resurrect a signature.
+        Raises ValidationError on replay (atomic store refusal)."""
+        if nonce in self._consumed_outcome_nonces:
+            raise ValidationError(
+                "nonce already consumed (replay refused, H-01)")
+        sig_hash = (hashlib.sha256(bytes.fromhex(signature_hex))
+                    .hexdigest()
+                    if signature_hex and all(
+                        c in "0123456789abcdefABCDEF"
+                        for c in signature_hex)
+                    and len(signature_hex) % 2 == 0 else "")
+        if self.state_store is not None and not \
+                self.state_store.consume_outcome_nonce(
+                    nonce, subject or "outcome", sig_hash, time.time()):
+            self._consumed_outcome_nonces[nonce] = time.time()
+            raise ValidationError(
+                "nonce already consumed (replay refused, H-01)")
         self._consumed_outcome_nonces[nonce] = time.time()
-        while len(self._consumed_outcome_nonces) > 10000:
-            self._consumed_outcome_nonces.pop(
-                next(iter(self._consumed_outcome_nonces)))
 
     def persist_now(self) -> None:
         """Durable write of current state+chain (R6 M-03): audit
@@ -2021,6 +2307,161 @@ class Kernel:
             raise ValidationError(
                 f"{what} requires a valid admin enrollment signature (N-02)")
 
+    def _verify_identity_ceremony(self, principal, authority,
+                                  ceremony, *,
+                                  check_revoked: bool = True) -> dict:
+        """Verify an M-of-N identity ceremony (S-02); return the
+        normalized proof to persist.  Raises ValidationError on
+        insufficient signatures, same-human double signing,
+        self-attestation, unknown/revoked registrar keys, bad
+        signatures, or a stale/over-long ceremony window."""
+        if self.identity_mode == "quorum_unconfigured":
+            raise ValidationError(
+                "human identity attestation refused: identity "
+                "registrars are not configured (quorum_unconfigured; "
+                "no 1-of-1 fallback, S-02). Configure "
+                "UAOXXX_IDENTITY_REGISTRARS_JSON + "
+                "UAOXXX_IDENTITY_THRESHOLD (M>=2, N>=2)")
+        if self.identity_mode != "quorum":
+            raise ValidationError(
+                "identity ceremony presented outside quorum mode "
+                "(S-02)")
+        if not isinstance(ceremony, dict):
+            raise ValidationError(
+                "human identity attestation requires an M-of-N "
+                f"identity ceremony ({self.identity_threshold}-of-"
+                f"{len(self._identity_registrars)} registrar "
+                "signatures); admin signature alone attests no "
+                "human (S-02)")
+        nonce = ceremony.get("nonce")
+        expires_at = ceremony.get("expires_at")
+        signatures = ceremony.get("signatures")
+        if not isinstance(nonce, str) or not nonce:
+            raise ValidationError(
+                "identity ceremony requires a nonce (S-02)")
+        try:
+            expires_at = require_finite(expires_at, "expires_at")
+        except Exception as e:
+            raise ValidationError(
+                f"identity ceremony expires_at invalid (S-02): {e}")
+        if check_revoked:
+            # Freshness binds new ceremonies; persisted proofs are
+            # re-verified at boot without the freshness window
+            # (their nonce was consumed at enrollment).
+            if expires_at <= time.time():
+                raise ValidationError(
+                    "identity ceremony expired (S-02)")
+            if expires_at > time.time() + MAX_SIGNATURE_TTL_SECONDS:
+                raise ValidationError(
+                    "identity ceremony expires beyond the 7-day "
+                    "cap (S-02/R-05)")
+        if not isinstance(signatures, list) or not signatures:
+            raise ValidationError(
+                "identity ceremony requires registrar signatures "
+                "(S-02)")
+        seen_humans: set[str] = set()
+        seen_keys: set[str] = set()
+        proof_sigs = []
+        for entry in signatures:
+            if not isinstance(entry, dict):
+                raise ValidationError(
+                    "identity ceremony signature row malformed "
+                    "(S-02)")
+            hid = entry.get("registrar_human_id")
+            key = entry.get("public_key_hex")
+            sig = entry.get("signature_hex")
+            if not isinstance(hid, str) or not hid or \
+                    not isinstance(key, str) or not sig:
+                raise ValidationError(
+                    "identity ceremony signature needs "
+                    "registrar_human_id, public_key_hex and "
+                    "signature_hex (S-02)")
+            hid = normalize_identity_id(hid, "registrar_human_id")
+            key = key.lower()
+            if hid in seen_humans or key in seen_keys:
+                raise ValidationError(
+                    "same human/key signed the identity ceremony "
+                    "twice; one human counts once (S-02)")
+            seen_humans.add(hid); seen_keys.add(key)
+            if hid == principal.human_identity_id:
+                raise ValidationError(
+                    "identity ceremony self-attestation refused: "
+                    "a registrar cannot attest their own human "
+                    "identity (S-02)")
+            # Stage 4 separation: a registrar is neither the
+            # genesis admin (same key) nor the principal being
+            # attested (same key under another human id).
+            admin = self._admin()
+            if admin is not None and \
+                    key == admin.public_key_ed25519:
+                raise ValidationError(
+                    "identity registrar key is the genesis admin "
+                    "key; admin and registrars must be separate "
+                    "key holders (S-02 stage 4)")
+            if principal.public_key_ed25519 and \
+                    key == principal.public_key_ed25519:
+                raise ValidationError(
+                    "identity ceremony self-attestation refused: "
+                    "registrar key is the attested principal's "
+                    "own key (S-02 stage 4)")
+            if self._identity_registrars.get(hid) != key:
+                raise ValidationError(
+                    f"identity registrar {hid!r} with that key is "
+                    "not in the configured registry (S-02)")
+            if check_revoked and (
+                    key in self._identity_revoked_keys or
+                    key in self._revoked_keys):
+                raise ValidationError(
+                    "identity registrar key is revoked; its "
+                    "signature attests nothing (S-02)")
+            msg = identity_ceremony_signing_message(
+                principal, authority, registrar_human_id=hid,
+                nonce=nonce, expires_at=expires_at,
+                deployment_id=self.deployment_id)
+            if not verify_ed25519(key, msg, sig):
+                raise ValidationError(
+                    f"identity ceremony signature by {hid!r} "
+                    "does not verify (S-02)")
+            proof_sigs.append({"registrar_human_id": hid,
+                               "public_key_hex": key,
+                               "signature_hex": sig})
+        if len(seen_humans) < self.identity_threshold:
+            raise ValidationError(
+                f"identity ceremony insufficient: "
+                f"{len(seen_humans)} distinct registrar human(s), "
+                f"threshold is {self.identity_threshold}-of-"
+                f"{len(self._identity_registrars)} (S-02)")
+        return {"nonce": nonce, "expires_at": expires_at,
+                "signatures": proof_sigs,
+                "threshold": self.identity_threshold,
+                "registrars": len(self._identity_registrars)}
+
+    def _revoke_identity_registrar_impl(
+            self, public_key_hex: str, *,
+            admin_signature_hex: str | None = None) -> dict:
+        """Admin-signed revocation of a registrar key (S-02).
+        Future ceremonies presenting it are refused; already
+        attested humans are not retroactively un-attested (their
+        proofs re-verify at boot, revocation applies forward)."""
+        if not isinstance(public_key_hex, str) or \
+                len(public_key_hex) != 64:
+            raise ValidationError(
+                "registrar public_key_hex must be 64 hex (S-02)")
+        key = public_key_hex.lower()
+        self._verify_admin_signature(
+            identity_registrar_revocation_signing_message(
+                key, deployment_id=self.deployment_id),
+            admin_signature_hex, "revoke an identity registrar key")
+        self._identity_revoked_keys.add(key)
+        self._identity_revoked_tombstones[key] = admin_signature_hex
+        self.audit.append(
+            "identity_registrar_key_revoked",
+            self.admin_principal_id,
+            {"public_key_hex": key,
+             "signature_sha256": hashlib.sha256(
+                 bytes.fromhex(admin_signature_hex)).hexdigest()})
+        return {"revoked": True, "public_key_hex": key}
+
     def _validate_authority_caps(self, authority: Authority) -> None:
         """R7 M-01: the grant caps bind EVERY registration path.
 
@@ -2065,7 +2506,8 @@ class Kernel:
     def _register_principal_impl(self, principal: Principal,
                            authority: Authority | None = None, *,
                            genesis: bool = False,
-                           enrollment_signature_hex: str | None = None
+                           enrollment_signature_hex: str | None = None,
+                           identity_ceremony: dict | None = None
                            ) -> Principal:
         if principal.principal_id in self._revoked_principals:
             raise ValidationError(
@@ -2086,6 +2528,16 @@ class Kernel:
                 raise ValidationError(
                     "authority is revoked; re-registration refused "
                     "(R7 M-02)")
+        if principal.public_key_ed25519:
+            for other in self._principals.values():
+                if other.principal_id != principal.principal_id and \
+                        other.public_key_ed25519 == \
+                        principal.public_key_ed25519:
+                    raise ValidationError(
+                        "public key already registered to principal "
+                        f"{other.principal_id!r}; one key cannot "
+                        "enroll as a second principal (separation, "
+                        "stage 4)")
         existing = self._principals.get(principal.principal_id)
         if genesis and self.admin_principal_id is not None:
             # C-05: genesis is one-time per deployment, including
@@ -2125,6 +2577,21 @@ class Kernel:
             if not principal.public_key_ed25519:
                 raise ValidationError(
                     "genesis admin must hold an Ed25519 key (N-02)")
+            if self.identity_mode != "development" and \
+                    principal.public_key_ed25519 in \
+                    set(self._identity_registrars.values()):
+                raise ValidationError(
+                    "genesis admin key is also a configured "
+                    "identity registrar key; admin and registrars "
+                    "must be separate key holders (S-02 stage 4)")
+            if self.identity_mode != "development" and (
+                    principal.human_identity_id or
+                    principal.kind == "human"):
+                raise ValidationError(
+                    "genesis admin is the service trust root, not "
+                    "a human: in quorum identity mode it carries "
+                    "no human_identity_id and attests no human "
+                    "(S-02); enroll humans by M-of-N ceremony")
             self._principals[principal.principal_id] = principal
             self._enrollment_signatures[principal.principal_id] = None
             self.admin_principal_id = principal.principal_id
@@ -2145,23 +2612,80 @@ class Kernel:
         if genesis:  # unreachable (handled above), kept fail-closed
             raise ValidationError(
                 "genesis admin already enrolled; genesis is one-time (N-02)")
+        if self.identity_mode != "development" and \
+                principal.kind in ("agent", "machine", "service") and \
+                not principal.human_identity_id:
+            # Stage 4: in quorum mode an agent/machine/service
+            # with no accountable human operator is refused, not
+            # documented-and-allowed.  Without an attested
+            # operator there is no SoD identity to separate from
+            # an approver and nobody accountable for its effects;
+            # admin signature alone cannot create one.  (Genesis
+            # admin service above is the trust root, exempt;
+            # development mode is declared single-admin.)
+            raise ValidationError(
+                f"{principal.kind} principal without a human "
+                "operator (human_identity_id) refused in quorum "
+                "identity mode: enroll with an operator attested "
+                "by M-of-N ceremony (S-02 stage 4)")
         self._verify_admin_signature(
             enrollment_signing_message(principal, authority,
                                        deployment_id=self.deployment_id),
             enrollment_signature_hex, "enroll a principal")
+        proof = None
+        attested_by = None
+        if principal.human_identity_id:
+            if principal.kind == "human":
+                for other in self._principals.values():
+                    if other.kind == "human" and \
+                            other.human_identity_id == \
+                            principal.human_identity_id and \
+                            other.principal_id != \
+                            principal.principal_id:
+                        raise ValidationError(
+                            "human identity already registered "
+                            "under another principal_id; one human, "
+                            "one human principal (S-02)")
+            if self.identity_mode == "development":
+                # Declared development mode only: single-admin
+                # attestation, announced in status (S-02).
+                attested_by = self.admin_principal_id
+            else:
+                proof = self._verify_identity_ceremony(
+                    principal, authority, identity_ceremony)
+                # Ceremony nonce single-use, pinned in the chain
+                # via outcome_nonce (deletion refuses boot).
+                self._consume_nonce(
+                    f"identity:{proof['nonce']}",
+                    subject=f"identity:{principal.principal_id}")
+                attested_by = (
+                    f"quorum:{self.identity_threshold}-of-"
+                    f"{len(self._identity_registrars)}")
+        elif identity_ceremony is not None:
+            raise ValidationError(
+                "identity ceremony for a principal with no "
+                "human_identity_id refused (S-02)")
         self._principals[principal.principal_id] = principal
         self._enrollment_signatures[principal.principal_id] = \
             enrollment_signature_hex
         if principal.human_identity_id:
-            # Admin-signed enrollment attests the human identity.
             self._attested_human_ids[principal.principal_id] = \
                 principal.human_identity_id
-            self._attested_by[principal.principal_id] = \
-                self.admin_principal_id
+            self._attested_by[principal.principal_id] = attested_by
+            if proof is not None:
+                self._identity_ceremonies[
+                    principal.principal_id] = proof
+        detail = {"principal": _principal_dict(principal),
+                  "attested_by": attested_by}
+        if proof is not None:
+            detail["outcome_nonce"] = f"identity:{proof['nonce']}"
+            detail["identity_ceremony"] = {
+                "threshold": proof["threshold"],
+                "registrars": proof["registrars"],
+                "signers": [x["registrar_human_id"]
+                            for x in proof["signatures"]]}
         self.audit.append("enrollment", self.admin_principal_id,
-                          {"principal": _principal_dict(principal),
-                           "attested_by": self.admin_principal_id
-                           if principal.human_identity_id else None})
+                          detail)
         if authority is not None:
             self._register_authority_unchecked(
                 authority, source="enrollment",
@@ -2263,6 +2787,8 @@ class Kernel:
         expires_at before signing -- see client.grant_authority,
         which generates authority_id/nonce/expires_at and signs
         them; a bare ttl grant without them is refused."""
+        principal_id = normalize_identity_id(
+            principal_id, "principal_id")
         if principal_id not in self._principals:
             raise ValidationError(
                 "cannot grant authority to unregistered principal")
@@ -2362,6 +2888,9 @@ class Kernel:
         redeployment, not a runtime operation."""
         if not isinstance(target_id, str) or not target_id:
             raise ValidationError("revocation target_id required")
+        if kind == "principal":
+            target_id = normalize_identity_id(
+                target_id, "principal_id")
         if kind == "principal" and \
                 target_id == self.admin_principal_id:
             raise ValidationError(
@@ -2431,12 +2960,27 @@ class Kernel:
         from .inbox import NEXT_STAGE, validate_test_evidence
         from .errors import InboxError
         item = self.inbox.get(capability_id)
+        # H-02: until the approver signature verifies, refusals are
+        # audited as unauthenticated with the approver only claimed.
+        _sig_verified = [False]
         def refuse(why):
-            self.audit.append(
-                "capability_maturation_refused", approver.principal_id,
-                {"capability_id": capability_id,
-                 "operation": item.capability.operation,
-                 "approver_id": approver.principal_id, "why": why})
+            if _sig_verified[0]:
+                self.audit.append(
+                    "capability_maturation_refused",
+                    approver.principal_id,
+                    {"capability_id": capability_id,
+                     "operation": item.capability.operation,
+                     "approver_id": approver.principal_id,
+                     "why": why})
+            else:
+                self.audit.append(
+                    "capability_maturation_refused",
+                    "unauthenticated",
+                    {"capability_id": capability_id,
+                     "operation": item.capability.operation,
+                     "claimed_approver_id":
+                         str(approver.principal_id)[:128],
+                     "authenticated": False, "why": why})
             raise ValidationError(why)
         registered = self._principals.get(approver.principal_id)
         if registered is None or registered != approver:
@@ -2484,6 +3028,7 @@ class Kernel:
         if not verify_ed25519(approver.public_key_ed25519, message,
                               approver_signature_hex):
             refuse("maturation signature invalid for approver (Q-01)")
+        _sig_verified[0] = True
         sig_hash = hashlib.sha256(
             bytes.fromhex(approver_signature_hex)).hexdigest()
         # M-05 atomicity: pre-validate EVERYTHING that _advance can
@@ -2571,6 +3116,16 @@ class Kernel:
         Single-use nonces consumed in the store before a persist
         failure stay consumed: fail-safe, never a replay window."""
         with self._registry_lock:
+            if self.state_store is None:
+                # Stage 4: no durable store means _persist cannot
+                # refuse, so the rollback snapshot (O(registry) per
+                # mutation, O(n^2) over a grant stream) is pure
+                # waste.  Mutation-raises behaviour is unchanged.
+                self._tx_local.defer = True
+                try:
+                    return fn()
+                finally:
+                    self._tx_local.defer = False
             saved_snapshot = self._snapshot()
             saved_entries = list(self.audit.entries)
             saved_learning = self.learning.snapshot()
@@ -2629,6 +3184,14 @@ class Kernel:
             "principal", principal_id,
             admin_signature_hex=admin_signature_hex))
 
+    def revoke_identity_registrar(self, public_key_hex: str, *,
+                                  admin_signature_hex=None):
+        self._require_writer("identity registrar revocation")
+        return self._transact(lambda:
+            self._revoke_identity_registrar_impl(
+                public_key_hex,
+                admin_signature_hex=admin_signature_hex))
+
     def mature_capability(self, *args, **kwargs):
         self._require_writer("capability maturation")
         return self._transact(
@@ -2677,13 +3240,32 @@ class Kernel:
         """Create a fingerprint-bound approval (official path):
         audited and persisted, so it survives restart (C-02)."""
         self._require_writer("approval creation")
-        approval = self.approvals.approve(
-            effect, requester, approver, signature_hex=signature_hex)
+        try:
+            approval = self.approvals.approve(
+                effect, requester, approver,
+                signature_hex=signature_hex)
+        except Exception as e:
+            # C-01/H-02: a refused (e.g. unsigned) approval is
+            # audited WITHOUT attributing it to the claimed
+            # approver, who may never have signed anything.
+            self.audit.append(
+                "approval_refused", "unauthenticated",
+                {"effect": effect.effect_id,
+                 "claimed_approver_id":
+                     str(approver.principal_id)[:128],
+                 "claimed_requester_id":
+                     str(requester.principal_id)[:128],
+                 "authenticated": False, "why": str(e)[:256]})
+            raise
         self.audit.append(
             "approval_created", approver.principal_id,
             {"approval_id": approval.approval_id,
              "effect": effect.effect_id,
              "requester": requester.principal_id,
+             "approver_kind": approval.approver_kind,
+             "approver_operator_human_id":
+                 approval.approver_operator_human_id,
+             "attribution": approval.attribution,
              "effective_risk": approval.effective_risk})
         return approval
 
@@ -2719,6 +3301,8 @@ class Kernel:
         """Admin-signed binding of an adapter to the registered
         principal whose key may attest its unknown outcomes (H-01)."""
         self._require_writer("adapter binding")
+        principal_id = normalize_identity_id(
+            principal_id, "principal_id")
         if principal_id not in self._principals:
             raise ValidationError(
                 "adapter binding principal is not registered")
@@ -2825,7 +3409,7 @@ class Kernel:
         if not nonce or abs(time.time() - float(issued_at)) > 300:
             raise ValidationError(
                 "outcome recording requires a fresh nonce/issued_at")
-        if nonce in self._consumed_outcome_nonces:
+        if self._nonce_consumed(nonce):
             raise ValidationError(
                 "outcome nonce already consumed (replay refused)")
         if not signature_hex or not verify_ed25519(
@@ -2865,12 +3449,13 @@ class Kernel:
                 "requester may not label its own decision outcome; "
                 "ground truth must come from another principal "
                 "(R6 M-05)")
-        self._consume_nonce(nonce)
+        self._consume_nonce(nonce, subject=principal.principal_id,
+                            signature_hex=signature_hex)
         result = self.learning.record_later_outcome(decision_id, outcome)
         self.audit.append(
             "later_outcome_recorded", principal.principal_id,
             {"decision_id": decision_id, "outcome": outcome,
-             "correct": result["correct"]})
+             "correct": result["correct"], "outcome_nonce": nonce})
         step = self._maybe_propose_evolution()
         return {"outcome": result,
                 "evolution_proposal": (
@@ -2893,7 +3478,7 @@ class Kernel:
         if not nonce or abs(time.time() - float(issued_at)) > 300:
             raise ValidationError(
                 "evolution proposal requires a fresh nonce/issued_at")
-        if nonce in self._consumed_outcome_nonces:
+        if self._nonce_consumed(nonce):
             raise ValidationError("nonce already consumed (replay refused)")
         msg = canonical_json({
             "deployment_id": self.deployment_id,
@@ -2903,7 +3488,12 @@ class Kernel:
         if not signature_hex or not verify_ed25519(
                 principal.public_key_ed25519, msg, signature_hex):
             raise ValidationError("evolution proposal signature invalid")
-        self._consume_nonce(nonce)
+        self._consume_nonce(nonce, subject=principal.principal_id,
+                            signature_hex=signature_hex)
+        # H-01: chain-provable consumption even when no step results.
+        self.audit.append(
+            "evolution_propose_requested", principal.principal_id,
+            {"min_failures": min_failures, "outcome_nonce": nonce})
         step = self._maybe_propose_evolution(min_failures=min_failures)
         return {"evolution_proposal": (
             {"step_id": step.step_id, "record_id": step.record_id,
@@ -2942,7 +3532,7 @@ class Kernel:
         if not nonce or abs(time.time() - float(issued_at)) > 300:
             raise ValidationError(
                 "evolution activation requires a fresh nonce/issued_at")
-        if nonce in self._consumed_outcome_nonces:
+        if self._nonce_consumed(nonce):
             raise ValidationError("nonce already consumed (replay refused)")
         msg = canonical_json({
             "deployment_id": self.deployment_id,
@@ -2954,7 +3544,8 @@ class Kernel:
                 not verify_ed25519(actor.public_key_ed25519, msg,
                                    signature_hex):
             raise ValidationError("evolution activation signature invalid")
-        self._consume_nonce(nonce)
+        self._consume_nonce(nonce, subject=actor.principal_id,
+                            signature_hex=signature_hex)
         history = [dict(d) for d in self.learning.decisions.values()]
         self.evolution.apply(step, history)
         record = self.learning.records[step.record_id]
@@ -2962,7 +3553,7 @@ class Kernel:
             "evolution_applied", actor.principal_id,
             {"step_id": step.step_id, "record_id": step.record_id,
              "operation": record.operation,
-             "replay": record.replay})
+             "replay": record.replay, "outcome_nonce": nonce})
         return {"step_id": step.step_id, "record_id": step.record_id,
                 "status": step.status, "operation": record.operation,
                 "replay": record.replay}
@@ -2989,7 +3580,7 @@ class Kernel:
         if not nonce or abs(time.time() - float(issued_at)) > 300:
             raise ValidationError(
                 "shell mutation requires a fresh nonce/issued_at")
-        if nonce in self._consumed_outcome_nonces:
+        if self._nonce_consumed(nonce):
             raise ValidationError("nonce already consumed (replay refused)")
         if not actor.public_key_ed25519 or not signature_hex or \
                 not verify_ed25519(
@@ -3000,7 +3591,8 @@ class Kernel:
                         issued_at=issued_at),
                     signature_hex):
             raise ValidationError("shell mutation signature invalid")
-        self._consume_nonce(nonce)
+        self._consume_nonce(nonce, subject=actor.principal_id,
+                            signature_hex=signature_hex)
         # Kernel already verified the attested-human signature over
         # this exact mutation; Shell re-proves the kernel fingerprint.
         mutation = self.shell.mutate(
@@ -3010,7 +3602,8 @@ class Kernel:
             "shell_mutated", actor.principal_id,
             {"from_context": mutation.from_context,
              "to_context": mutation.to_context,
-             "kernel_fingerprint": mutation.kernel_fingerprint_after})
+             "kernel_fingerprint": mutation.kernel_fingerprint_after,
+             "outcome_nonce": nonce})
         return {"from_context": mutation.from_context,
                 "to_context": mutation.to_context,
                 "environment": target.environment,
@@ -3032,6 +3625,7 @@ class Kernel:
         # (a truncated-but-consistent chain is not "ok").
         audit_ok = chain_ok and anchor_ok
         status = {"abi": self.abi, "kernel_fingerprint": self.fingerprint,
+                "kernel_process_pid": os.getpid(),
                 "kernel_lock_verified": self.kernel_lock_verified,
                 "kernel_lock_signature_verified":
                     self.kernel_lock_signature_verified,
@@ -3045,6 +3639,23 @@ class Kernel:
                 "authorities": len(self._authorities),
                 "admin_principal_id": self.admin_principal_id,
                 "bootstrap_complete": self.admin_principal_id is not None,
+                "identity_mode": self.identity_mode,
+                "identity_threshold": self.identity_threshold,
+                "identity_registrars":
+                    len(self._identity_registrars),
+                "identity_warning": (
+                    "development identity mode: a single admin "
+                    "attests human identities (1-of-1); declared "
+                    "development only, never the official default "
+                    "(S-02)"
+                    if self.identity_mode == "development" else
+                    "identity registrars not configured: human "
+                    "attestation is refused fail-closed until "
+                    "UAOXXX_IDENTITY_REGISTRARS_JSON + "
+                    "UAOXXX_IDENTITY_THRESHOLD (M>=2, N>=2) are "
+                    "set (S-02)"
+                    if self.identity_mode == "quorum_unconfigured"
+                    else None),
                 "deployment_id": self.deployment_id,
                 "deployment_id_source": self.deployment_id_source,
                 "deployment_id_warning": (

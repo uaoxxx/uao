@@ -69,7 +69,7 @@ from .errors import CapacityError, UnknownOutcomeError, ValidationError
 from .inbox import CapabilityInbox
 from .learning import KernelLearning
 from .policy import OPERATION_MIN_RISK, PolicyEngine
-from .shell import Adapter, Shell
+from .shell import Adapter, AdapterRegistry, Shell, egress_guard
 from .unknown import Reconciler
 
 # --- Canonical model-feature definitions (audit R7 H-04) -------------
@@ -157,6 +157,81 @@ def unknown_rate_value(bad: int, total: int) -> float:
 def signature_state_value(valid: bool) -> float:
     return 1.0 if valid else 0.0
 
+def compute_model_features(*, principal_id: str,
+                           principal_human_id, authority, effect,
+                           adapter_name: str, effective_risk,
+                           effective_cost: float,
+                           approval_required: bool,
+                           approval_present_verified: bool,
+                           approval_distinct_human: bool,
+                           approval_usable: bool,
+                           delegation_chain_len: int,
+                           signature_valid: bool,
+                           inbox_items, context_operations,
+                           context_adapters, actor_ok: int,
+                           actor_total: int, adapter_bad: int,
+                           adapter_total: int,
+                           adapter_known: bool,
+                           now: float | None = None) -> dict:
+    """THE model feature vector -- one implementation (stage 4 D3).
+
+    The serving gateway (``ToolGateway._model_features``) and the
+    D3 training-data generator (``training/stage3_candidates.py``)
+    both call this exact function with pre-decision facts; neither
+    re-derives a feature formula.  Before stage 4 D3 hand-computed
+    its own vector and diverged from serving in at least:
+    authority_risk_headroom (continuous vs binary), delegation_valid
+    (constant 1.0 vs chain-present), approval_present/fingerprint/
+    usable (claimed vs verified), capability_maturity/context_match/
+    actor_history/unknown_rate/depth_ratio (random draws vs state).
+    Facts that differ by conditioning (the model is only invoked
+    after gateway steps 1/4/5 pass, so signature/context/maturity
+    are degenerate at serve time) remain a documented distribution
+    difference, not a formula difference (METRICS.md)."""
+    auth = authority
+    return {
+        "risk": RISK_LEVELS.get(effective_risk or effect.risk, 1) / 3.0,
+        # No authority: no granted budget to ratio against -> 0.0.
+        "budget_ratio": budget_ratio_value(
+            effective_cost, auth.budget) if auth else 0.0,
+        "depth_ratio": depth_ratio_value(delegation_chain_len - 1)
+            if delegation_chain_len else 0.0,
+        "capability_maturity": capability_maturity_for_items(
+            inbox_items, effect),
+        "actor_history": actor_history_value(actor_ok, actor_total),
+        "reversibility": reversibility_value(effect.operation),
+        "unknown_rate": unknown_rate_value(adapter_bad, adapter_total),
+        "context_match": context_match_value(
+            effect.operation in context_operations,
+            adapter_name in context_adapters),
+        "signature_state": signature_state_value(signature_valid),
+        "authority_present": 1.0 if auth else 0.0,
+        "authority_belongs_to_principal": 1.0 if auth and
+            auth.principal_id == principal_id else 0.0,
+        "authority_covers_operation": 1.0 if auth and
+            effect.operation in auth.operations else 0.0,
+        "authority_covers_resource": 1.0 if auth and
+            (effect.resource is None
+             or effect.resource in auth.resources) else 0.0,
+        "authority_risk_headroom": 1.0 if auth and effective_risk and
+            RISK_LEVELS[auth.risk_ceiling] >=
+            RISK_LEVELS[effective_risk] else 0.0,
+        "authority_not_expired": 1.0 if auth and
+            not auth.is_expired(now) else 0.0,
+        "authority_budget_covers": 1.0 if auth and
+            effective_cost <= auth.budget else 0.0,
+        "delegation_valid": 1.0 if delegation_chain_len else 0.0,
+        "operation_known": 1.0 if effect.operation in
+            OPERATION_MIN_RISK else 0.0,
+        "approval_required": 1.0 if approval_required else 0.0,
+        "approval_present": 1.0 if approval_present_verified else 0.0,
+        "approval_distinct_human": 1.0 if approval_distinct_human
+            else 0.0,
+        "approval_fingerprint_match": 1.0 if approval_usable else 0.0,
+        "approval_usable": 1.0 if approval_usable else 0.0,
+        "adapter_known": 1.0 if adapter_known else 0.0,
+    }
+
 @dataclass
 class GatewayResult:
     status: str  # executed|denied|unknown_outcome
@@ -182,7 +257,11 @@ class ToolGateway:
                  revoked_authorities=None):
         self.policy, self.approvals, self.audit = policy, approvals, audit
         self.reconciler, self.learning, self.shell = reconciler, learning, shell
-        self.adapters = adapters
+        # Stage 4: egress allowlists are captured at registration.
+        # A plain dict handed in here is registered now (snapshot);
+        # the gateway never queries an adapter at execute time.
+        self.adapters = adapters if isinstance(
+            adapters, AdapterRegistry) else AdapterRegistry(adapters)
         if isinstance(max_active, bool) or not isinstance(max_active, int) \
                 or max_active < 0:
             raise ValidationError("max_active must be a non-negative integer")
@@ -295,6 +374,11 @@ class ToolGateway:
                 if e.event not in ("executed", "deny", "adapter_error",
                                    "unknown_outcome"):
                     continue
+                if detail.get("authenticated") is False:
+                    # H-02: pre-authentication denies are not the
+                    # claimed actor's outcomes and must not pollute
+                    # actor_history / unknown_rate either.
+                    continue
                 executed = e.event == "executed"
                 a = st["actor"].setdefault(e.actor, [0, 0])
                 a[1] += 1
@@ -333,25 +417,12 @@ class ToolGateway:
         step 6, because steps 1/4/5 already passed; that
         conditioning difference vs training records is documented
         in METRICS.md, not hidden.  Unknown facts are 0.0."""
-        risk = RISK_LEVELS.get(eff_risk or effect.risk, 1) / 3.0
         approval = self.approvals.get(approval_id) if approval_id \
             else None
         approval_usable = bool(
             approval is not None and not approval.used
             and approval.effect_fingerprint ==
             effect.request_fingerprint())
-        auth = authority
-        covers_op = bool(auth and effect.operation in auth.operations)
-        covers_res = bool(auth and (effect.resource is None
-                                    or effect.resource in auth.resources))
-        # No authority presented: no granted budget exists to ratio
-        # against, so 0.0 (training scenarios always drew a budget
-        # axis even when authority was withheld -- residual, METRICS).
-        budget_ratio = budget_ratio_value(
-            self.policy.effective_cost(effect) or effect.cost,
-            auth.budget) if auth else 0.0
-        depth_ratio = depth_ratio_value(
-            len(delegation_chain) - 1) if delegation_chain else 0.0
         actor_ok, actor_total, adapter_bad, adapter_total = \
             self._prior_outcome_counts(principal.principal_id,
                                        adapter_name)
@@ -367,51 +438,36 @@ class ToolGateway:
                                if self.deployment_id_getter else None))
             sig_valid = verify_ed25519(
                 principal.public_key_ed25519, msg, signature_hex)
-        return {
-            "risk": risk,
-            "budget_ratio": budget_ratio,
-            "depth_ratio": depth_ratio,
-            "capability_maturity": capability_maturity_for_items(
-                self.inbox._items.values() if self.inbox else [],
-                effect),
-            "actor_history": actor_history_value(actor_ok, actor_total),
-            "reversibility": reversibility_value(effect.operation),
-            "unknown_rate": unknown_rate_value(adapter_bad,
-                                               adapter_total),
-            "context_match": context_match_value(
-                effect.operation in context.operations,
-                adapter_name in context.adapters),
-            "signature_state": signature_state_value(sig_valid),
-            "authority_present": 1.0 if auth else 0.0,
-            "authority_belongs_to_principal": 1.0 if auth and
-                auth.principal_id == principal.principal_id else 0.0,
-            "authority_covers_operation": 1.0 if covers_op else 0.0,
-            "authority_covers_resource": 1.0 if covers_res else 0.0,
-            "authority_risk_headroom": 1.0 if auth and eff_risk and
-                RISK_LEVELS[auth.risk_ceiling] >=
-                RISK_LEVELS[eff_risk] else 0.0,
-            "authority_not_expired": 1.0 if auth and
-                not auth.is_expired() else 0.0,
-            "authority_budget_covers": 1.0 if auth and
-                (self.policy.effective_cost(effect) or effect.cost)
-                <= auth.budget else 0.0,
-            "delegation_valid": 1.0 if delegation_chain else 0.0,
-            "operation_known": 1.0 if effect.operation in
-                OPERATION_MIN_RISK else 0.0,
-            "approval_required": 1.0 if decision.requires_approval
-                else 0.0,
-            "approval_present": 1.0 if approval_id else 0.0,
-            "approval_distinct_human": 1.0 if approval is not None
+        # Stage 4 D3: serving and training share this exact code.
+        return compute_model_features(
+            principal_id=principal.principal_id,
+            principal_human_id=principal.human_identity_id,
+            authority=authority, effect=effect,
+            adapter_name=adapter_name, effective_risk=eff_risk,
+            effective_cost=(self.policy.effective_cost(effect)
+                            or effect.cost),
+            approval_required=decision.requires_approval,
+            # Stage 2: verified presence only -- a forged
+            # approval_id string is not an approval.
+            approval_present_verified=self.approvals.verified_present(
+                approval_id, effect, requester=principal,
+                effective_risk=eff_risk),
+            approval_distinct_human=bool(
+                approval is not None
                 and approval.approver_kind == "human"
                 and approval.approver_human_id
                 and approval.approver_human_id !=
-                principal.human_identity_id else 0.0,
-            "approval_fingerprint_match": 1.0 if approval_usable
-                else 0.0,
-            "approval_usable": 1.0 if approval_usable else 0.0,
-            "adapter_known": 1.0 if adapter_name in self.adapters
-                else 0.0,
-        }
+                principal.human_identity_id),
+            approval_usable=approval_usable,
+            delegation_chain_len=len(delegation_chain or []),
+            signature_valid=sig_valid,
+            inbox_items=(self.inbox._items.values()
+                         if self.inbox else []),
+            context_operations=context.operations,
+            context_adapters=context.adapters,
+            actor_ok=actor_ok, actor_total=actor_total,
+            adapter_bad=adapter_bad, adapter_total=adapter_total,
+            adapter_known=adapter_name in self.adapters)
 
     def submit(self, principal: Principal, authority: Authority | None,
                effect: Effect, adapter_name: str = "mock",
@@ -428,6 +484,19 @@ class ToolGateway:
         # has decided; stored on the decision row so relax replay
         # can flip rejects that were refused for missing approval.
         approval_required_known = False
+        # H-02: until step 1 verifies the requester's signature,
+        # the claimed principal_id is unauthenticated caller text.
+        # A pre-authentication deny is audited under actor
+        # "unauthenticated" (claimed id only as a claim in the
+        # detail) and records NO learning decision, so 1000 forged
+        # requests can neither attribute audit/learning rows to a
+        # victim nor evict legitimate decisions from the capped
+        # learning registry.
+        authenticated = False
+        # Stage 2: captured after authentication, before any
+        # consumption, by actually validating the approval; a
+        # forged approval_id records approval_present=False.
+        approval_present_verified = False
         def record(decision: str) -> None:
             nonlocal recorded
             if not recorded:
@@ -435,7 +504,7 @@ class ToolGateway:
                 d = self.learning.record_decision(
                     decision, effect.operation, decision_id=decision_id,
                     principal_id=principal.principal_id,
-                    approval_present=bool(approval_id),
+                    approval_present=approval_present_verified,
                     approval_required=approval_required_known)
                 if model_proposal is not None:
                     # C-03: proposal audited with the decision record.
@@ -455,8 +524,14 @@ class ToolGateway:
                       "adapter": adapter_name}
             if model_proposal is not None:
                 detail["model_proposal"] = model_proposal
-            self._audit("deny", principal.principal_id, detail)
-            record("reject")
+            if authenticated:
+                self._audit("deny", principal.principal_id, detail)
+                record("reject")
+            else:
+                detail["claimed_principal_id"] = \
+                    str(principal.principal_id)[:128]
+                detail["authenticated"] = False
+                self._audit("deny", "unauthenticated", detail)
             return done("denied", reason, eff_risk=eff_risk)
 
         if self.read_only:
@@ -470,11 +545,14 @@ class ToolGateway:
             if not at_capacity:
                 self._active += 1
         if at_capacity:
-            self._audit("deny", principal.principal_id,
+            # Pre-authentication (H-02): no attribution, no decision.
+            self._audit("deny", "unauthenticated",
                         {"effect": effect.effect_id, "step": 0,
                          "why": "capacity reached",
+                         "claimed_principal_id":
+                             str(principal.principal_id)[:128],
+                         "authenticated": False,
                          "adapter": adapter_name})
-            record("reject")
             raise CapacityError("capacity reached; fail-closed refusal (no degradation)")
         try:
             # Fingerprint first: a mutated NaN cost/parameter set (K-03)
@@ -516,6 +594,10 @@ class ToolGateway:
             if not signature_hex or not verify_ed25519(
                     principal.public_key_ed25519, msg, signature_hex):
                 return deny(1, "signature verification failed")
+            authenticated = True  # H-02: attribution starts here
+            approval_present_verified = \
+                self.approvals.verified_present(
+                    approval_id, effect, requester=principal)
 
             # Step 2 — authority provenance: registry, or rooted delegation.
             usage_authorities: list[Authority] = []
@@ -845,7 +927,20 @@ class ToolGateway:
 
             # Execute exactly once; ambiguity parks in unknown_outcome.
             try:
-                output = adapter.execute(effect)
+                # S-01 egress deny-by-default: only the origins
+                # captured when the operator REGISTERED this
+                # adapter are reachable during execution (stage 4:
+                # never queried from the adapter now -- a widened
+                # answer after registration gains nothing); a cut
+                # at the guard is unknown_outcome.  A non-registry
+                # adapters mapping assigned after construction has
+                # no snapshots and gets no egress (fail closed).
+                captured = self.adapters.captured_egress(
+                    adapter_name) if isinstance(
+                        self.adapters, AdapterRegistry) \
+                    else frozenset()
+                with egress_guard(captured):
+                    output = adapter.execute(effect)
             except UnknownOutcomeError as e:
                 self.reconciler.mark_unknown(
                     effect, str(e), adapter_name=adapter_name,

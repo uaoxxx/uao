@@ -189,6 +189,28 @@ class TestMeasurementsAndD3(unittest.TestCase):
             os.path.join(ROOT, "artifacts/stage3/latest")))
         src = read("training/stage3_candidates.py")
         self.assertNotIn("gateway.submit", src)
+        # Published dataset form: 12 text parts (single-file push
+        # returned HTTP 413). Reassembly must reproduce the exact
+        # bytes the report's dataset_sha256 was computed over, and a
+        # one-byte tamper must change the computed digest.
+        manifest = json.loads(read(
+            "artifacts/stage3/stage3_dataset_parts/MANIFEST.json"))
+        self.assertEqual(len(manifest["parts"]), 12)
+        blob = b""
+        for part in manifest["parts"]:
+            with open(os.path.join(ROOT, part["path"]), "rb") as f:
+                chunk = f.read()
+            self.assertEqual(len(chunk), part["bytes"])
+            self.assertEqual(
+                hashlib.sha256(chunk).hexdigest(), part["sha256"])
+            blob += chunk
+        self.assertEqual(len(blob), manifest["bytes"])
+        self.assertEqual(
+            hashlib.sha256(blob).hexdigest(), manifest["sha256"])
+        self.assertEqual(manifest["sha256"], report["dataset_sha256"])
+        tampered = bytes([blob[0] ^ 1]) + blob[1:]
+        self.assertNotEqual(
+            hashlib.sha256(tampered).hexdigest(), manifest["sha256"])
         self.assertNotIn("upload", src.split("No activation")[0]
                          .lower().replace("no hf upload", ""))
 

@@ -1,4 +1,4 @@
-"""kernel.lock: fingerprint of immutable kernel files + KERNEL_ABI,
+"""kernel.lock: fingerprint of the locked kernel files (not immutable: a tree writer can replace the pinned key and re-sign; see SECURITY.md) + KERNEL_ABI,
 plus the owner's Ed25519 signature over that lock
 (``kernel.lock.sig``, a separate file).
 

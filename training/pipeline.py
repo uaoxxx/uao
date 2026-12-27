@@ -14,7 +14,8 @@ import hashlib, json, os, shutil, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from uaoxxx.audit import AuditChain, ExternalAnchor  # noqa: E402
-from .data import (CONTAMINATION_WARNING, collect_seed,
+from .data import (CONTAMINATION_WARNING, HISTORICAL_DIGEST_RECORDS,
+                   HISTORICAL_DIGEST_SHA256, collect_seed,
                    golden_replay_cases, split, freeze_dataset, canonical,
                    historical_dataset_digest_reproduction)
 from .kernel_scenarios import collect_kernel_outcomes
@@ -574,12 +575,31 @@ def verify_published_bundle(out: str,
         # reproduce; the earlier contrary claim was wrong.
         nested = (hist.get("historical_digest_replaced_by_this_pointer")
                   or {})
-        expected_sha = nested.get("sha256") or hist.get("sha256")
-        expected_records = nested.get("records") or hist.get("records")
-        if os.path.isdir(dataset_dir) and expected_sha:
+        # Directive section 3: the comparison reference must not
+        # come from the unsigned pointer alone.  Expected values are
+        # the code constants (also carried in the SIGNED
+        # dataset/dataset_digest.json declaration, verified above);
+        # the pointer is only cross-checked against them, and a
+        # pointer that disagrees is a mismatch, not a new truth.
+        expected_sha = HISTORICAL_DIGEST_SHA256
+        expected_records = HISTORICAL_DIGEST_RECORDS
+        pointer_sha = nested.get("sha256") or hist.get("sha256")
+        pointer_records = nested.get("records") or hist.get("records")
+        if pointer_sha != expected_sha or \
+                pointer_records != expected_records:
+            mismatches.append({
+                "path": "manifests/dataset_digest.json",
+                "problem": "unsigned historical pointer disagrees "
+                           "with the code-pinned/signed historical "
+                           "digest reference (directive section 3)",
+                "expected": {"sha256": expected_sha,
+                             "records": expected_records},
+                "actual": {"sha256": pointer_sha,
+                           "records": pointer_records}})
+        if os.path.isdir(dataset_dir):
             repro = historical_dataset_digest_reproduction(
                 dataset_dir, expected_sha256=expected_sha,
-                expected_records=expected_records or 3320)
+                expected_records=expected_records)
         else:
             repro = {"reproducible_from_published_files": False,
                      "computed": False,

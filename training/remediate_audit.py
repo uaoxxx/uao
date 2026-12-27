@@ -49,7 +49,8 @@ from .evaluate import (balanced_accuracy, accuracy, feature_coverage,
                        replay_report, distinct_feature_vectors)
 from .models import LogisticModel
 from .pipeline import evaluate_promotion_gate, _sha256_bytes, _write
-from .signing import public_key_hex, sign
+from .signing import (PINNED_TRAINING_PUBLIC_KEY_HEX, public_key_hex,
+                      sign, verify_signature)
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 LATEST_CANDIDATE = "candidate-0004"
@@ -90,6 +91,138 @@ def _signed(obj: dict, key_path) -> dict:
     return obj
 
 
+def historical_signature_evidence(historical_obj: dict,
+                                  pinned_public_key_hex: str | None
+                                  = None) -> dict:
+    """L-19: COMPUTE signature_valid; never write it as a constant.
+
+    The evidence (signature + canonical signed message) is returned
+    alongside the computed value so anyone can recompute it from the
+    published files alone.  When the historical object carries no
+    signature in the published files -- the current pointer layout:
+    the original signed digest was replaced by an unsigned pointer
+    and its signature is not in any published file -- the computed
+    value is False with signature_present=False: unverifiable from
+    published files is declared, not asserted valid.  This also
+    removes the old contradiction where the pointer computed
+    signature_valid=false while the declaration asserted true for
+    the same object (directive section 3)."""
+    pinned = pinned_public_key_hex or PINNED_TRAINING_PUBLIC_KEY_HEX
+    sig = historical_obj.get("signature") \
+        if isinstance(historical_obj, dict) else None
+    if not isinstance(sig, dict) or not sig.get("signature_hex"):
+        return {
+            "signature_valid": False,
+            "signature_present": False,
+            "signature": None,
+            "signed_message_canonical_json": None,
+            "pinned_public_key_hex": pinned,
+            "verification": (
+                "computed: no signature for the historical digest "
+                "exists in the published files (the pointer that "
+                "replaced it carries none), so validity cannot be "
+                "recomputed from published files and is not "
+                "asserted; signature_valid=false means "
+                "unverifiable-from-published, measured, not a "
+                "hard-coded claim in either direction")}
+    body = {k: v for k, v in historical_obj.items()
+            if k != "signature"}
+    message = canonical(body)
+    return {
+        "signature_valid": verify_signature(
+            sig, message, pinned_public_key_hex=pinned),
+        "signature_present": True,
+        "signature": sig,
+        "signed_message_canonical_json": message.decode(),
+        "pinned_public_key_hex": pinned,
+        "verification": (
+            "computed: verify_signature(signature, canonical JSON "
+            "of the historical object without its signature field, "
+            "pinned key); recomputable from the signature and "
+            "signed_message_canonical_json published here")}
+
+
+# L-20: measured HF history.  The 3320-record digest lived in the
+# MODEL repo at manifests/dataset_digest.json; the dataset repo
+# never contained it in any revision.  The old location text
+# claimed the opposite and is corrected wherever generated.
+HISTORICAL_DIGEST_LOCATION = (
+    "model/manifests/dataset_digest.json in uaoxxx/model on HF "
+    "(the dataset repo uaoxxx/dataset never contained the "
+    "3320-record digest in any revision, measured from HF history; "
+    "L-20 correction)")
+
+
+def correct_historical_declaration(hf_root: str | None = None,
+                                   key_path: str | None = None) -> dict:
+    """Rewrite dataset/dataset_digest.json's historical declaration
+    with computed evidence (L-19) and the corrected location
+    (L-20), re-sign it, and refresh the published bundle signature
+    over the tree.  Local only; uploading to HF is a separate,
+    single, owner/parent step (directive 0.1).  Refuses to sign
+    with a non-pinned key."""
+    hf = hf_root or os.path.join(ROOT, "artifacts", "hf")
+    if public_key_hex(key_path) != PINNED_TRAINING_PUBLIC_KEY_HEX:
+        raise RuntimeError(
+            "refusing to re-sign with a non-pinned training key")
+    pointer = _load(os.path.join(
+        hf, "model", "manifests", "dataset_digest.json"))
+    # Evidence is computed on the raw published object exactly as
+    # published (merging the nested pointer fields would change the
+    # signed message and corrupt the computation).
+    evidence = historical_signature_evidence(pointer)
+    digest_path = os.path.join(hf, "dataset", "dataset_digest.json")
+    digest = _load(digest_path)
+    prev = digest["historical_declaration"][
+        "previous_signed_digest"]
+    prev["location"] = HISTORICAL_DIGEST_LOCATION
+    prev.update(evidence)
+    digest["historical_declaration"]["statement"] = (
+        "CORRECTION (audit v3 M-12): the previous 3320-record "
+        "digest DOES reproduce from the published dataset files "
+        "with the original sort-by-id algorithm (measured in "
+        "reproduction above); the earlier declaration that it "
+        "could not was wrong. It covers only that 3320-record "
+        "subset; this 6320-record digest remains the single "
+        "source of truth for the whole published dataset. "
+        "CORRECTION (L-19/L-20): signature_valid is computed, "
+        "not asserted -- the original signature is not in any "
+        "published file, so it is unverifiable from published "
+        "files (signature_present=false); and the digest lived "
+        "in the model repo, never in the dataset repo. History "
+        "was not silently rewritten.")
+    digest.pop("signature", None)
+    digest = _signed(digest, key_path)
+    _write(digest_path, digest)
+    # Refresh published bundle signature over the whole tree.
+    manifests = os.path.join(hf, "model", "manifests")
+    bundle_path = os.path.join(
+        manifests, "published_bundle_signature.json")
+    bundle = _load(bundle_path)
+    files = {}
+    for base, _dirs, names in os.walk(hf):
+        for name in sorted(names):
+            path = os.path.join(base, name)
+            rel = os.path.relpath(path, hf)
+            if rel == os.path.join(
+                    "model", "manifests",
+                    "published_bundle_signature.json"):
+                continue
+            with open(path, "rb") as f:
+                files[rel] = _sha256_bytes(f.read())
+    bundle["files"] = files
+    bundle["bundle_sha256"] = _sha256_bytes(canonical(
+        {"candidate": bundle.get("candidate"), "files": files}))
+    bundle["signature"] = sign(bundle["bundle_sha256"].encode(),
+                               key_path=key_path)
+    _write(bundle_path, bundle)
+    return {"signature_valid": evidence["signature_valid"],
+            "signature_present": evidence["signature_present"],
+            "location": HISTORICAL_DIGEST_LOCATION,
+            "bundle_files_covered": len(files),
+            "bundle_sha256": bundle["bundle_sha256"]}
+
+
 def remediate(hf_root: str | None = None,
               key_path: str | None = None) -> dict:
     hf = hf_root or os.path.join(ROOT, "artifacts", "hf")
@@ -105,8 +238,9 @@ def remediate(hf_root: str | None = None,
     threshold6 = _load(os.path.join(manifests, "threshold6_report.json"))
     thresholds = threshold6["adopted_thresholds"][
         "candidate_0004_margin_threshold"]
-    historical_digest = _load(os.path.join(manifests,
-                                           "dataset_digest.json"))
+    historical_digest_raw = _load(os.path.join(
+        manifests, "dataset_digest.json"))
+    historical_digest = historical_digest_raw
     _nested = (historical_digest.get(
         "historical_digest_replaced_by_this_pointer") or {})
     if _nested:
@@ -190,12 +324,11 @@ def remediate(hf_root: str | None = None,
         "generated_at": now_iso,
         "historical_declaration": {
             "previous_signed_digest": {
-                "location": "model/manifests/dataset_digest.json "
-                            "(and formerly dataset/dataset_digest.json "
-                            "on HF)",
+                "location": HISTORICAL_DIGEST_LOCATION,
                 "records": historical_digest.get("records"),
                 "sha256": historical_digest.get("sha256"),
-                "signature_valid": True,
+                # L-19: computed with recomputable evidence.
+                **historical_signature_evidence(historical_digest_raw),
                 "reproducible_from_published_files":
                     historical_repro[
                         "reproducible_from_published_files"],

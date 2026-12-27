@@ -69,7 +69,8 @@ from .errors import MutationError
 
 KERNEL_ABI = "uaoxxx-kernel-abi/1"
 KERNEL_FILES = ["__init__.py", "api.py", "approvals.py", "audit.py",
-                "categories.py", "cli.py", "client.py", "crypto.py",
+                "categories.py", "cli.py", "client.py", "contracts.py",
+                "crypto.py",
                 "delegation.py", "errors.py", "evolution.py", "gateway.py",
                 "inbox.py", "ipc.py", "kernel.py", "kernel_lock.py",
                 "learning.py", "models.py", "policy.py", "shell.py",

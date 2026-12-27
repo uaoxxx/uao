@@ -20,10 +20,18 @@ Security properties (adversarial audit):
         self-grant is gone.
   I-02  Replay: each (principal_id, nonce) is consumed exactly once,
         before dispatch, and ``issued_at`` must be fresh. Re-sending the
-        identical signed bytes is denied. Nonce state is in-memory per
-        SignedSubmitter instance: a server restart forgets consumed
-        nonces, but the freshness window bounds that exposure and the
-        kernel reconciler's idempotency registry is the backstop.
+        identical signed bytes is denied. With a durable kernel state
+        store the consumed transport nonce is also recorded there
+        (H-01) AND pinned in the audit chain
+        (``ipc_nonce_consumed``/``outcome_nonce``, persisted before
+        dispatch), so deleting the nonce row refuses boot (stage 2);
+        a restart inside the freshness window still refuses the
+        replay; without durable state the freshness window and the
+        kernel fingerprint registry bound the exposure (declared).
+  H-02  A deny before the request signature verifies is audited
+        under actor "unauthenticated" with the claimed principal_id
+        recorded only as a claim; attribution starts at signature
+        verification, exactly as in the gateway.
   I-04  cost must be a finite, non-negative JSON number. NaN/Infinity
         literals, "nan"/"inf" strings, bools and negatives are rejected
         before any authority/policy check.
@@ -40,7 +48,8 @@ authority rules. Note each transport instance keeps its own nonce set.
 from __future__ import annotations
 import hashlib, json, math, os, socket, threading, time, uuid
 from .categories import (Authority, Effect, RISK_LEVELS,
-                         canonical_json, request_signing_message)
+                         canonical_json, normalize_identity_id,
+                         request_signing_message)
 from .client import ActorKey, select_registered_authority
 from .crypto import verify_ed25519
 from .errors import CapacityError, CryptoError, UnknownOutcomeError
@@ -160,16 +169,25 @@ class SignedSubmitter:
 
     # -- audit best-effort: a denial must be auditable when possible, but a
     #    broken audit sink must not turn a denial into an execution.
-    def _audit_deny(self, actor: str, why: str, effect_id: str | None = None):
+    def _audit_deny(self, actor: str, why: str, effect_id: str | None = None,
+                    authenticated: bool = False):
+        # H-02: pre-authentication, `actor` is claimed caller text.
+        detail = {"effect": effect_id, "step": "transport", "why": why}
+        if authenticated:
+            audit_actor = actor or "unknown"
+        else:
+            audit_actor = "unauthenticated"
+            detail["claimed_principal_id"] = str(actor)[:128]
+            detail["authenticated"] = False
         try:
-            self.kernel.audit.append("deny", actor or "unknown",
-                                     {"effect": effect_id, "step": "transport",
-                                      "why": why})
+            self.kernel.audit.append("deny", audit_actor, detail)
         except Exception:
             pass
 
-    def _deny(self, actor: str, why: str, effect_id: str | None = None) -> dict:
-        self._audit_deny(actor, why, effect_id)
+    def _deny(self, actor: str, why: str, effect_id: str | None = None,
+              authenticated: bool = False) -> dict:
+        self._audit_deny(actor, why, effect_id,
+                         authenticated=authenticated)
         return {"status": "denied", "reason": why, "effect_id": effect_id,
                 "output": None}
 
@@ -199,6 +217,35 @@ class SignedSubmitter:
                 return False  # this principal only; others unaffected
             if len(self._seen_nonces) >= MAX_NONCES:
                 return False  # fail closed rather than forget consumed nonces
+            # H-01: durable record first (when configured), so the
+            # consumed transport nonce survives restart; a replay
+            # after restart is refused by the store even though this
+            # instance's in-memory set is empty.
+            store = getattr(self.kernel, "state_store", None)
+            if store is not None:
+                transport_nonce = f"ipc:{principal_id}:{nonce}"
+                if not store.consume_outcome_nonce(
+                        transport_nonce, f"ipc:{principal_id}", "",
+                        now):
+                    return False
+                # Stage 2 reviewer break: pin the consumed
+                # transport nonce in the audit chain and persist
+                # BEFORE dispatch.  Deleting its row from
+                # consumed_outcome_nonces is then detected by
+                # store.verify_consumption_against_chain at boot
+                # (outcome_nonce detail), which refuses startup --
+                # previously the row could be deleted undetected
+                # and the signed request replayed after restart
+                # inside the freshness window.  A pin/persist
+                # failure fails closed (nonce stays consumed).
+                try:
+                    self.kernel.audit.append(
+                        "ipc_nonce_consumed", principal_id,
+                        {"outcome_nonce": transport_nonce,
+                         "transport": "signed_submit"})
+                    self.kernel.persist_now()
+                except Exception:
+                    return False
             self._seen_nonces[key] = now
             self._nonce_counts[principal_id] = \
                 self._nonce_counts.get(principal_id, 0) + 1
@@ -225,6 +272,15 @@ class SignedSubmitter:
         if not isinstance(principal_id, str) or not principal_id:
             return self._deny(actor, "principal_id must be a non-empty string")
         principals = getattr(self.kernel, "principals", None) or {}
+        try:
+            # Stage 4: spelling variants are one identity; the
+            # canonical id keys lookup, nonce consumption, audit
+            # attribution and the effect from here on.  The signed
+            # body is verified exactly as presented below.
+            principal_id = normalize_identity_id(
+                principal_id, "principal_id")
+        except Exception:
+            return self._deny(actor, "principal_id is not a valid identity id")
         principal = principals.get(principal_id)
         if principal is None:
             return self._deny(principal_id, "unknown principal (not registered in kernel)")
@@ -240,20 +296,20 @@ class SignedSubmitter:
         # Field validation (all fields are authenticated at this point).
         adapter = req.get("adapter", "mock")
         if not isinstance(adapter, str) or not adapter:
-            return self._deny(principal_id, "adapter must be a non-empty string")
+            return self._deny(principal_id, "adapter must be a non-empty string", authenticated=True)
         nonce = req.get("nonce")
         if not isinstance(nonce, str) or not nonce:
-            return self._deny(principal_id, "nonce required (replay protection)")
+            return self._deny(principal_id, "nonce required (replay protection)", authenticated=True)
         issued_at = req.get("issued_at")
         if (isinstance(issued_at, bool) or not isinstance(issued_at, (int, float))
                 or not math.isfinite(issued_at)):
-            return self._deny(principal_id, "issued_at must be a finite number")
+            return self._deny(principal_id, "issued_at must be a finite number", authenticated=True)
         now = time.time()
         if abs(now - float(issued_at)) > self.freshness_window:
-            return self._deny(principal_id, "stale request (outside freshness window)")
+            return self._deny(principal_id, "stale request (outside freshness window)", authenticated=True)
         e = req.get("effect")
         if not isinstance(e, dict):
-            return self._deny(principal_id, "effect must be an object")
+            return self._deny(principal_id, "effect must be an object", authenticated=True)
         effect_id = e.get("effect_id")
         operation = e.get("operation")
         resource = e.get("resource")
@@ -262,32 +318,33 @@ class SignedSubmitter:
         idempotency_key = e.get("idempotency_key")
         cost = e.get("cost", 0)
         if not isinstance(effect_id, str) or not effect_id:
-            return self._deny(principal_id, "effect_id required")
+            return self._deny(principal_id, "effect_id required", authenticated=True)
         if not isinstance(operation, str) or not operation:
-            return self._deny(principal_id, "operation required", effect_id)
+            return self._deny(principal_id, "operation required", effect_id, authenticated=True)
         if resource is not None and not isinstance(resource, str):
-            return self._deny(principal_id, "resource must be a string or null", effect_id)
+            return self._deny(principal_id, "resource must be a string or null", effect_id, authenticated=True)
         if not isinstance(parameters, dict):
-            return self._deny(principal_id, "parameters must be an object", effect_id)
+            return self._deny(principal_id, "parameters must be an object", effect_id, authenticated=True)
         if risk not in RISK_LEVELS:
-            return self._deny(principal_id, f"unknown risk {risk!r}", effect_id)
+            return self._deny(principal_id, f"unknown risk {risk!r}", effect_id, authenticated=True)
         if not isinstance(idempotency_key, str) or not idempotency_key:
-            return self._deny(principal_id, "idempotency_key required", effect_id)
+            return self._deny(principal_id, "idempotency_key required", effect_id, authenticated=True)
         # I-04: finite numeric cost only; bool is an int subclass, reject it.
         if (isinstance(cost, bool) or not isinstance(cost, (int, float))
                 or not math.isfinite(cost) or cost < 0):
             return self._deny(principal_id,
-                              "cost must be a finite, non-negative number", effect_id)
+                              "cost must be a finite, non-negative number", effect_id,
+                              authenticated=True)
         approval_id = req.get("approval_id")
         if approval_id is not None and not isinstance(approval_id, str):
-            return self._deny(principal_id, "approval_id must be a string", effect_id)
+            return self._deny(principal_id, "approval_id must be a string", effect_id, authenticated=True)
         effect_signature = req.get("effect_signature")
         if effect_signature is not None and not isinstance(effect_signature, str):
-            return self._deny(principal_id, "effect_signature must be a string", effect_id)
+            return self._deny(principal_id, "effect_signature must be a string", effect_id, authenticated=True)
         # I-02: consume the nonce before dispatch, exactly once.
         if not self._consume_nonce(principal_id, nonce, now):
             return self._deny(principal_id, "replayed nonce (request already consumed)",
-                              effect_id)
+                              effect_id, authenticated=True)
         # M-13: delegation chain over the transport.  The gateway
         # verifies root registration, attenuation and every parent
         # link signature; transport only parses shapes.
@@ -299,20 +356,20 @@ class SignedSubmitter:
                     or len(raw_chain) > 32:
                 return self._deny(principal_id,
                                   "delegation_chain must be a "
-                                  "non-empty list (max 32)", effect_id)
+                                  "non-empty list (max 32)", effect_id, authenticated=True)
             try:
                 delegation_chain = [authority_from_dict(r)
                                     for r in raw_chain]
             except Exception as e:
                 return self._deny(principal_id,
                                   f"malformed delegation_chain: {e}",
-                                  effect_id)
+                                  effect_id, authenticated=True)
             delegation_signatures = req.get("delegation_signatures")
             if not isinstance(delegation_signatures, list) or not all(
                     isinstance(x, str) for x in delegation_signatures):
                 return self._deny(principal_id,
                                   "delegation_signatures must be a "
-                                  "list of hex strings", effect_id)
+                                  "list of hex strings", effect_id, authenticated=True)
         # I-01: only a kernel-registered authority; never mint one here.
         if delegation_chain:
             authority = delegation_chain[-1]
@@ -324,11 +381,11 @@ class SignedSubmitter:
             return self._deny(
                 principal_id,
                 "no authority registered in kernel for principal (fail closed)",
-                effect_id)
+                effect_id, authenticated=True)
         capability_id = e.get("capability_id")
         if capability_id is not None and not isinstance(capability_id, str):
             return self._deny(principal_id, "capability_id must be a string",
-                              effect_id)
+                              effect_id, authenticated=True)
         effect = Effect(effect_id, operation, principal_id, resource, parameters,
                         float(cost), risk, idempotency_key,
                         capability_id=capability_id)
@@ -339,7 +396,7 @@ class SignedSubmitter:
                 delegation_chain=delegation_chain,
                 delegation_signatures=delegation_signatures)
         except CapacityError as exc:
-            return self._deny(principal_id, f"capacity: {exc}", effect_id)
+            return self._deny(principal_id, f"capacity: {exc}", effect_id, authenticated=True)
         except UnknownOutcomeError as exc:
             # e.g. retry of an unreconciled unknown_outcome: say so honestly.
             return {"status": "unknown_outcome", "reason": str(exc),
@@ -520,3 +577,256 @@ class KernelClient:
 def request_fingerprint(req: dict) -> str:
     return hashlib.sha256(canonical_json(
         {k: v for k, v in req.items() if k != "signature"})).hexdigest()
+
+# --- Kernel-process RPC (directive stage 2, S-01) -------------------
+# The official serve path runs the kernel in a SEPARATE process.
+# The HTTP process is a proxy: it holds no Kernel object, no
+# registries, no audit chain and no adapter state; every API call
+# crosses this Unix-socket RPC.  Frames are HMAC-SHA256 signed with
+# a per-boot secret generated by the parent and passed only to the
+# kernel child via its environment, carry a single-use nonce and a
+# freshness window, and responses are HMAC-bound to the request
+# nonce.  Inner end-user/admin Ed25519 signatures are still verified
+# inside the kernel process exactly as before -- the RPC HMAC only
+# authenticates the proxy<->kernel channel so another local process
+# cannot bypass the HTTP token by speaking to the socket directly.
+# Declared limit: a same-uid local attacker can read the socket
+# (0600) and child environment; separation here is memory/parser/
+# crash isolation between HTTP and kernel, not a same-uid boundary.
+import hashlib as _hashlib
+import hmac as _hmac
+
+RPC_FRESHNESS_SECONDS = 60.0
+MAX_RPC_RESPONSE_BYTES = 4 << 20
+
+
+class KernelRPCError(RuntimeError):
+    """RPC frame invalid (HMAC/nonce/shape): fail closed."""
+
+
+class KernelRPCUnavailable(KernelRPCError):
+    """Kernel process unreachable/cut mid-call: outcome unknown."""
+
+
+def _rpc_hmac(secret: bytes, body: dict) -> str:
+    return _hmac.new(secret, canonical_json(body),
+                     _hashlib.sha256).hexdigest()
+
+
+def _rpc_secret_bytes(secret) -> bytes:
+    raw = secret.encode() if isinstance(secret, str) else bytes(secret)
+    if len(raw) < 32:
+        raise ValueError(
+            "kernel RPC secret must be at least 32 bytes (S-01)")
+    return raw
+
+
+class KernelRPCServer:
+    """Unix-socket RPC server living in the kernel process.
+
+    ``handler(path, req) -> (code, result_dict)`` is api.make_dispatch
+    bound to the real kernel; this class only authenticates frames."""
+
+    def __init__(self, socket_path: str, secret,
+                 handler, connection_timeout: float = 30.0,
+                 max_connections: int = 64):
+        self.socket_path = socket_path
+        self._secret = _rpc_secret_bytes(secret)
+        self.handler = handler
+        self.connection_timeout = connection_timeout
+        self._slots = threading.BoundedSemaphore(max_connections)
+        self._seen_nonces: dict[str, float] = {}
+        self._nonce_lock = threading.Lock()
+        self._srv = None
+        self._thread = None
+        self._stop = threading.Event()
+
+    def start(self):
+        if os.path.exists(self.socket_path):
+            import stat as _stat
+            if not _stat.S_ISSOCK(os.lstat(self.socket_path).st_mode):
+                raise OSError(
+                    f"refusing to unlink non-socket path "
+                    f"{self.socket_path!r}")
+            os.unlink(self.socket_path)
+        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        old_umask = os.umask(0o177)
+        try:
+            self._srv.bind(self.socket_path)
+        finally:
+            os.umask(old_umask)
+        try:
+            os.chmod(self.socket_path, 0o600)
+        except OSError:
+            self._srv.close(); self._srv = None
+            raise
+        self._srv.listen(64)
+        self._srv.settimeout(0.2)
+        self._thread = threading.Thread(
+            target=self._serve, daemon=True, name="uaoxxx-kernel-rpc")
+        self._thread.start()
+
+    def _serve(self):
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                if self._stop.is_set():
+                    break
+                continue
+            if not self._slots.acquire(blocking=False):
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+                continue
+            threading.Thread(target=self._serve_conn, args=(conn,),
+                             daemon=True,
+                             name="uaoxxx-kernel-rpc-conn").start()
+
+    def _serve_conn(self, conn):
+        try:
+            conn.settimeout(self.connection_timeout)
+            data = b""
+            while not data.endswith(b"\n") and \
+                    len(data) <= MAX_REQUEST_BYTES:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+            if not data.strip():
+                return
+            code, result, nonce = self._handle(data)
+            body = {"code": code, "result": result, "nonce": nonce}
+            frame = dict(body, hmac=_rpc_hmac(self._secret, body))
+            conn.sendall(json.dumps(frame).encode() + b"\n")
+        except (BrokenPipeError, ConnectionResetError,
+                socket.timeout, OSError):
+            pass
+        except Exception:
+            pass
+        finally:
+            self._slots.release()
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+    def _handle(self, raw: bytes):
+        try:
+            frame = parse_request_json(raw)
+        except Exception as e:
+            return 400, {"status": "denied",
+                         "reason": f"malformed RPC frame: {e}"}, None
+        mac = frame.pop("hmac", None)
+        nonce = frame.get("nonce")
+        if not isinstance(mac, str) or not _hmac.compare_digest(
+                mac, _rpc_hmac(self._secret, frame)):
+            # Unauthenticated frame: no dispatch, no detail leak.
+            return 401, {"status": "denied",
+                         "reason": "kernel RPC authentication "
+                                   "failed (S-01)"}, nonce
+        path, req = frame.get("path"), frame.get("req")
+        issued_at = frame.get("issued_at")
+        if frame.get("v") != 1 or not isinstance(path, str) or \
+                not isinstance(req, dict) or \
+                not isinstance(nonce, str) or not nonce or \
+                isinstance(issued_at, bool) or \
+                not isinstance(issued_at, (int, float)) or \
+                abs(time.time() - float(issued_at)) > \
+                RPC_FRESHNESS_SECONDS:
+            return 400, {"status": "denied",
+                         "reason": "malformed/stale kernel RPC "
+                                   "frame (S-01)"}, nonce
+        now = time.time()
+        with self._nonce_lock:
+            self._seen_nonces = {
+                n: t for n, t in self._seen_nonces.items()
+                if now - t <= RPC_FRESHNESS_SECONDS}
+            if nonce in self._seen_nonces:
+                return 409, {"status": "denied",
+                             "reason": "kernel RPC nonce replay "
+                                       "refused (S-01)"}, nonce
+            self._seen_nonces[nonce] = now
+        from .errors import UaoxxxError
+        try:
+            code, result = self.handler(path, req)
+        except (UaoxxxError, ValueError, KeyError, TypeError) as e:
+            return 403, {"status": "denied", "reason": str(e)}, nonce
+        except Exception:
+            return 500, {"status": "error",
+                         "reason": "internal error (fail closed)"}, nonce
+        return code, result, nonce
+
+    def stop(self):
+        self._stop.set()
+        if self._srv:
+            try:
+                self._srv.close()
+            except OSError:
+                pass
+        if self._thread:
+            self._thread.join(timeout=3)
+        if os.path.exists(self.socket_path):
+            os.unlink(self.socket_path)
+
+
+class KernelRPCClient:
+    """Proxy-side RPC client; holds no kernel state (S-01)."""
+
+    def __init__(self, socket_path: str, secret,
+                 timeout: float = 30.0):
+        self.socket_path = socket_path
+        self._secret = _rpc_secret_bytes(secret)
+        self.timeout = timeout
+
+    def call(self, path: str, req: dict):
+        nonce = uuid.uuid4().hex
+        body = {"v": 1, "path": path, "req": req, "nonce": nonce,
+                "issued_at": time.time()}
+        frame = dict(body, hmac=_rpc_hmac(self._secret, body))
+        try:
+            with socket.socket(socket.AF_UNIX,
+                               socket.SOCK_STREAM) as s:
+                s.settimeout(self.timeout)
+                s.connect(self.socket_path)
+                s.sendall(json.dumps(frame).encode() + b"\n")
+                data = b""
+                while not data.endswith(b"\n") and \
+                        len(data) <= MAX_RPC_RESPONSE_BYTES:
+                    chunk = s.recv(65536)
+                    if not chunk:
+                        break
+                    data += chunk
+        except OSError as e:
+            raise KernelRPCUnavailable(
+                f"kernel process unavailable ({e}); outcome "
+                "unknown (S-01)") from e
+        if not data.strip():
+            raise KernelRPCUnavailable(
+                "kernel process cut the RPC connection; outcome "
+                "unknown (S-01)")
+        try:
+            resp = parse_request_json(data)
+        except Exception as e:
+            raise KernelRPCError(
+                f"malformed kernel RPC response (S-01): {e}") from e
+        mac = resp.pop("hmac", None)
+        if not isinstance(mac, str) or not _hmac.compare_digest(
+                mac, _rpc_hmac(self._secret, resp)):
+            raise KernelRPCError(
+                "kernel RPC response HMAC invalid; refusing to "
+                "trust it (S-01)")
+        if resp.get("nonce") != nonce:
+            raise KernelRPCError(
+                "kernel RPC response nonce mismatch (S-01)")
+        code, result = resp.get("code"), resp.get("result")
+        if not isinstance(code, int) or not isinstance(result, dict):
+            raise KernelRPCError(
+                "kernel RPC response shape invalid (S-01)")
+        if code == 401:
+            raise KernelRPCError(
+                "kernel RPC authentication failed (S-01)")
+        return code, result

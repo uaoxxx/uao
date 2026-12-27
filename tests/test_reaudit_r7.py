@@ -101,7 +101,12 @@ class TestN05RevokedKey(unittest.TestCase):
 
 
 class TestN04ParallelGuessing(unittest.TestCase):
-    def test_parallel_wrong_bounded_correct_never_locked(self):
+    def test_parallel_excess_429_without_evaluation(self):
+        # Second re-verification: the previous fix compared the
+        # token before the 429, so every request was evaluated
+        # (auditor: 300 guesses incl. the correct token answered
+        # in 0.20s, ~1460/s).  Now the slot is reserved BEFORE
+        # comparison and excess is refused unevaluated.
         k, *_ = make_kernel()
         with LiveServer(k) as live:
             start = time.time()
@@ -110,18 +115,25 @@ class TestN04ParallelGuessing(unittest.TestCase):
                     lambda i: live.get(token=f"wrong-{i}"),
                     range(100)))
             elapsed = time.time() - start
+            evaluated = live.srv.auth_evaluated_count()
             print(f"\nN-04 measured: 100 parallel wrong in "
                   f"{elapsed:.3f}s 401={codes.count(401)} "
-                  f"429={codes.count(429)} other="
-                  f"{len(codes) - codes.count(401) - codes.count(429)}")
-            # Evaluated 401s are slot-bounded (auditor measured
-            # 121 evaluated in 0.51s before the fix); the rest
-            # are fast 429s, and no worker sleeps for them.
-            self.assertLessEqual(codes.count(401), 25)
+                  f"429={codes.count(429)} evaluated={evaluated}")
+            # Only slot holders were compared; every 429 was
+            # refused before evaluation.
+            self.assertEqual(evaluated, codes.count(401))
+            self.assertLessEqual(evaluated, 25)
             self.assertGreaterEqual(codes.count(429), 50)
+            # The correct token is not permanently locked out:
+            # it may share a 429 under flood, but succeeds on
+            # retry once a slot frees.
             start = time.time()
-            self.assertEqual(live.get(), 200)
-            self.assertLess(time.time() - start, 1.0)
+            code = live.get()
+            while code == 429 and time.time() - start < 3.0:
+                time.sleep(0.1)
+                code = live.get()
+            self.assertEqual(code, 200)
+            self.assertLess(time.time() - start, 3.0)
 
 
 class TestN03ImmutableClaims(unittest.TestCase):

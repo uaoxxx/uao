@@ -457,13 +457,19 @@ def make_server(kernel: Kernel, token_hash_hex: str,
         return 404, {"error": "not found"}
 
     _auth_failures: dict[str, list[float]] = {}
-    # R7 re-verify N-04: per-source wrong-token slot reservation.
-    # Parallel guesses reserve successive slots, so the 401 rate
-    # per source is bounded by the delay schedule instead of by
-    # thread count; excess guesses get an immediate 429 rather
-    # than occupying a worker sleeping.  The correct token is
-    # checked first and never reserves a slot (no lockout).
+    # R7 re-verify N-04, second round: EVERY bearer attempt
+    # reserves a per-source rate slot BEFORE the token is
+    # compared.  Excess attempts get an immediate 429 without
+    # evaluation, so 429 no longer distinguishes a wrong guess
+    # from the correct token and the evaluated rate per source
+    # is bounded by the slot schedule, not by thread count.
+    # Tradeoff, stated plainly: under a guessing flood from the
+    # same source the correct token can also receive 429 (it is
+    # not evaluated either); it succeeds on retry once a slot
+    # frees (~1s), so there is delay, never permanent lockout.
+    _auth_attempts: dict[str, list[float]] = {}
     _auth_next_slot: dict[str, float] = {}
+    _auth_evaluated = [0]
     _auth_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -477,69 +483,69 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             pass
 
         def _auth_ok(self) -> bool:
-            # Re-audit N-06: the correct token is checked FIRST
-            # and always passes, with no delay.  Only
-            # presented-but-wrong bearer tokens count as guessing
-            # failures, missing headers do not count, and failure
-            # history can never block a correct token (trivially
-            # important behind NAT/reverse proxy where everyone
-            # shares one address).
-            # R7 M-06: a wrong token is additionally slowed by an
-            # increasing delay (first 3 failures in 60s free, then
-            # 5ms doubling to a 200ms cap).  The delay is paid
-            # only on the failure path, in this handler thread;
-            # a correct token never waits for it, so guessing
-            # cannot lock the legitimate holder out.  Honest
-            # R7 re-verify N-04: parallel guesses reserve
-            # successive per-source slots (401 rate bounded by
-            # the schedule, excess gets immediate 429, no
-            # sleeping worker).  Honest limit: a 429 still
-            # distinguishes a wrong guess from the correct
-            # token, so this bounds evaluated-401 rate and
-            # worker occupancy, not the existence of an oracle;
-            # the >=32-char token is the guessing defence.
+            # Missing/empty bearer is not an attempt: no slot, no
+            # evaluation, immediate 401.
             h = self.headers.get("Authorization", "")
-            if h.startswith("Bearer ") and h[7:] and \
-                    hmac.compare_digest(
-                        hashlib.sha256(h[7:].encode()).hexdigest(),
-                        token_hash_hex.lower()):
-                return True
-            if h.startswith("Bearer ") and h[7:]:
-                ip = self.client_address[0] \
-                    if self.client_address else "?"
-                now = time.time()
-                with _auth_lock:
-                    fails = [t for t in _auth_failures.get(ip, [])
-                             if now - t < 60]
-                    fails.append(now)
-                    _auth_failures[ip] = fails
-                    delay = 0.0
-                    if len(fails) > 3:
-                        delay = min(
-                            0.20,
-                            0.005 * 2 ** min(len(fails) - 4, 6))
-                    slot = max(now, _auth_next_slot.get(ip, 0.0))
-                    _auth_next_slot[ip] = slot + delay
-                    wait = slot - now
-                    if len(_auth_failures) > 1024:
-                        for stale in [k for k, v in
-                                      list(_auth_failures.items())
-                                      if not v or now - v[-1] >= 60]:
-                            del _auth_failures[stale]
-                            _auth_next_slot.pop(stale, None)
-                        while len(_auth_failures) > 1024:
-                            old_ip = next(iter(_auth_failures))
-                            del _auth_failures[old_ip]
-                            _auth_next_slot.pop(old_ip, None)
+            if not (h.startswith("Bearer ") and h[7:]):
+                return False
+            ip = self.client_address[0] \
+                if self.client_address else "?"
+            now = time.time()
+            with _auth_lock:
+                attempts = [t for t in _auth_attempts.get(ip, [])
+                            if now - t < 60]
+                # Spacing grows with recent reserved attempts:
+                # first 3 free, then 5ms doubling to a 200ms cap
+                # (sustained evaluated rate <= ~5/s per source).
+                spacing = 0.0
+                if len(attempts) >= 3:
+                    spacing = min(
+                        0.20,
+                        0.005 * 2 ** min(len(attempts) - 3, 6))
+                slot = max(now, _auth_next_slot.get(ip, 0.0))
+                wait = slot - now
                 if wait > 1.0:
-                    # Excess parallel guess: refuse fast (429 via
-                    # _unauthorized) instead of sleeping a worker.
+                    # Excess: 429 WITHOUT comparing the token.
+                    # Correct and wrong are indistinguishable
+                    # here, and nothing is reserved, so the
+                    # schedule does not extend under flood.
                     self._rate_limited = True
                     return False
-                if wait > 0:
-                    time.sleep(wait)
-                if delay:
-                    time.sleep(delay)
+                attempts.append(now)
+                _auth_attempts[ip] = attempts
+                _auth_next_slot[ip] = slot + spacing
+                if len(_auth_attempts) > 1024:
+                    for stale in [k for k, v in
+                                  list(_auth_attempts.items())
+                                  if not v or now - v[-1] >= 60]:
+                        del _auth_attempts[stale]
+                        _auth_next_slot.pop(stale, None)
+                        _auth_failures.pop(stale, None)
+                    while len(_auth_attempts) > 1024:
+                        old_ip = next(iter(_auth_attempts))
+                        del _auth_attempts[old_ip]
+                        _auth_next_slot.pop(old_ip, None)
+                        _auth_failures.pop(old_ip, None)
+            if wait > 0:
+                time.sleep(wait)
+            with _auth_lock:
+                _auth_evaluated[0] += 1
+            if hmac.compare_digest(
+                    hashlib.sha256(h[7:].encode()).hexdigest(),
+                    token_hash_hex.lower()):
+                # A correct token clears the attempt ramp so a
+                # legitimate holder is not throttled by its own
+                # history; reserved slots already handed out are
+                # not revoked.
+                with _auth_lock:
+                    _auth_attempts.pop(ip, None)
+                    _auth_failures.pop(ip, None)
+                return True
+            with _auth_lock:
+                fails = [t for t in _auth_failures.get(ip, [])
+                         if now - t < 60]
+                fails.append(now)
+                _auth_failures[ip] = fails
             return False
 
         def _send(self, code, body: bytes, content_type: str):
@@ -639,6 +645,9 @@ def make_server(kernel: Kernel, token_hash_hex: str,
     server = _APIServer((host, port), Handler)
     server.auth_failure_count = lambda: sum(
         len(v) for v in _auth_failures.values())
+    # Tokens actually compared (429 excess never reaches the
+    # comparison); exposed so tests can prove non-evaluation.
+    server.auth_evaluated_count = lambda: _auth_evaluated[0]
     return server
 
 

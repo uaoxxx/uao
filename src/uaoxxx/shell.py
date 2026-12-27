@@ -1,5 +1,7 @@
 """Shell: adapters, context/domain packs, shell learning, shell mutation.
 
+Egress is deny-by-default (stage 2 S-01): see egress_guard below.
+
 Adapters are honest local/mock implementations of each contract unless an
 explicit base URL is configured -- they do not claim a live external
 provider. Mutation reshapes the shell for an environment while proving
@@ -17,7 +19,8 @@ contract a configured endpoint must honour (4xx = not executed).
 No adapter ever retries or resends automatically.
 """
 from __future__ import annotations
-import http.client, json, os, socket, time, urllib.error, urllib.request, uuid
+import contextlib, http.client, json, os, socket, subprocess, threading
+import time, urllib.error, urllib.parse, urllib.request, uuid
 from dataclasses import dataclass, field
 from .categories import Effect, Principal, canonical_json
 from .crypto import verify_ed25519
@@ -31,10 +34,327 @@ class AdapterRejectedError(RuntimeError):
         super().__init__(f"endpoint rejected before execution: HTTP {status_code}"
                          + (f": {detail}" if detail else ""))
 
+# --- Egress deny-by-default (directive stage 2, S-01) ---------------
+# An adapter may open outbound connections ONLY to the exact origin
+# the operator configured for it (scheme+host+port captured at
+# construction).  Everything else -- a retargeted base_url, a direct
+# socket/urllib call from adapter code, DNS for another host, a
+# spawned subprocess -- is cut at the guard and surfaces as
+# UnknownOutcomeError (the dispatch intent is already durable, so
+# the outcome is unknown, never a clean denial and never a retry).
+# The gateway wraps every adapter.execute in egress_guard() with
+# the allowlist CAPTURED AT REGISTRATION (AdapterRegistry below),
+# never queried from the adapter at execute time: an adapter that
+# widens its answer after registration (mutated config, a timer, a
+# prior call) gains nothing (stage 4 reviewer attack 3).  DNS is
+# bound to the origin PORT, not just the host (attack 1): a lookup
+# for an allowed host on any other port -- or with no port -- is
+# cut, and only answers for the exact allowed port enter the
+# resolved set.  Process creation is cut on every stdlib path --
+# subprocess.Popen, os.system/popen, os.posix_spawn(p), the whole
+# os.spawn* family, os.exec* and os.fork/forkpty (attack 2) -- not
+# just Popen/system.  The guard is thread-local and inherited by
+# threads the adapter starts while it runs.  Declared limit:
+# hostile code already running
+# in-process can use pre-existing threads/processes or undo the
+# patches -- that is the in-process limit (SECURITY.md), closed by
+# process separation + OS egress policy, not claimed here.
+_egress_local = threading.local()
+_egress_installed = False
+_egress_install_lock = threading.Lock()
+
+
+def _origin_of(url: str):
+    """(scheme, host, port) for an http(s) URL, else None."""
+    try:
+        parts = urllib.parse.urlparse(url)
+        port = parts.port
+    except Exception:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    return (parts.scheme, parts.hostname.lower(),
+            port or (443 if parts.scheme == "https" else 80))
+
+
+def _egress_state():
+    return getattr(_egress_local, "state", None)
+
+
+def _egress_deny(what: str):
+    raise UnknownOutcomeError(
+        f"egress denied by guard: {what} is not an "
+        "operator-configured adapter origin (deny-by-default, "
+        "S-01); outcome unknown, no retry")
+
+
+def _check_destination(address, family=None):
+    state = _egress_state()
+    if state is None:
+        return
+    if family == socket.AF_UNIX or isinstance(address, (str, bytes)):
+        _egress_deny(f"unix socket {address!r}")
+    try:
+        host, port = address[0], address[1]
+    except Exception:
+        _egress_deny(f"destination {address!r}")
+    host = str(host).lower().strip("[]")
+    if (host, port) in state["allowed"] or \
+            (host, port) in state["resolved"]:
+        return
+    _egress_deny(f"{host}:{port}")
+
+
+def _install_egress_guard() -> None:
+    global _egress_installed
+    with _egress_install_lock:
+        if _egress_installed:
+            return
+        _egress_installed = True
+        orig_connect = socket.socket.connect
+        orig_connect_ex = socket.socket.connect_ex
+        orig_sendto = socket.socket.sendto
+        orig_create = socket.create_connection
+        orig_getaddrinfo = socket.getaddrinfo
+        orig_thread_start = threading.Thread.start
+        orig_popen = subprocess.Popen.__init__
+
+        def connect(self, address):
+            _check_destination(address, self.family)
+            return orig_connect(self, address)
+
+        def connect_ex(self, address):
+            _check_destination(address, self.family)
+            return orig_connect_ex(self, address)
+
+        def sendto(self, data, *args):
+            if args and isinstance(args[-1], tuple):
+                _check_destination(args[-1], self.family)
+            return orig_sendto(self, data, *args)
+
+        def create_connection(address, *a, **kw):
+            _check_destination(address)
+            return orig_create(address, *a, **kw)
+
+        def getaddrinfo(host, port, *a, **kw):
+            state = _egress_state()
+            bound_port = None
+            if state is not None:
+                # Stage 4 attack 1: DNS is bound to the origin
+                # port.  Host-only matching let an adapter allowed
+                # example:443 resolve example:22, record the answer
+                # in "resolved", and connect to the other port.
+                if host is None:
+                    _egress_deny("DNS lookup with no host")
+                h = str(host).lower().strip("[]")
+                if isinstance(port, bool) or port is None:
+                    _egress_deny(
+                        f"DNS lookup for {h} with no port (cannot "
+                        "bind to an origin port)")
+                if isinstance(port, int):
+                    bound_port = port
+                elif isinstance(port, str) and port.isdigit():
+                    bound_port = int(port)
+                elif isinstance(port, str):
+                    try:
+                        bound_port = socket.getservbyname(port)
+                    except OSError:
+                        _egress_deny(
+                            f"DNS lookup for {h} service {port!r}")
+                else:
+                    _egress_deny(f"DNS lookup for {h}:{port!r}")
+                if (h, bound_port) not in state["allowed"] and \
+                        (h, bound_port) not in state["resolved"]:
+                    _egress_deny(f"DNS lookup for {h}:{bound_port}")
+            result = orig_getaddrinfo(host, port, *a, **kw)
+            if state is not None:
+                for entry in result:
+                    sockaddr = entry[4]
+                    if isinstance(sockaddr, tuple) and \
+                            len(sockaddr) >= 2 and \
+                            sockaddr[1] == bound_port:
+                        state["resolved"].add(
+                            (str(sockaddr[0]).lower(), sockaddr[1]))
+            return result
+
+        def thread_start(self):
+            state = _egress_state()
+            if state is not None and not getattr(
+                    self, "_uaoxxx_egress_wrapped", False):
+                self._uaoxxx_egress_wrapped = True
+                orig_run = self.run
+
+                def run():
+                    _egress_local.state = {
+                        "allowed": set(state["allowed"]),
+                        "resolved": state["resolved"]}
+                    try:
+                        orig_run()
+                    finally:
+                        _egress_local.state = None
+
+                self.run = run
+            return orig_thread_start(self)
+
+        def popen_init(self, *a, **kw):
+            if _egress_state() is not None:
+                _egress_deny("subprocess spawn from adapter")
+            return orig_popen(self, *a, **kw)
+
+        socket.socket.connect = connect
+        socket.socket.connect_ex = connect_ex
+        socket.socket.sendto = sendto
+        socket.create_connection = create_connection
+        socket.getaddrinfo = getaddrinfo
+        threading.Thread.start = thread_start
+        subprocess.Popen.__init__ = popen_init
+        # Stage 4 attack 2: every other stdlib process-creation /
+        # image-replacement path is cut too -- posix_spawn(p) and
+        # spawn* bypassed Popen entirely, and fork/exec would shed
+        # the thread-local guard state in the child.
+        for _name in ("system", "popen", "posix_spawn",
+                      "posix_spawnp", "spawnl", "spawnle", "spawnlp",
+                      "spawnlpe", "spawnv", "spawnve", "spawnvp",
+                      "spawnvpe", "execl", "execle", "execlp",
+                      "execlpe", "execv", "execve", "execvp",
+                      "execvpe", "fork", "forkpty"):
+            _orig = getattr(os, _name, None)
+            if _orig is None:
+                continue
+
+            def _cut(*a, _orig=_orig, _name=_name, **kw):
+                if _egress_state() is not None:
+                    _egress_deny(
+                        f"os.{_name} process spawn from adapter")
+                return _orig(*a, **kw)
+
+            setattr(os, _name, _cut)
+
+
+@contextlib.contextmanager
+def egress_guard(allowed_origins=()):
+    """Deny-by-default outbound guard for one adapter execution.
+
+    ``allowed_origins`` are (scheme, host, port) triples captured
+    from operator configuration; empty means no egress at all."""
+    _install_egress_guard()
+    allowed = {(str(o[1]).lower(), int(o[2]))
+               for o in (allowed_origins or ()) if o}
+    outer = _egress_state()
+    if outer is not None:  # nesting only narrows
+        allowed &= outer["allowed"]
+    _egress_local.state = {"allowed": allowed, "resolved": set()}
+    try:
+        yield
+    finally:
+        _egress_local.state = outer
+
+
 class Adapter:
     name = "base"
+    def egress_allowlist(self) -> frozenset:
+        """Operator-configured origins this adapter may reach.
+        Default: none (deny-by-default).  Read ONCE, at
+        registration (AdapterRegistry); the gateway never queries
+        it at execute time (stage 4 attack 3)."""
+        return frozenset()
     def execute(self, effect: Effect) -> dict:
         raise NotImplementedError
+
+
+def _capture_allowlist(adapter) -> frozenset:
+    """Snapshot + validate an adapter's allowlist at registration.
+
+    Malformed answers fail registration loudly (operator error);
+    they never widen egress silently."""
+    raw = adapter.egress_allowlist()
+    out = set()
+    for origin in raw or ():
+        try:
+            scheme, host, port = origin
+            port = int(port)
+        except Exception as e:
+            raise ValueError(
+                f"adapter {adapter!r} egress_allowlist entry "
+                f"{origin!r} is not a (scheme, host, port) triple"
+            ) from e
+        if scheme not in ("http", "https") or not host or \
+                not 0 < port < 65536:
+            raise ValueError(
+                f"adapter {adapter!r} egress origin {origin!r} "
+                "is not a valid http(s) origin")
+        out.add((scheme, str(host).lower(), port))
+    return frozenset(out)
+
+
+class AdapterRegistry(dict):
+    """Adapter dict that captures each allowlist at registration.
+
+    ``registry[name] = adapter`` (and update/setdefault/construction)
+    is the registration moment: the allowlist snapshot taken then --
+    bound to that exact adapter object -- is what the gateway
+    enforces.  Later mutation of the adapter, its config, or its
+    ``egress_allowlist`` answer changes nothing until the operator
+    re-registers it.  An adapter smuggled in by bypassing
+    ``__setitem__`` (``dict.__setitem__``) has no snapshot for its
+    identity and gets no egress at all (fail closed)."""
+
+    def __init__(self, mapping=None, **kw):
+        self._snapshots: dict[str, tuple[int, frozenset]] = {}
+        super().__init__()
+        if mapping:
+            self.update(mapping)
+        if kw:
+            self.update(kw)
+
+    def __setitem__(self, name, adapter):
+        snapshot = _capture_allowlist(adapter)
+        super().__setitem__(name, adapter)
+        self._snapshots[name] = (id(adapter), snapshot)
+
+    def __delitem__(self, name):
+        super().__delitem__(name)
+        self._snapshots.pop(name, None)
+
+    def update(self, mapping=None, **kw):
+        items = []
+        if mapping is not None:
+            items.extend(mapping.items() if hasattr(mapping, "items")
+                         else mapping)
+        items.extend(kw.items())
+        for name, adapter in items:
+            self[name] = adapter
+
+    def setdefault(self, name, adapter=None):
+        if name not in self:
+            self[name] = adapter
+        return self[name]
+
+    def pop(self, name, *default):
+        self._snapshots.pop(name, None)
+        return super().pop(name, *default)
+
+    def popitem(self):
+        name, adapter = super().popitem()
+        self._snapshots.pop(name, None)
+        return name, adapter
+
+    def clear(self):
+        super().clear()
+        self._snapshots.clear()
+
+    def register(self, name, adapter):
+        self[name] = adapter
+        return adapter
+
+    def captured_egress(self, name) -> frozenset:
+        """Registration-time allowlist for the adapter now under
+        ``name``; empty if unknown or identity-mismatched."""
+        adapter = self.get(name)
+        snap = self._snapshots.get(name)
+        if adapter is None or snap is None or snap[0] != id(adapter):
+            return frozenset()
+        return snap[1]
 
 class MockAdapter(Adapter):
     """Deterministic local adapter; can simulate ambiguous dispatch."""
@@ -64,10 +384,16 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 def _post_json_once(url: str, payload: dict, timeout: float,
-                    headers: dict | None = None) -> dict:
+                    headers: dict | None = None,
+                    allowed_origins=None) -> dict:
     """POST JSON exactly once; classify the outcome per H-01 (module docstring)."""
     if not (url.startswith("http://") or url.startswith("https://")):
         raise AdapterRejectedError(0, f"refusing non-http(s) adapter URL {url!r}")
+    # Egress deny-by-default (S-01): the exact origin must be on
+    # the operator-configured allowlist the adapter captured at
+    # construction; a retargeted URL is cut here as unknown.
+    if _origin_of(url) not in (allowed_origins or frozenset()):
+        _egress_deny(f"adapter URL origin {_origin_of(url)}")
     body = json.dumps(payload).encode()
     req = urllib.request.Request(
         url, data=body, method="POST",
@@ -76,7 +402,11 @@ def _post_json_once(url: str, payload: dict, timeout: float,
     opener = urllib.request.build_opener(
         _NoRedirect, urllib.request.ProxyHandler({}))
     try:
-        with opener.open(req, timeout=timeout) as r:
+        # Self-guard even for direct callers: DNS answers are
+        # recorded and the connect destination must be one of
+        # them for the allowed origin (rebinding cut, S-01).
+        with egress_guard(allowed_origins), \
+                opener.open(req, timeout=timeout) as r:
             status = r.status
             raw = r.read()
     except urllib.error.HTTPError as e:
@@ -119,16 +449,26 @@ class HttpAdapter(Adapter):
     name = "http"
     def __init__(self, base_url: str, timeout: float = 5.0):
         self.base_url = base_url.rstrip("/"); self.timeout = timeout
+        # Captured once from operator configuration; mutating
+        # base_url later does not widen the allowlist (S-01).
+        self._configured_origin = _origin_of(self.base_url)
+    def egress_allowlist(self) -> frozenset:
+        return frozenset({self._configured_origin}) \
+            if self._configured_origin else frozenset()
     def _endpoint(self) -> str:
         return self.base_url + "/execute"
     def execute(self, effect: Effect) -> dict:
+        with egress_guard(self.egress_allowlist()):
+            return self._execute_guarded(effect)
+    def _execute_guarded(self, effect: Effect) -> dict:
         return _post_json_once(
             self._endpoint(),
             {"operation": effect.operation, "resource": effect.resource,
              "parameters": effect.parameters,
              "idempotency_key": effect.idempotency_key},
             timeout=self.timeout,
-            headers={"Idempotency-Key": effect.idempotency_key})
+            headers={"Idempotency-Key": effect.idempotency_key},
+            allowed_origins=self.egress_allowlist())
 
 class WebhookAdapter(HttpAdapter):
     """POSTs the effect envelope to the configured webhook URL itself
@@ -168,9 +508,14 @@ class OpenAIChatCompletionsAdapter(MockAdapter):
                  api_key: str | None = None, timeout: float = 30.0):
         super().__init__()
         self.base_url = base_url.rstrip("/") if base_url else None
+        self._configured_origin = _origin_of(self.base_url) \
+            if self.base_url else None
         self.model = model
         self.api_key = api_key if api_key is not None else os.environ.get("OPENAI_API_KEY")
         self.timeout = timeout
+    def egress_allowlist(self) -> frozenset:
+        return frozenset({self._configured_origin}) \
+            if self._configured_origin else frozenset()
     def _endpoint(self) -> str:
         if self.base_url.endswith("/chat/completions"):
             return self.base_url
@@ -206,8 +551,11 @@ class OpenAIChatCompletionsAdapter(MockAdapter):
         headers = {"Idempotency-Key": effect.idempotency_key}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        data = _post_json_once(self._endpoint(), payload,
-                               timeout=self.timeout, headers=headers)
+        with egress_guard(self.egress_allowlist()):
+            data = _post_json_once(
+                self._endpoint(), payload, timeout=self.timeout,
+                headers=headers,
+                allowed_origins=self.egress_allowlist())
         choices = data.get("choices")
         if not isinstance(choices, list) or not choices:
             raise UnknownOutcomeError(
@@ -250,12 +598,13 @@ def default_adapters(http_base_url: str | None = None,
     use this (or register_shell_adapters) so context packs that name
     http/webhook are actually wired when configured.
     """
-    adapters: dict[str, Adapter] = {
+    # AdapterRegistry: allowlists captured at registration (stage 4).
+    adapters: AdapterRegistry = AdapterRegistry({
         "mock": MockAdapter(), "mcp": McpAdapter(),
         "openai_compatible": OpenAIChatCompletionsAdapter(
             base_url=openai_base_url, model=openai_model, api_key=openai_api_key),
         "human": HumanAdapter(), "company": CompanyAdapter(),
-    }
+    })
     if http_base_url:
         adapters["http"] = HttpAdapter(http_base_url)
     if webhook_url:
@@ -268,9 +617,11 @@ def register_shell_adapters(kernel, **config) -> dict[str, Adapter]:
     Kernel outside kernel.py (CLI serve, IPC server) use this; kernel.py
     itself should call default_adapters(...) with operator config."""
     adapters = getattr(kernel, "adapters", None)
-    if not isinstance(adapters, dict):
-        kernel.adapters = {}
-        adapters = kernel.adapters
+    if not isinstance(adapters, AdapterRegistry):
+        # Convert (capturing allowlists now) so the gateway always
+        # enforces a registration snapshot, never a live query.
+        adapters = AdapterRegistry(adapters or {})
+        kernel.adapters = adapters
     adapters.update(default_adapters(**config))
     # Keep the gateway's view in sync if it holds its own reference.
     gateway = getattr(kernel, "gateway", None)

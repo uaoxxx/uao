@@ -263,6 +263,62 @@ class KernelLearning:
         # Optional live reference to kernel.principals, wired by Kernel.
         self.principals: dict[str, Principal] | None = None
         self.attested_human_ids: dict[str, str] | None = None  # N-02
+        # D4/I-19: no deletion without a recorded decision.  Every
+        # capacity prune appends a decision record here and fires
+        # on_deletion (kernel wires it to the audit chain); explicit
+        # deletion requires a signed human decision (delete_record).
+        self.deletion_decisions: list[dict] = []
+        self.on_deletion = None
+
+    def _record_deletion(self, kind: str, target_id, reason: str,
+                         decision: str = "capacity_prune") -> dict:
+        entry = {"kind": kind, "target_id": target_id,
+                 "reason": reason, "decision": decision,
+                 "at": time.time()}
+        self.deletion_decisions.append(entry)
+        if len(self.deletion_decisions) > 1000:
+            # The audit chain (on_deletion) is the durable record;
+            # this in-memory window is bounded and says so.
+            del self.deletion_decisions[:-1000]
+        if self.on_deletion is not None:
+            self.on_deletion(entry)
+        return entry
+
+    def delete_record(self, record_id: str, *,
+                      decision: dict | None = None) -> None:
+        """Explicit deletion only under a recorded human decision.
+
+        ``decision`` must name a distinct attested human approver
+        and a reason; without it deletion is refused (D4/I-19).
+        Active records are never deleted, decision or not -- revoke
+        first.  The decision is logged before the row goes."""
+        r = self._get(record_id)
+        if r.status == "active":
+            raise LearningError(
+                "active learning record cannot be deleted; "
+                "revoke it first (D4)")
+        if not isinstance(decision, dict) or \
+                not decision.get("reason") or \
+                not decision.get("approver_human_id"):
+            raise LearningError(
+                "deletion without a recorded decision refused "
+                "(D4/I-19): decision={reason, approver_human_id} "
+                "required")
+        if self.attested_human_ids is not None and \
+                decision["approver_human_id"] not in \
+                set(self.attested_human_ids.values()):
+            raise LearningError(
+                "deletion decision approver is not an attested "
+                "human (D4)")
+        with self._lock:
+            self._record_deletion(
+                "learning_record", record_id,
+                str(decision["reason"]),
+                decision=f"human:{decision['approver_human_id']}")
+            del self.records[record_id]
+            self._dirty_record_ids.discard(record_id)
+        if self.on_change is not None:
+            self.on_change()
     def observe(self, source: str, observation: str, proposed_change: str,
                 level: str = "L1", action: str = "tighten", *,
                 operation: str | None = None, min_risk: str | None = None,
@@ -276,6 +332,10 @@ class KernelLearning:
                 # Prune oldest non-active record; never an active guard.
                 for rid, old in list(self.records.items()):
                     if old.status != "active":
+                        self._record_deletion(
+                            "learning_record", rid,
+                            f"record cap {MAX_RECORDS} reached; "
+                            "oldest non-active pruned")
                         del self.records[rid]
                         break
                 else:
@@ -300,7 +360,8 @@ class KernelLearning:
             if did in self.decisions:
                 raise LearningError("decision_id already recorded")
             if len(self.decisions) >= MAX_DECISIONS:
-                self._prune_decisions()
+                self._prune_decisions(
+                    incoming_principal_id=principal_id)
             d = {"decision_id": did, "decision": decision,
                  "context": context, "at": time.time(),
                  "principal_id": principal_id,
@@ -314,16 +375,75 @@ class KernelLearning:
             self._dirty_decision_ids.add(did)
             return d
 
-    def _prune_decisions(self) -> None:
-        """M-06: drop oldest completed decisions, then oldest overall,
-        until below cap.  Caller holds the lock."""
-        for did in [k for k, v in self.decisions.items()
-                    if v.get("outcome") is not None]:
-            if len(self.decisions) < MAX_DECISIONS:
-                return
-            del self.decisions[did]
+    def _prune_decisions(self, incoming_principal_id=None) -> None:
+        """M-06/H-02 + stage 2 tie fairness: prune fairly.
+
+        The victim principal holds the MOST decisions; on a tie the
+        INCOMING principal is the victim (stage 2 reviewer break:
+        the old code took the oldest row among all tied principals,
+        so a flooding principal tied with a victim evicted the
+        victim's oldest decision).  Within the victim principal the
+        oldest completed decision goes first, else its oldest.
+        Caller holds the lock."""
         while len(self.decisions) >= MAX_DECISIONS and self.decisions:
-            del self.decisions[next(iter(self.decisions))]
+            counts: dict = {}
+            for v in self.decisions.values():
+                counts[v.get("principal_id")] = \
+                    counts.get(v.get("principal_id"), 0) + 1
+            biggest = max(counts.values())
+            tied = [pid for pid, c in counts.items() if c == biggest]
+            if incoming_principal_id in tied:
+                victim_pid = incoming_principal_id
+            else:
+                # Oldest completed (else oldest) among the biggest.
+                pool = [k for k, v in self.decisions.items()
+                        if v.get("principal_id") in tied]
+                completed = [k for k in pool
+                             if self.decisions[k].get("outcome")
+                             is not None]
+                victim_pid = self.decisions[
+                    (completed or pool)[0]].get("principal_id")
+            own = [k for k, v in self.decisions.items()
+                   if v.get("principal_id") == victim_pid]
+            completed = [k for k in own
+                         if self.decisions[k].get("outcome")
+                         is not None]
+            victim = (completed or own)[0]
+            self._record_deletion(
+                "decision", victim,
+                f"decision cap {MAX_DECISIONS} reached; fair "
+                f"prune victim principal {victim_pid!r}")
+            del self.decisions[victim]
+
+    def _prune_outcomes(self, incoming_principal_id=None) -> None:
+        """Stage 2: the outcome cap is fair per principal too.
+
+        The old global oldest-first trim let one principal's
+        outcome flood evict every other principal's labelled
+        outcomes (decision_accuracy history).  Victim = principal
+        holding the most outcomes, incoming principal preferred on
+        a tie; its oldest outcome goes.  Caller holds the lock."""
+        while len(self.outcomes) > MAX_OUTCOMES and self.outcomes:
+            counts: dict = {}
+            for o in self.outcomes:
+                counts[o.get("principal_id")] = \
+                    counts.get(o.get("principal_id"), 0) + 1
+            biggest = max(counts.values())
+            tied = [pid for pid, c in counts.items() if c == biggest]
+            victim_pid = incoming_principal_id \
+                if incoming_principal_id in tied else next(
+                    o.get("principal_id") for o in self.outcomes
+                    if o.get("principal_id") in tied)
+            for i, o in enumerate(self.outcomes):
+                if o.get("principal_id") == victim_pid:
+                    self._record_deletion(
+                        "outcome", o.get("decision_id"),
+                        f"outcome cap {MAX_OUTCOMES} reached; fair "
+                        f"prune victim principal {victim_pid!r}")
+                    del self.outcomes[i]
+                    break
+            else:
+                break  # defensive: never spin on a missing victim
     def record_later_outcome(self, decision_id: str, outcome: str) -> dict:
         """Attach ground truth that arrived after the decision.
 
@@ -348,12 +468,13 @@ class KernelLearning:
         d["outcome"], d["correct"] = outcome, correct
         o = {"decision_id": decision_id, "decision": d["decision"],
              "outcome": outcome, "context": d["context"], "at": time.time(),
+             "principal_id": d.get("principal_id"),
              "correct": correct, "later": True}
         self.outcomes.append(o)
         self._dirty_decision_ids.add(decision_id)
         self._pending_outcomes.append(o)
-        if len(self.outcomes) > MAX_OUTCOMES:
-            del self.outcomes[:len(self.outcomes) - MAX_OUTCOMES]
+        self._prune_outcomes(
+            incoming_principal_id=d.get("principal_id"))
         if self.on_change is not None:
             # RLock in kernel persist makes this safe under our lock;
             # snapshot() re-enters via the same RLock.
@@ -389,12 +510,14 @@ class KernelLearning:
                 "learning approval requires an attested human identity (N-02)")
         if approver.human_identity_id in r.human_signatures:
             raise LearningError("same human cannot sign twice")
-        needs_signature = r.action == "relax_derived_guard"
-        if needs_signature or signature_hex is not None or \
-                sshsig_armored is not None:
+        # C-01: a learning approval attributed to a human requires
+        # that human's valid signature (Ed25519 or SSHSIG) for every
+        # action, not only relax_derived_guard.
+        if True:
             if not approver.public_key_ed25519:
                 raise LearningError(
-                    "relax approval requires a key-holding human approver")
+                    "learning approval requires a key-holding human "
+                    "approver (C-01: unsigned approval refused)")
             msg = learning_signing_message(r, approver.principal_id)
             if sshsig_armored is not None:
                 # R6 L-12: SSHSIG is wired into the decision path:
@@ -527,6 +650,8 @@ class KernelLearning:
                 "decisions": [dict(d)
                               for d in self.decisions.values()],
                 "outcomes": [dict(o) for o in self.outcomes],
+                "deletion_decisions": [dict(e) for e in
+                                       self.deletion_decisions],
             }
 
     def restore(self, data: dict) -> None:
@@ -538,6 +663,13 @@ class KernelLearning:
             self.decisions = {d["decision_id"]: dict(d)
                               for d in data.get("decisions", [])}
             self.outcomes = [dict(o) for o in data.get("outcomes", [])]
+            for o in self.outcomes:
+                if o.get("principal_id") is None:
+                    d = self.decisions.get(o.get("decision_id"))
+                    if d is not None:
+                        o["principal_id"] = d.get("principal_id")
+            self.deletion_decisions = [
+                dict(e) for e in data.get("deletion_decisions", [])]
             self._dirty_decision_ids = set()
             self._dirty_record_ids = set()
             self._pending_outcomes = []

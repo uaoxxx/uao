@@ -331,7 +331,9 @@ class GatewayStateStore:
     """Durable gateway + kernel security state (N-03, C-01/C-02/C-05).
 
     Consumed fingerprints/idempotency keys, cumulative authority
-    usage, consumed grant/maturation nonces, the deployment identity,
+    usage, consumed grant/maturation/outcome nonces (H-01: outcome
+    nonces are never evicted and survive restart in this table),
+    the deployment identity,
     the full security-state snapshot and the audit hash chain all
     live in one SQLite file.  Reservation is one ``BEGIN IMMEDIATE``
     transaction under the store lock: check-everything-then-consume,
@@ -371,6 +373,11 @@ class GatewayStateStore:
                 "CREATE TABLE IF NOT EXISTS "
                 "consumed_maturation_nonces ("
                 "nonce TEXT PRIMARY KEY, capability_id TEXT NOT NULL, "
+                "signature_sha256 TEXT NOT NULL, "
+                "consumed_at REAL NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS "
+                "consumed_outcome_nonces ("
+                "nonce TEXT PRIMARY KEY, subject TEXT NOT NULL, "
                 "signature_sha256 TEXT NOT NULL, "
                 "consumed_at REAL NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS deployment_identity ("
@@ -461,6 +468,7 @@ class GatewayStateStore:
             for table in ("consumed_fingerprints",
                           "consumed_grant_nonces",
                           "consumed_maturation_nonces",
+                          "consumed_outcome_nonces",
                           "authority_usage"):
                 if table not in existing:
                     continue
@@ -514,10 +522,18 @@ class GatewayStateStore:
             # completed first is approximated by insertion order for
             # outcomes; decisions keep the newest MAX rows by rowid
             # of last upsert).  The audit chain is never pruned here.
-            self.conn.execute(
-                "DELETE FROM learning_outcomes WHERE idx NOT IN "
-                "(SELECT idx FROM learning_outcomes "
-                " ORDER BY idx DESC LIMIT 1000)")
+            # Stage 4: prune only when the cap is actually exceeded
+            # (the unconditional NOT-IN delete scanned the table on
+            # every durable save, twice per submit).
+            if delta.get("outcomes"):
+                excess = self.conn.execute(
+                    "SELECT COUNT(*) FROM learning_outcomes"
+                ).fetchone()[0] - 1000
+                if excess > 0:
+                    self.conn.execute(
+                        "DELETE FROM learning_outcomes WHERE idx IN "
+                        "(SELECT idx FROM learning_outcomes "
+                        " ORDER BY idx ASC LIMIT ?)", (excess,))
         return digest
 
     def _load_learning(self, snapshot: dict | None) -> dict:
@@ -603,6 +619,7 @@ class GatewayStateStore:
         exp_usage: dict[str, dict] = {}
         exp_grant_nonces: set[str] = set()
         exp_maturation_nonces: set[str] = set()
+        exp_outcome_nonces: set[str] = set()
         for e in chain.entries:
             d = e.detail or {}
             if e.event == "dispatch_intent":
@@ -632,6 +649,11 @@ class GatewayStateStore:
             elif e.event == "capability_matured":
                 if isinstance(d.get("maturation_nonce"), str):
                     exp_maturation_nonces.add(d["maturation_nonce"])
+            elif isinstance(d.get("outcome_nonce"), str):
+                # H-01: signed outcome/evolution/shell operations
+                # record their consumed nonce in the chain, so
+                # deleting it from the table refuses boot.
+                exp_outcome_nonces.add(d["outcome_nonce"])
         with self._lock:
             def rows(table, cols):
                 if not self._table_exists(table):
@@ -652,6 +674,8 @@ class GatewayStateStore:
                 "consumed_grant_nonces", "nonce")}
             have_maturation = {r[0] for r in rows(
                 "consumed_maturation_nonces", "nonce")}
+            have_outcome = {r[0] for r in rows(
+                "consumed_outcome_nonces", "nonce")}
         for fp, idem in exp_fp.items():
             if fp not in have_fp:
                 raise AuditError(
@@ -683,6 +707,11 @@ class GatewayStateStore:
                 "consumed maturation nonce proven by the audit chain "
                 "is missing from consumed_maturation_nonces (boot "
                 "refused, R3-3)")
+        if not exp_outcome_nonces <= have_outcome:
+            raise AuditError(
+                "consumed outcome nonce proven by the audit chain "
+                "is missing from consumed_outcome_nonces (deleted "
+                "replay protection; boot refused, H-01/R3-3)")
 
     # -- single-use nonces ----------------------------------------------
     def _consume_nonce(self, table: str, nonce: str, subject: str,
@@ -725,6 +754,25 @@ class GatewayStateStore:
 
     def maturation_nonce_consumed(self, nonce: str) -> bool:
         return self._nonce_consumed("consumed_maturation_nonces", nonce)
+
+    def consume_outcome_nonce(self, nonce: str, subject: str,
+                              signature_sha256: str, now: float) -> bool:
+        """Atomically consume an outcome/transport nonce once (H-01).
+
+        Rows are never evicted: flooding fresh nonces cannot make a
+        consumed nonce reusable, in this process or after restart."""
+        return self._consume_nonce("consumed_outcome_nonces", nonce,
+                                   subject, signature_sha256, now)
+
+    def outcome_nonce_consumed(self, nonce: str) -> bool:
+        return self._nonce_consumed("consumed_outcome_nonces", nonce)
+
+    def consumed_outcome_nonces(self) -> set[str]:
+        with self._lock:
+            if not self._table_exists("consumed_outcome_nonces"):
+                return set()
+            return {r[0] for r in self.conn.execute(
+                "SELECT nonce FROM consumed_outcome_nonces")}
 
     # -- replay / usage reads -------------------------------------------
     def _table_exists(self, table: str) -> bool:

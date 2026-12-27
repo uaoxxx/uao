@@ -761,7 +761,14 @@ class TestLearningHardening(unittest.TestCase):
                                   signature_hex=sign(alice_key, e2, deployment_id=k.deployment_id))
         self.assertEqual(denied.status, "denied")
         self.assertIn("approval", denied.reason)
-        approval = k.approvals.approve(e2, alice, bob)
+        # C-01: approval requires bob's signature at every risk;
+        # the legitimate flow signs (fixture adaptation, the
+        # executed assertion below is unchanged).
+        approval = k.approvals.approve(
+            e2, alice, bob,
+            signature_hex=bob_key.sign(approval_signing_message(
+                e2, alice.principal_id, bob.principal_id,
+                deployment_id=k.deployment_id)))
         r2 = k.gateway.submit(alice, auth, e2, "mock",
                               signature_hex=sign(alice_key, e2, "mock",
                                                  approval.approval_id, deployment_id=k.deployment_id),

@@ -1,0 +1,100 @@
+[PASS] pinned digest fixtures/actor-identity.invalid_no_human_id.json
+[PASS] pinned digest fixtures/actor-identity.valid.json
+[PASS] pinned digest fixtures/capability-manifest.invalid_risk_isolation.json
+[PASS] pinned digest fixtures/capability-manifest.invalid_same_human_sod.json
+[PASS] pinned digest fixtures/capability-manifest.valid.json
+[PASS] pinned digest fixtures/delegation-token.invalid_attenuation_expansion.json
+[PASS] pinned digest fixtures/delegation-token.invalid_bad_key.json
+[PASS] pinned digest fixtures/delegation-token.valid.json
+[PASS] pinned digest fixtures/learning-record.invalid_active_no_replay.json
+[PASS] pinned digest fixtures/learning-record.invalid_empty_spec.json
+[PASS] pinned digest fixtures/learning-record.invalid_l2_one_sig.json
+[PASS] pinned digest fixtures/learning-record.invalid_relax_l0.json
+[PASS] pinned digest fixtures/learning-record.valid_active_l1.json
+[PASS] pinned digest fixtures/learning-record.valid_candidate.json
+[PASS] pinned digest fixtures/learning-record.valid_cold_start.json
+[PASS] pinned digest fixtures/learning-record.valid_relax_l2.json
+[PASS] pinned digest fixtures/learning-record.valid_revoked_failed_replay.json
+[PASS] pinned digest fixtures/shell-mutation.invalid_kernel_hash_mismatch.json
+[PASS] pinned digest fixtures/shell-mutation.invalid_new_env_no_human_sig.json
+[PASS] pinned digest fixtures/shell-mutation.valid_active_new_env.json
+[PASS] pinned digest fixtures/shell-mutation.valid_proposed.json
+[PASS] pinned digest fixtures/unknown-outcome-receipt.invalid_retry_nonzero.json
+[PASS] pinned digest fixtures/unknown-outcome-receipt.valid_human_reconciled.json
+[PASS] pinned digest fixtures/unknown-outcome-receipt.valid_signed_receipt.json
+[PASS] pinned digest schemas/actor-identity.schema.json
+[PASS] pinned digest schemas/capability-manifest.schema.json
+[PASS] pinned digest schemas/delegation-token.schema.json
+[PASS] pinned digest schemas/dependencies-dag.json
+[PASS] pinned digest schemas/learning-record.schema.json
+[PASS] pinned digest schemas/metrics-manifest.json
+[PASS] pinned digest schemas/shell-mutation.schema.json
+[PASS] pinned digest schemas/unknown-outcome-receipt.schema.json
+[PASS] no unpinned contract files (extra=[])
+[PASS] strict Draft2020-12 schema actor-identity
+[PASS] strict Draft2020-12 schema capability-manifest
+[PASS] strict Draft2020-12 schema delegation-token
+[PASS] strict Draft2020-12 schema learning-record
+[PASS] strict Draft2020-12 schema shell-mutation
+[PASS] strict Draft2020-12 schema unknown-outcome-receipt
+[PASS] 24 fixtures pinned (got 24)
+[PASS] negative fixture rejected actor-identity.invalid_no_human_id.json
+[PASS] positive fixture actor-identity.valid.json 
+[PASS] negative fixture rejected capability-manifest.invalid_risk_isolation.json
+[PASS] negative fixture rejected capability-manifest.invalid_same_human_sod.json
+[PASS] positive fixture capability-manifest.valid.json 
+[PASS] negative fixture rejected delegation-token.invalid_attenuation_expansion.json
+[PASS] negative fixture rejected delegation-token.invalid_bad_key.json
+[PASS] positive fixture delegation-token.valid.json 
+[PASS] negative fixture rejected learning-record.invalid_active_no_replay.json
+[PASS] negative fixture rejected learning-record.invalid_empty_spec.json
+[PASS] negative fixture rejected learning-record.invalid_l2_one_sig.json
+[PASS] negative fixture rejected learning-record.invalid_relax_l0.json
+[PASS] positive fixture learning-record.valid_active_l1.json 
+[PASS] positive fixture learning-record.valid_candidate.json 
+[PASS] positive fixture learning-record.valid_cold_start.json 
+[PASS] positive fixture learning-record.valid_relax_l2.json 
+[PASS] positive fixture learning-record.valid_revoked_failed_replay.json 
+[PASS] negative fixture rejected shell-mutation.invalid_kernel_hash_mismatch.json
+[PASS] negative fixture rejected shell-mutation.invalid_new_env_no_human_sig.json
+[PASS] positive fixture shell-mutation.valid_active_new_env.json 
+[PASS] positive fixture shell-mutation.valid_proposed.json 
+[PASS] negative fixture rejected unknown-outcome-receipt.invalid_retry_nonzero.json
+[PASS] positive fixture unknown-outcome-receipt.valid_human_reconciled.json 
+[PASS] positive fixture unknown-outcome-receipt.valid_signed_receipt.json 
+[PASS] DAG acyclic 
+[PASS] DAG phase-monotonic 
+[PASS] metric named in docs/GATES.md: true_reject_rate
+[PASS] metric named in docs/GATES.md: true_accept_rate
+[PASS] metric named in docs/GATES.md: unknown_outcome_discipline
+[PASS] metric named in docs/GATES.md: separation_of_duties_human_id
+[PASS] metric named in docs/GATES.md: hash_chain_anchor_integrity
+[PASS] metric named in docs/GATES.md: kernel_local_decision_p95
+[PASS] metric named in docs/GATES.md: kernel_ha_decision_p95
+[PASS] metric named in docs/GATES.md: kernel_throughput
+[PASS] metric named in docs/GATES.md: lesson_lookup_overhead
+[PASS] metric named in docs/GATES.md: lesson_rollback_time
+[PASS] metric named in docs/GATES.md: preventable_error_reduction_rate
+[PASS] metric named in docs/GATES.md: transfer_rate
+[PASS] metric named in docs/GATES.md: retention_rate
+[PASS] metric named in docs/GATES.md: polymorphic_gap_closure_rate
+[PASS] metric named in docs/GATES.md: rubber_stamp_rate
+[PASS] metric named in docs/GATES.md: shell_control_plane_cutover
+[PASS] metric named in docs/GATES.md: supported_contexts
+[PASS] metric named in docs/GATES.md: configuration_accuracy
+[PASS] metric named in docs/GATES.md: mutation_thrashing
+[PASS] metric named in docs/GATES.md: critical_vulnerabilities
+[PASS] metric named in docs/GATES.md: mttd
+[PASS] metric named in docs/GATES.md: sla_availability
+[PASS] metric named in docs/GATES.md: rpo
+[PASS] metric named in docs/GATES.md: rto
+[PASS] metric named in docs/GATES.md: scale_up_time
+[PASS] metric named in docs/GATES.md: scale_down_time
+[PASS] official M1 output passes actor-identity 
+[PASS] official M1 output passes capability-manifest 
+[PASS] official M1 output passes delegation-token 
+[PASS] official M1 output passes unknown-outcome-receipt 
+[PASS] learning-record explicitly outside M1 in docs/V3_CONFLICTS.md
+[PASS] shell-mutation explicitly outside M1 in docs/V3_CONFLICTS.md
+
+=== verify_roadmap: 98 passed, 0 failed ===

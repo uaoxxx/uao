@@ -27,6 +27,10 @@ services:
       # first-comer genesis and no env override (N-15). Compose
       # fails loudly here until the operator sets it.
       UAOXXX_GENESIS_PUBLIC_KEY_HEX: "${UAOXXX_GENESIS_PUBLIC_KEY_HEX:?set genesis admin public key hex before first boot}"
+      # Stage 2 S-02: M-of-N identity registrars (M>=2, N>=2);
+      # without them human attestation is refused fail-closed.
+      UAOXXX_IDENTITY_REGISTRARS_JSON: "${UAOXXX_IDENTITY_REGISTRARS_JSON:?set identity registrars JSON [{human_id,public_key_hex}] before first boot}"
+      UAOXXX_IDENTITY_THRESHOLD: "${UAOXXX_IDENTITY_THRESHOLD:?set identity threshold M>=2}"
       UAOXXX_STATE_PATH: "/var/lib/uaoxxx/gateway-state.sqlite3"
       UAOXXX_ANCHOR_KEY_FILE: "/var/lib/uaoxxx-anchor/anchor.key"
       # H-02/C-03: boot verifies kernel.lock; published weights load

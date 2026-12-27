@@ -18,7 +18,10 @@ from .categories import (Authority, Effect, Principal,
 from .delegation import delegation_signing_message
 from .errors import CryptoError
 from .kernel import (authority_signing_message, enrollment_signing_message,
-                     grant_signing_message, maturation_signing_message)
+                     grant_signing_message,
+                     identity_ceremony_signing_message,
+                     identity_registrar_revocation_signing_message,
+                     maturation_signing_message)
 
 class ActorKey:
     def __init__(self, private_bytes: bytes | None = None):
@@ -119,14 +122,46 @@ def sign_grant(admin_key: ActorKey, principal_id: str, operations,
         authority_id=authority_id, nonce=nonce,
         deployment_id=deployment_id))
 
+def build_identity_ceremony(signers, principal: Principal,
+                            deployment_id: str | None,
+                            authority: Authority | None = None,
+                            nonce: str | None = None,
+                            expires_at: float | None = None) -> dict:
+    """M-of-N identity ceremony (S-02): each (registrar_human_id,
+    ActorKey) signer signs the exact principal/authority/deployment/
+    nonce/expiry.  The kernel counts distinct humans only."""
+    nonce = nonce or uuid.uuid4().hex
+    expires_at = expires_at if expires_at is not None \
+        else time.time() + 3600
+    return {"nonce": nonce, "expires_at": expires_at,
+            "signatures": [
+                {"registrar_human_id": hid,
+                 "public_key_hex": key.public_key_hex,
+                 "signature_hex": key.sign(
+                     identity_ceremony_signing_message(
+                         principal, authority,
+                         registrar_human_id=hid, nonce=nonce,
+                         expires_at=expires_at,
+                         deployment_id=deployment_id))}
+                for hid, key in signers]}
+
+
 def enroll_principal(kernel, admin_key: ActorKey, principal: Principal,
-                     authority: Authority | None = None) -> Principal:
-    """Admin-signed enrollment (N-02); attests human_identity_id."""
+                     authority: Authority | None = None,
+                     identity_signers=None) -> Principal:
+    """Admin-signed enrollment (N-02).  In quorum identity mode a
+    human_identity_id additionally needs ``identity_signers`` --
+    M distinct registrar (human_id, ActorKey) pairs (S-02); the
+    admin signature alone attests no human there."""
+    ceremony = build_identity_ceremony(
+        identity_signers, principal, kernel.deployment_id,
+        authority=authority) if identity_signers else None
     return kernel.register_principal(
         principal, authority,
         enrollment_signature_hex=sign_enrollment(
             admin_key, principal, authority,
-            deployment_id=kernel.deployment_id))
+            deployment_id=kernel.deployment_id),
+        identity_ceremony=ceremony)
 
 def grant_authority(kernel, admin_key: ActorKey, principal_id: str,
                     operations, resources=(), budget=1000.0, ttl=3600.0,
@@ -476,14 +511,30 @@ def build_genesis_payload(admin_key: ActorKey, principal: Principal,
 
 def build_enroll_payload(admin_key: ActorKey, principal: Principal,
                          deployment_id: str | None,
-                         authority: Authority | None = None) -> dict:
+                         authority: Authority | None = None,
+                         identity_signers=None) -> dict:
     from .ipc import authority_to_dict
-    return {"principal": _principal_payload(principal),
-            "authority": authority_to_dict(authority)
-            if authority is not None else None,
-            "enrollment_signature_hex": sign_enrollment(
-                admin_key, principal, authority,
-                deployment_id=deployment_id)}
+    payload = {"principal": _principal_payload(principal),
+               "authority": authority_to_dict(authority)
+               if authority is not None else None,
+               "enrollment_signature_hex": sign_enrollment(
+                   admin_key, principal, authority,
+                   deployment_id=deployment_id)}
+    if identity_signers:
+        payload["identity_ceremony"] = build_identity_ceremony(
+            identity_signers, principal, deployment_id,
+            authority=authority)
+    return payload
+
+
+def build_revoke_registrar_payload(admin_key: ActorKey,
+                                   public_key_hex: str,
+                                   deployment_id: str | None) -> dict:
+    return {"public_key_hex": public_key_hex,
+            "admin_signature_hex": admin_key.sign(
+                identity_registrar_revocation_signing_message(
+                    public_key_hex.lower(),
+                    deployment_id=deployment_id))}
 
 def build_grant_payload(admin_key: ActorKey, principal_id: str,
                         operations, deployment_id: str | None,

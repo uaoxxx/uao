@@ -12,7 +12,7 @@ An empty ``Authority.resources`` means *no* named resources are granted
 no named resource and is the only case an empty resource set covers.
 """
 from __future__ import annotations
-import hashlib, json, math, time, uuid
+import hashlib, json, math, time, unicodedata, uuid
 from dataclasses import dataclass, field, asdict, replace
 from typing import Any
 from .errors import ValidationError
@@ -26,6 +26,26 @@ def _req_str(v: Any, name: str) -> str:
     if not isinstance(v, str) or not v.strip():
         raise ValidationError(f"{name} must be a non-empty string")
     return v
+
+def normalize_identity_id(v: Any, name: str = "identity_id") -> str:
+    """Canonical identity identifier (stage 4): NFKC, stripped,
+    case-folded.  ``" Alice "``, ``"ALICE"`` and full-width
+    ``"ＡＬＩＣＥ"`` are ONE identity everywhere -- principal ids,
+    human_identity_ids (the SoD key), registrar ids -- so spelling
+    variants cannot mint a second human/principal/registrar or
+    split a nonce/SoD namespace.  Internal whitespace, control and
+    format (zero-width/bidi) characters are refused outright."""
+    if not isinstance(v, str):
+        raise ValidationError(f"{name} must be a non-empty string")
+    out = unicodedata.normalize("NFKC", v).strip().casefold()
+    if not out:
+        raise ValidationError(f"{name} must be a non-empty string")
+    for ch in out:
+        if ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf"):
+            raise ValidationError(
+                f"{name} contains whitespace/control/format "
+                f"characters: {v!r}")
+    return out
 
 def require_finite(v: Any, name: str, *, minimum: float | None = None) -> float:
     """Return ``float(v)`` or raise ValidationError (rejects bool/NaN/Inf)."""
@@ -81,11 +101,16 @@ class Principal:
     # For a non-human principal this names its responsible human operator.
     public_key_ed25519: str | None = None  # hex, verify-only in kernel
     def __post_init__(self):
-        _req_str(self.principal_id, "principal_id")
+        object.__setattr__(self, "principal_id",
+                           normalize_identity_id(
+                               self.principal_id, "principal_id"))
         if self.kind not in ACTOR_KINDS:
             raise ValidationError(f"unknown actor kind {self.kind!r}")
         if self.human_identity_id is not None:
-            _req_str(self.human_identity_id, "human_identity_id")
+            object.__setattr__(self, "human_identity_id",
+                               normalize_identity_id(
+                                   self.human_identity_id,
+                                   "human_identity_id"))
         if self.kind == "human" and not self.human_identity_id:
             raise ValidationError("human principal requires human_identity_id (SoD)")
         if self.public_key_ed25519 is not None:
@@ -97,6 +122,10 @@ class Principal:
                 raise ValidationError("public_key_ed25519 must be hex") from e
             if len(raw) != 32:
                 raise ValidationError("Ed25519 public key must be 32 bytes")
+            # One key, one spelling (stage 4): upper-case hex must
+            # not dodge revoked-key / duplicate-key comparisons.
+            object.__setattr__(self, "public_key_ed25519",
+                               self.public_key_ed25519.lower())
 
 @dataclass(frozen=True)
 class Capability:
@@ -125,7 +154,10 @@ class Authority:
     max_calls: int = 1000
     risk_ceiling: str = "R1"
     def __post_init__(self):
-        _req_str(self.authority_id, "authority_id"); _req_str(self.principal_id, "principal_id")
+        _req_str(self.authority_id, "authority_id")
+        object.__setattr__(self, "principal_id",
+                           normalize_identity_id(
+                               self.principal_id, "principal_id"))
         object.__setattr__(self, "operations", _str_set(self.operations, "operations"))
         object.__setattr__(self, "resources", _str_set(self.resources, "resources"))
         if not self.operations:
@@ -187,7 +219,9 @@ class Effect:
     capability_id: str | None = None  # inbox capability this effect claims (K-19)
     def __post_init__(self):
         _req_str(self.effect_id, "effect_id"); _req_str(self.operation, "operation")
-        _req_str(self.principal_id, "principal_id"); _req_str(self.idempotency_key, "idempotency_key")
+        self.principal_id = normalize_identity_id(
+            self.principal_id, "principal_id")
+        _req_str(self.idempotency_key, "idempotency_key")
         if self.resource is not None:
             _req_str(self.resource, "resource")
         if self.capability_id is not None:

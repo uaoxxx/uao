@@ -5,7 +5,11 @@ SHA-256 hash supplied by the operator; unauthenticated requests fail
 closed (401).  The token authenticates *transport* only -- every
 state-changing endpoint additionally requires the relevant Ed25519
 signature, verified by the kernel.  A token alone can execute,
-enroll, grant or approve nothing.
+enroll, grant or approve nothing: an approval in particular
+requires the approver's own valid Ed25519 signature at every risk
+level (R0-R3, C-01), so naming an approver_id in the request body
+without signature_hex is refused and audited as unauthenticated,
+never attributed to the named approver.
 
 Official bootstrap (comprehensive audit C-04): a fresh ``serve``
 reaches a first executed effect through this interface only:
@@ -17,8 +21,15 @@ reaches a first executed effect through this interface only:
                                    kernel.genesis_signing_message;
                                    ONE-TIME, second genesis refused
   POST /api/enroll                 {principal, authority?,
-                                   enrollment_signature_hex}
-                                   admin-signed (client.build_enroll_payload)
+                                   enrollment_signature_hex,
+                                   identity_ceremony?}
+                                   admin-signed admission; a
+                                   human_identity_id additionally
+                                   needs the M-of-N identity ceremony
+                                   in quorum mode (S-02,
+                                   client.build_enroll_payload)
+  POST /api/identity/revoke-registrar {public_key_hex,
+                                   admin_signature_hex} (S-02)
   POST /api/grant                  {principal_id, operations, ...,
                                    authority_id, nonce, expires_at,
                                    admin_signature_hex}
@@ -77,10 +88,15 @@ Web UI (L-16): ONE source of truth -- the packaged
 ``web_dir``/``UAOXXX_WEB_DIR`` override wins for development; there
 is no second copy in the repo root and no embedded duplicate page.
 
-Deployment identity (S-01) and durable security state (C-02/C-05):
-the official serve path builds the kernel via
-``kernel.official_kernel``; state, audit chain and anchor persist
-across restarts and ``/api/status`` reports them honestly.
+Process separation (stage 2 S-01): the official ``serve`` path
+runs this HTTP layer as a proxy in its own process; the kernel
+(built via ``kernel.official_kernel``) lives in a separate kernel
+process behind HMAC-signed Unix-socket RPC (ipc.KernelRPCServer /
+make_dispatch).  The HTTP process holds no kernel object or state.
+``make_server(kernel, ...)`` remains the declared in-process
+embedding for tests; status reports ``process_separation`` with
+both pids either way.  State, audit chain and anchor persist in
+the kernel process across restarts.
 """
 from __future__ import annotations
 
@@ -96,10 +112,12 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-from .categories import Capability, Effect, Principal
+from .categories import (Capability, Effect, Principal,
+                         normalize_identity_id)
 from .crypto import verify_ed25519
 from .errors import UaoxxxError
-from .ipc import (MAX_REQUEST_BYTES, SignedSubmitter,
+from .ipc import (MAX_REQUEST_BYTES, KernelRPCError,
+                  KernelRPCUnavailable, SignedSubmitter,
                   authority_from_dict, parse_request_json)
 from .kernel import Kernel, genesis_signing_message
 
@@ -109,6 +127,15 @@ from .kernel import Kernel, genesis_signing_message
 # basename at the API boundary.  Kernel.status() itself stays
 # complete for the local operator/CLI.
 _ABS_PATH_RE = re.compile(r"(?<![\w:])/(?:[\w.\-]+/)+[\w.\-]*")
+
+
+def _lookup_principal(kernel, raw_id):
+    """Registry lookup by canonical identity id (stage 4)."""
+    try:
+        return kernel.principals.get(
+            normalize_identity_id(raw_id, "principal_id"))
+    except Exception:
+        return None
 
 def _scrub_absolute_paths(obj):
     if isinstance(obj, dict):
@@ -127,7 +154,7 @@ _POST_PATHS = {
     "/api/capabilities/mature", "/api/approvals", "/api/reconcile",
     "/api/adapter-bindings", "/api/learning/outcome",
     "/api/learning/propose", "/api/learning/apply",
-    "/api/shell/mutate",
+    "/api/shell/mutate", "/api/identity/revoke-registrar",
 }
 
 
@@ -191,28 +218,15 @@ def _is_loopback_host(host) -> bool:
         p.isdigit() and 0 <= int(p) <= 255 for p in parts)
 
 
-def make_server(kernel: Kernel, token_hash_hex: str,
-                host: str | None = None, port: int | None = None,
-                web_dir: str | None = None,
-                expected_genesis_public_key_hex: str | None = None):
-    if (not isinstance(token_hash_hex, str) or len(token_hash_hex) != 64
-            or any(c not in "0123456789abcdef"
-                   for c in token_hash_hex.lower())):
-        raise ValueError(
-            "token_hash_hex must be a SHA-256 hex digest (fail closed)")
-    if host is None:
-        host = os.environ.get("UAOXXX_BIND_HOST", "127.0.0.1")
-    if not _is_loopback_host(host) and os.environ.get(
-            "UAOXXX_ALLOW_NON_LOOPBACK_HTTP") != "1":
-        raise ValueError(
-            f"refusing to bind non-loopback host {host!r} over "
-            "plain HTTP (F-09): the API token would travel in "
-            "cleartext. Bind 127.0.0.1 (default), front it with a "
-            "TLS-terminating proxy, or explicitly acknowledge with "
-            "UAOXXX_ALLOW_NON_LOOPBACK_HTTP=1.")
-    if port is None:
-        port = int(os.environ.get("UAOXXX_PORT", "0"))
-    index_html = _resolve_web_index(web_dir)
+def make_dispatch(kernel: Kernel,
+                  expected_genesis_public_key_hex: str | None = None):
+    """The kernel-side API dispatch (S-01).
+
+    In the official serve path this runs ONLY inside the separate
+    kernel process, behind the HMAC-signed Unix-socket RPC
+    (ipc.KernelRPCServer); the HTTP process proxies to it and holds
+    no kernel state.  In-process embedding (tests) may call it via
+    make_server(kernel, ...) -- declared in_process mode."""
     submitter = SignedSubmitter(kernel)
 
     def _min_failures(req: dict) -> int:
@@ -224,6 +238,16 @@ def make_server(kernel: Kernel, token_hash_hex: str,
 
     def dispatch(path: str, req: dict) -> tuple[int, dict]:
         """Signed official-path endpoints; kernel verifies all."""
+        if path == "/api/status":
+            return 200, kernel.status()
+        if path == "/api/audit/verify":
+            st = kernel.status()
+            return 200, {"ok": st["audit_ok"],
+                         "chain_ok": st["chain_ok"],
+                         "anchor_ok": st["anchor_ok"],
+                         "detail": st["audit_detail"],
+                         "anchor_detail": st["anchor_detail"],
+                         "entries": st["audit_entries"]}
         if path == "/api/submit":
             result = submitter.handle_request(req)
             code = {"executed": 200, "denied": 403,
@@ -292,9 +316,15 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             kernel.register_principal(
                 principal, authority,
                 enrollment_signature_hex=req.get(
-                    "enrollment_signature_hex"))
+                    "enrollment_signature_hex"),
+                identity_ceremony=req.get("identity_ceremony"))
             return 201, {"status": "enrolled",
                          "principal_id": principal.principal_id}
+        if path == "/api/identity/revoke-registrar":
+            result = kernel.revoke_identity_registrar(
+                req.get("public_key_hex"),
+                admin_signature_hex=req.get("admin_signature_hex"))
+            return 200, {"status": "revoked", **result}
         if path == "/api/grant":
             auth = kernel.grant(
                 req["principal_id"], req["operations"],
@@ -323,7 +353,7 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                 row["capability_id"], row["operation"],
                 row.get("risk", "R1"), tuple(row.get("resources", ())),
                 row.get("description", ""))
-            discoverer = kernel.principals.get(req.get("discoverer_id"))
+            discoverer = _lookup_principal(kernel, req.get("discoverer_id"))
             if discoverer is None:
                 raise ValueError("discoverer is not registered")
             item = kernel.discover_capability(
@@ -333,7 +363,7 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                          "capability_id": capability.capability_id,
                          "stage": item.stage}
         if path == "/api/capabilities/mature":
-            approver = kernel.principals.get(req.get("approver_id"))
+            approver = _lookup_principal(kernel, req.get("approver_id"))
             if approver is None:
                 raise ValueError("approver is not registered")
             item = kernel.mature_capability(
@@ -349,8 +379,8 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                          "stage": item.stage,
                          "resources": list(item.capability.resources)}
         if path == "/api/approvals":
-            requester = kernel.principals.get(req.get("requester_id"))
-            approver = kernel.principals.get(req.get("approver_id"))
+            requester = _lookup_principal(kernel, req.get("requester_id"))
+            approver = _lookup_principal(kernel, req.get("approver_id"))
             if requester is None or approver is None:
                 raise ValueError(
                     "requester/approver is not registered")
@@ -421,7 +451,7 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                 admin_signature_hex=req.get("admin_signature_hex"))
             return 201, {"status": "bound", **result}
         if path == "/api/learning/outcome":
-            principal = kernel.principals.get(req.get("principal_id"))
+            principal = _lookup_principal(kernel, req.get("principal_id"))
             if principal is None:
                 raise ValueError("principal is not registered")
             result = kernel.record_later_outcome_signed(
@@ -430,7 +460,7 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                 req.get("issued_at"))
             return 200, {"status": "recorded", **result}
         if path == "/api/learning/propose":
-            principal = kernel.principals.get(req.get("principal_id"))
+            principal = _lookup_principal(kernel, req.get("principal_id"))
             if principal is None:
                 raise ValueError("principal is not registered")
             result = kernel.propose_evolution_signed(
@@ -439,7 +469,7 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                 min_failures=_min_failures(req))
             return 200, {"status": "proposed", **result}
         if path == "/api/learning/apply":
-            principal = kernel.principals.get(req.get("principal_id"))
+            principal = _lookup_principal(kernel, req.get("principal_id"))
             if principal is None:
                 raise ValueError("principal is not registered")
             result = kernel.apply_evolution_signed(
@@ -447,7 +477,7 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                 req.get("nonce"), req.get("issued_at"))
             return 200, {"status": "applied", **result}
         if path == "/api/shell/mutate":
-            principal = kernel.principals.get(req.get("principal_id"))
+            principal = _lookup_principal(kernel, req.get("principal_id"))
             if principal is None:
                 raise ValueError("principal is not registered")
             result = kernel.mutate_shell_signed(
@@ -456,6 +486,51 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             return 200, {"status": "mutated", **result}
         return 404, {"error": "not found"}
 
+    return dispatch
+
+
+def make_server(kernel: Kernel | None, token_hash_hex: str,
+                host: str | None = None, port: int | None = None,
+                web_dir: str | None = None,
+                expected_genesis_public_key_hex: str | None = None,
+                rpc_client=None):
+    """HTTP API server.  With ``rpc_client`` (official serve, S-01)
+    this process is a pure proxy to the separate kernel process and
+    ``kernel`` must be None -- no shared memory with the kernel.
+    With a kernel object it is the declared in-process embedding."""
+    if rpc_client is not None and kernel is not None:
+        raise ValueError(
+            "make_server: pass either a kernel (in-process) or an "
+            "rpc_client (separate kernel process), not both (S-01)")
+    if rpc_client is None and kernel is None:
+        raise ValueError(
+            "make_server requires a kernel or an rpc_client "
+            "(fail closed, S-01)")
+    if (not isinstance(token_hash_hex, str) or len(token_hash_hex) != 64
+            or any(c not in "0123456789abcdef"
+                   for c in token_hash_hex.lower())):
+        raise ValueError(
+            "token_hash_hex must be a SHA-256 hex digest (fail closed)")
+    if host is None:
+        host = os.environ.get("UAOXXX_BIND_HOST", "127.0.0.1")
+    if not _is_loopback_host(host) and os.environ.get(
+            "UAOXXX_ALLOW_NON_LOOPBACK_HTTP") != "1":
+        raise ValueError(
+            f"refusing to bind non-loopback host {host!r} over "
+            "plain HTTP (F-09): the API token would travel in "
+            "cleartext. Bind 127.0.0.1 (default), front it with a "
+            "TLS-terminating proxy, or explicitly acknowledge with "
+            "UAOXXX_ALLOW_NON_LOOPBACK_HTTP=1.")
+    if port is None:
+        port = int(os.environ.get("UAOXXX_PORT", "0"))
+    index_html = _resolve_web_index(web_dir)
+    if rpc_client is not None:
+        dispatch = rpc_client.call
+        separation_mode = "separate_kernel_process"
+    else:
+        dispatch = make_dispatch(
+            kernel, expected_genesis_public_key_hex)
+        separation_mode = "in_process"
     _auth_failures: dict[str, list[float]] = {}
     # R7 re-verify N-04, second round: EVERY bearer attempt
     # reserves a per-source rate slot BEFORE the token is
@@ -580,7 +655,15 @@ def make_server(kernel: Kernel, token_hash_hex: str,
             if path == "/api/status":
                 if not self._auth_ok():
                     return self._unauthorized()
-                st = kernel.status()
+                try:
+                    _code, st = dispatch("/api/status", {})
+                except KernelRPCUnavailable as e:
+                    return self._json(503, {
+                        "status": "unknown_outcome",
+                        "reason": str(e)})
+                except KernelRPCError as e:
+                    return self._json(502, {
+                        "status": "error", "reason": str(e)})
                 # R6 I-11 + round-2 completion: absolute paths
                 # stay server-side -- anchor/state paths AND
                 # model_dir / models_loaded paths / paths embedded
@@ -592,17 +675,26 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                           "state_path", "anchor_path", "model_dir"):
                     if st.get(k):
                         st[k] = os.path.basename(str(st[k]))
-                return self._json(200, _scrub_absolute_paths(st))
+                st = _scrub_absolute_paths(st)
+                # S-01: which process holds the kernel, measured.
+                st["process_separation"] = {
+                    "mode": separation_mode,
+                    "http_pid": os.getpid(),
+                    "kernel_pid": st.get("kernel_process_pid")}
+                return self._json(200, st)
             if path == "/api/audit/verify":
                 if not self._auth_ok():
                     return self._unauthorized()
-                st = kernel.status()
-                return self._json(200, {
-                    "ok": st["audit_ok"], "chain_ok": st["chain_ok"],
-                    "anchor_ok": st["anchor_ok"],
-                    "detail": st["audit_detail"],
-                    "anchor_detail": st["anchor_detail"],
-                    "entries": st["audit_entries"]})
+                try:
+                    code, result = dispatch("/api/audit/verify", {})
+                except KernelRPCUnavailable as e:
+                    return self._json(503, {
+                        "status": "unknown_outcome",
+                        "reason": str(e)})
+                except KernelRPCError as e:
+                    return self._json(502, {
+                        "status": "error", "reason": str(e)})
+                return self._json(code, result)
             return self._json(404, {"error": "not found"})
 
         def do_POST(self):
@@ -633,6 +725,21 @@ def make_server(kernel: Kernel, token_hash_hex: str,
                     "effect_id": None, "output": None})
             try:
                 code, result = dispatch(path, req)
+            except KernelRPCUnavailable as e:
+                # S-01 cut at the kernel-process boundary: the
+                # request may have reached the kernel, so submit
+                # is unknown_outcome (202), never denied/executed
+                # from proxy memory (there is none).
+                if path == "/api/submit":
+                    return self._json(202, {
+                        "status": "unknown_outcome",
+                        "reason": str(e), "effect_id": None,
+                        "output": None})
+                return self._json(503, {
+                    "status": "unknown_outcome", "reason": str(e)})
+            except KernelRPCError as e:
+                return self._json(502, {
+                    "status": "error", "reason": str(e)})
             except (UaoxxxError, ValueError, KeyError, TypeError) as e:
                 return self._json(403, {"status": "denied",
                                         "reason": str(e)})

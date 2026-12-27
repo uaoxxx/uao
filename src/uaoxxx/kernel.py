@@ -647,7 +647,10 @@ def _check_loaded_package_content(lock_path: str) -> None:
     suffices to bypass this lock -- a PYTHONPATH directory is
     in-process code execution before and after this check
     (a not-yet-imported stdlib or dependency module shadowed
-    the same way, .pth hooks, replacing this module itself).
+    the same way, a stdlib shadow that removes its own
+    directory from sys.path after loading (S-01), .pth hooks,
+    replacing this module itself, or replacing the
+    cryptography library that verifies the lock signature).
     The lock is NOT protection against whoever controls the
     process environment; closing that needs an external
     verifier / signed image / an environment that forbids
@@ -747,13 +750,20 @@ def _check_loaded_package_content(lock_path: str) -> None:
                 "from PYTHONPATH, or use a signed image/"
                 "external verifier (owner decision).")
     # A shadow can overwrite its own __file__/__spec__ from the
-    # real module's __dict__, hiding its origin above; the file
-    # on sys.path cannot hide.  Any stdlib-named module/package
+    # real module's __dict__, hiding its origin above, so also
+    # scan sys.path itself: any stdlib-named module/package
     # sitting on a sys.path entry outside the interpreter's own
-    # directories shadows stdlib for later imports too, so its
-    # mere presence refuses official boot (Q-01).  This still
-    # does not close the class: non-stdlib dependency shadows
-    # and other environment paths remain (declared limit).
+    # directories shadows stdlib for later imports too, and its
+    # mere presence refuses official boot (Q-01).  The file on
+    # the path is NOT sufficient evidence, though (S-01): a
+    # shadow that loads the real module into sys.modules and
+    # then removes its own directory from sys.path passes both
+    # this scan and the origin check above, and stdlib
+    # shadowing therefore remains possible inside the declared
+    # limit.  Non-stdlib dependency shadows likewise remain --
+    # including cryptography itself, the very library that
+    # verifies the lock signature, which environment control
+    # can replace wholesale.  None of this closes the class.
     for entry in sys.path:
         base = os.path.realpath(entry or os.getcwd())
         if any(base == d or base.startswith(d + os.sep)

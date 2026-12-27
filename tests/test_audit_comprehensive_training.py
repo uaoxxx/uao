@@ -151,9 +151,17 @@ class TestPublishedArtifacts(unittest.TestCase):
         self.assertEqual(recomputed["combined_sha256"],
                          digest["combined_sha256"])
         hist = digest["historical_declaration"]
-        self.assertFalse(
+        # Audit v3 M-12: measured True, not asserted either way --
+        # recompute from the published files here.
+        from training.data import (
+            historical_dataset_digest_reproduction)
+        repro = historical_dataset_digest_reproduction(DATASET)
+        self.assertTrue(repro["reproducible_from_published_files"],
+                        repro)
+        self.assertEqual(
             hist["previous_signed_digest"]
-            ["reproducible_from_published_files"])
+            ["reproducible_from_published_files"],
+            repro["reproducible_from_published_files"])
         self.assertEqual(hist["previous_signed_digest"]["records"], 3320)
 
     def test_dataset_digest_tamper_detected(self):
@@ -177,9 +185,13 @@ class TestPublishedArtifacts(unittest.TestCase):
             self.assertTrue(result["passed"], result["file_mismatches"])
             self.assertEqual(result["layout"], "published_flat")
             self.assertTrue(result["pinned_key_checked"])
-            # Historical problems are warnings, not hidden.
-            self.assertTrue(any("H-03" in w
-                                for w in result["warnings"]))
+            # Audit v3 M-12: historical digest reproduces (computed),
+            # so no H-03 irreproducibility warning is emitted.
+            hist = result["checks"]["historical_dataset_digest"]
+            self.assertTrue(
+                hist["reproducible_from_published_files"], hist)
+            self.assertFalse(any("H-03" in w
+                                 for w in result["warnings"]))
 
     def test_verify_bundle_tampered_weights_fail(self):
         with tempfile.TemporaryDirectory() as tmp:

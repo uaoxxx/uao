@@ -64,11 +64,26 @@
     "previous_signed_digest": {
       "location": "model/manifests/dataset_digest.json (and formerly dataset/dataset_digest.json on HF)",
       "records": 3320,
-      "reproducible_from_published_files": false,
+      "reproducible_from_published_files": true,
+      "reproduction": {
+        "computed": true,
+        "expected_records": 3320,
+        "expected_sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d",
+        "files": [
+          "train.jsonl",
+          "held_out.jsonl",
+          "replay.jsonl",
+          "cycle6_fresh_training.jsonl"
+        ],
+        "method": "original freeze algorithm: stable sort by id, sha256 over canonical records joined by newlines, files in declared order",
+        "records": 3320,
+        "reproducible_from_published_files": true,
+        "sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d"
+      },
       "sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d",
       "signature_valid": true
     },
-    "statement": "The previous signature attested to a 3320-record set that cannot be reproduced from any combination of the published dataset files (H-03). It is preserved as history and must not be cited as covering the published data. This digest replaces it for verification purposes and is computed from the published files exactly; history was not silently rewritten."
+    "statement": "CORRECTION (audit v3 M-12): the previous 3320-record digest DOES reproduce from the published dataset files with the original sort-by-id algorithm (measured in reproduction); the earlier declaration that it could not was wrong. It covers only that 3320-record subset; this 6320-record digest remains the single source of truth for the whole published dataset. History was not silently rewritten."
   },
   "id_collisions": {
     "collision_examples": [
@@ -145,7 +160,7 @@
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "68288b20a5e8a7b87e5b4e40b5865dad62a1d065a1062611719dd94d9b1b5118bd2693154a43792dd697f64b434833b471057c44db18c9cb9d2fa15308e65006"
+    "signature_hex": "ed4ccbb8a061f65983594ec115204baaf222099771f739c2d664a0266c278504f7cdc4ebe6a6d659e33945813a964e165ad8bc7223025f3d3a0d8ff6f5996800"
   },
   "total_records": 6320
 }

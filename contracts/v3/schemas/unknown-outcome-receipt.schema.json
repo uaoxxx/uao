@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uaoxxx.spec/v3/schemas/unknown-outcome-receipt.schema.json",
+  "title": "uaoxxx Unknown Outcome Reconciliation Receipt",
+  "description": "عقد مصالحة حالة النتيجة المجهولة (unknown_outcome)؛ يمنع إغلاق الحالة إلا بدليل متحقق أو قرار مصالحة بشري موقّع بـ Ed25519/SSHSIG.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "reconciliation_id",
+    "operation_id",
+    "capability_id",
+    "entered_unknown_at",
+    "resolved_at",
+    "reconciliation_method",
+    "resolved_outcome",
+    "auto_retries_attempted",
+    "evidence",
+    "hash_chain_entry_sha256"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "3.0"
+    },
+    "reconciliation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "operation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "capability_id": {
+      "type": "string",
+      "pattern": "^cap\\.[a-z0-9_.-]+$"
+    },
+    "entered_unknown_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "resolved_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "reconciliation_method": {
+      "type": "string",
+      "enum": [
+        "signed_provider_receipt",
+        "independent_status_probe",
+        "human_signed_reconciliation"
+      ]
+    },
+    "resolved_outcome": {
+      "type": "string",
+      "enum": [
+        "CONFIRMED_EXECUTED",
+        "CONFIRMED_NOT_EXECUTED",
+        "COMPENSATED"
+      ]
+    },
+    "auto_retries_attempted": {
+      "type": "integer",
+      "const": 0
+    },
+    "evidence": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "evidence_kind",
+            "provider_receipt_digest_sha256",
+            "provider_signature"
+          ],
+          "properties": {
+            "evidence_kind": {
+              "const": "signed_provider_receipt"
+            },
+            "provider_receipt_digest_sha256": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            },
+            "provider_signature": {
+              "type": "string",
+              "minLength": 32
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "evidence_kind",
+            "probe_endpoint_id",
+            "probe_response_sha256",
+            "observed_state_token"
+          ],
+          "properties": {
+            "evidence_kind": {
+              "const": "independent_status_probe"
+            },
+            "probe_endpoint_id": {
+              "type": "string",
+              "minLength": 2
+            },
+            "probe_response_sha256": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            },
+            "observed_state_token": {
+              "type": "string",
+              "minLength": 2
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "evidence_kind",
+            "human_identity_id",
+            "public_key_ed25519",
+            "signature_ed25519",
+            "justification"
+          ],
+          "properties": {
+            "evidence_kind": {
+              "const": "human_signed_reconciliation"
+            },
+            "human_identity_id": {
+              "type": "string",
+              "pattern": "^hid:[a-z0-9-]{8,64}$"
+            },
+            "public_key_ed25519": {
+              "type": "string",
+              "pattern": "^ed25519:[A-Za-z0-9_-]{43}$"
+            },
+            "signature_ed25519": {
+              "type": "string",
+              "pattern": "^ed25519sig:[A-Za-z0-9_-]{86}$"
+            },
+            "justification": {
+              "type": "string",
+              "minLength": 10
+            }
+          }
+        }
+      ]
+    },
+    "hash_chain_entry_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    }
+  }
+}

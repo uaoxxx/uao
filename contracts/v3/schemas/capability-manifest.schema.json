@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uaoxxx.spec/v3/schemas/capability-manifest.schema.json",
+  "title": "uaoxxx Capability Manifest",
+  "description": "عقد القدرة القياسي؛ يعلن صنف الأثر ودرجة الخطورة (R0-R3) ومستوى العزل الإلزامي (L1-L4) وحدود المهل وبروتوكول التحقق من الدليل، ويحظر تضمين أي أسرار أو صلاحيات.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "capability_id",
+    "version",
+    "source_digest_sha256",
+    "inbox_state",
+    "effect_class",
+    "risk_tier",
+    "required_isolation_level",
+    "egress_policy",
+    "timeout_bounds_ms",
+    "evidence_protocol",
+    "submitter_human_id",
+    "approver_human_id",
+    "approver_signature_ed25519"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "3.0"
+    },
+    "capability_id": {
+      "type": "string",
+      "pattern": "^cap\\.[a-z0-9_-]+(\\.[a-z0-9_-]+)+$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "source_digest_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "inbox_state": {
+      "type": "string",
+      "enum": [
+        "DISCOVERED",
+        "QUARANTINED",
+        "INSPECTED",
+        "TESTED",
+        "APPROVED",
+        "ACTIVE",
+        "SUSPENDED",
+        "REVOKED"
+      ]
+    },
+    "effect_class": {
+      "type": "string",
+      "enum": [
+        "read_only",
+        "write_idempotent",
+        "write_non_idempotent",
+        "external_or_irreversible"
+      ]
+    },
+    "risk_tier": {
+      "type": "string",
+      "enum": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ]
+    },
+    "required_isolation_level": {
+      "type": "string",
+      "enum": [
+        "L1",
+        "L2",
+        "L3",
+        "L4"
+      ]
+    },
+    "egress_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "allowed_destinations",
+        "via_kernel_egress_enforcer"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "deny_all",
+            "allowlist_only"
+          ]
+        },
+        "allowed_destinations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "via_kernel_egress_enforcer": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "timeout_bounds_ms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min_ms",
+        "default_ms",
+        "max_ms"
+      ],
+      "properties": {
+        "min_ms": {
+          "type": "integer",
+          "minimum": 10
+        },
+        "default_ms": {
+          "type": "integer",
+          "minimum": 10
+        },
+        "max_ms": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600000
+        }
+      }
+    },
+    "evidence_protocol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "supports_idempotency_key",
+        "reconciliation_mode"
+      ],
+      "properties": {
+        "supports_idempotency_key": {
+          "type": "boolean"
+        },
+        "reconciliation_mode": {
+          "type": "string",
+          "enum": [
+            "signed_provider_receipt",
+            "independent_status_probe",
+            "human_reconciliation_required"
+          ]
+        },
+        "status_probe_endpoint_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "submitter_human_id": {
+      "type": "string",
+      "pattern": "^hid:[a-z0-9-]{8,64}$"
+    },
+    "approver_human_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^hid:[a-z0-9-]{8,64}$"
+    },
+    "approver_signature_ed25519": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^ed25519sig:[A-Za-z0-9_-]{86}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "risk_tier": {
+            "const": "R3"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "required_isolation_level": {
+            "enum": [
+              "L3",
+              "L4"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "risk_tier": {
+            "const": "R2"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "required_isolation_level": {
+            "enum": [
+              "L2",
+              "L3",
+              "L4"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "inbox_state": {
+            "enum": [
+              "APPROVED",
+              "ACTIVE"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "approver_human_id": {
+            "type": "string",
+            "pattern": "^hid:[a-z0-9-]{8,64}$"
+          },
+          "approver_signature_ed25519": {
+            "type": "string",
+            "pattern": "^ed25519sig:[A-Za-z0-9_-]{86}$"
+          }
+        }
+      }
+    }
+  ]
+}

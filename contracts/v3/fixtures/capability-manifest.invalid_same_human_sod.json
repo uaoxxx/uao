@@ -1,0 +1,30 @@
+{
+  "schema_version": "3.0",
+  "capability_id": "cap.git.repo_write",
+  "version": "1.0.0",
+  "source_digest_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "inbox_state": "ACTIVE",
+  "effect_class": "write_idempotent",
+  "risk_tier": "R2",
+  "required_isolation_level": "L3",
+  "egress_policy": {
+    "mode": "allowlist_only",
+    "allowed_destinations": [
+      "api.github.com:443"
+    ],
+    "via_kernel_egress_enforcer": true
+  },
+  "timeout_bounds_ms": {
+    "min_ms": 100,
+    "default_ms": 5000,
+    "max_ms": 30000
+  },
+  "evidence_protocol": {
+    "supports_idempotency_key": true,
+    "reconciliation_mode": "independent_status_probe",
+    "status_probe_endpoint_id": "ep.git.status"
+  },
+  "submitter_human_id": "hid:human-alice-001",
+  "approver_human_id": "hid:human-alice-001",
+  "approver_signature_ed25519": "ed25519sig:11111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+}

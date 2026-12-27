@@ -1,0 +1,53 @@
+{
+  "schema_version": "3.0",
+  "lesson_id": "44444444-4444-4444-8444-444444444444",
+  "canonicalization": "RFC8785-JCS",
+  "origin": "kernel_internal",
+  "learning_type": "reconciliation",
+  "governance_level": "L-1",
+  "status": "ACTIVE",
+  "cold_start_mode": true,
+  "evidence_chain_hashes": [
+    "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "scope": {
+    "target_layer": "shell_adapter",
+    "environment_filter": [
+      "env-new-pilot"
+    ],
+    "transferable": false
+  },
+  "proposed_rule": {
+    "action_kind": "update_evidence_probe",
+    "capability_id": "cap.erp.invoice_post",
+    "probe_endpoint_id": "ep.erp.tx_status",
+    "poll_interval_ms": 2000,
+    "max_polls": 10
+  },
+  "safety_verification": {
+    "verifier_version": "3.0.0",
+    "checker_mode": "smt_solver_check",
+    "constitution_hash_sha256": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "result": "PASS",
+    "proof_digest_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "shadow_replay_report": {
+    "golden_set_version": "gs-v1.0",
+    "events_replayed": 250,
+    "true_reject_rate": 99.95,
+    "true_accept_rate": 99.95,
+    "preventable_error_delta_pct": -22.0,
+    "refusal_ground_truth_source": "sandbox_counterfactual_probe"
+  },
+  "ttl_seconds": 604800,
+  "created_at": "2026-12-25T00:00:00Z",
+  "proposer_id": "sys:kernel-analyzer",
+  "approver_signatures": [
+    {
+      "human_identity_id": "hid:human-bob-002",
+      "public_key_ed25519": "ed25519:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "signature_ed25519": "ed25519sig:11111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "signed_at": "2026-12-25T00:00:00Z"
+    }
+  ]
+}

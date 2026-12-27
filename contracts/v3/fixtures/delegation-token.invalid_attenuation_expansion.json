@@ -1,0 +1,60 @@
+{
+  "schema_version": "3.0",
+  "token_id": "11111111-1111-4111-8111-111111111111",
+  "canonicalization": "RFC8785-JCS",
+  "revocation_root_id": "22222222-2222-4222-8222-222222222222",
+  "revocation_epoch": 1,
+  "root_issuer_human_id": "hid:human-alice-001",
+  "delegation_chain": [
+    {
+      "link_index": 0,
+      "link_id": "33333333-3333-4333-8333-333333333333",
+      "issuer_actor_id": "11111111-1111-4111-8111-111111111111",
+      "issuer_pubkey_ed25519": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "subject_actor_id": "22222222-2222-4222-8222-222222222222",
+      "subject_pubkey_ed25519": "ed25519:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "allowed_capabilities": [
+        "cap.git.repo_read"
+      ],
+      "allowed_effect_classes": [
+        "read_only"
+      ],
+      "max_risk_tier": "R1",
+      "max_calls": 10,
+      "max_budget_units": 5.0,
+      "allowed_environments": [
+        "env-dev"
+      ],
+      "caveats": [],
+      "issued_at": "2026-12-25T00:00:00Z",
+      "expires_at": "2027-01-25T00:00:00Z",
+      "signature_ed25519": "ed25519sig:11111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "link_index": 1,
+      "link_id": "44444444-4444-4444-8444-444444444444",
+      "issuer_actor_id": "22222222-2222-4222-8222-222222222222",
+      "issuer_pubkey_ed25519": "ed25519:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "subject_actor_id": "33333333-3333-4333-8333-333333333333",
+      "subject_pubkey_ed25519": "ed25519:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+      "allowed_capabilities": [
+        "cap.git.repo_read",
+        "cap.payments.wire_transfer"
+      ],
+      "allowed_effect_classes": [
+        "read_only",
+        "external_or_irreversible"
+      ],
+      "max_risk_tier": "R3",
+      "max_calls": 500,
+      "max_budget_units": 1000.0,
+      "allowed_environments": [
+        "env-prod"
+      ],
+      "caveats": [],
+      "issued_at": "2026-12-25T00:00:00Z",
+      "expires_at": "2027-01-25T00:00:00Z",
+      "signature_ed25519": "ed25519sig:22222222222222222222222222222222222222222222222222222222222222222222222222222222222222"
+    }
+  ]
+}

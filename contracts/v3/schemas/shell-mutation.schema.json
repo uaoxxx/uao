@@ -1,0 +1,356 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uaoxxx.spec/v3/schemas/shell-mutation.schema.json",
+  "title": "uaoxxx Shell Mutation Record",
+  "description": "عقد تحوّر الغلاف عبر دورة حياته (PROPOSED/VERIFIED/APPROVED/ACTIVE/ROLLED_BACK)؛ يفصل زمن التبديل الذري (≤5s) عن زمن تفريغ المهام الجارية (Blue-Green Drain)، ويُلزم التوقيع البشري عند البيئات الجديدة أو تغيير العزل، ويتحقق ببصمات SHA-256 حقيقية لثبات النواة.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mutation_id",
+    "canonicalization",
+    "status",
+    "mutation_tier",
+    "target_environment_fingerprint",
+    "previous_shell_bundle_hash",
+    "expected_kernel_binary_sha256",
+    "observed_kernel_binary_sha256",
+    "active_adapters",
+    "active_contexts",
+    "shadow_verification",
+    "cutover_and_drain_plan",
+    "created_at",
+    "human_approver_signatures",
+    "kernel_clearance_signature"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "3.0"
+    },
+    "mutation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "canonicalization": {
+      "type": "string",
+      "const": "RFC8785-JCS"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "PROPOSED",
+        "VERIFIED",
+        "APPROVED",
+        "ACTIVE",
+        "REJECTED",
+        "ROLLED_BACK"
+      ]
+    },
+    "mutation_tier": {
+      "type": "string",
+      "enum": [
+        "PREAPPROVED_TEMPLATE",
+        "NEW_ENVIRONMENT_OR_ISOLATION_CHANGE"
+      ]
+    },
+    "target_environment_fingerprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fingerprint_sha256",
+        "profile_class",
+        "network_mode",
+        "protocols_detected",
+        "regulatory_profile"
+      ],
+      "properties": {
+        "fingerprint_sha256": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "profile_class": {
+          "type": "string",
+          "minLength": 2
+        },
+        "network_mode": {
+          "type": "string",
+          "enum": [
+            "connected",
+            "restricted_egress",
+            "air_gapped",
+            "intermittent_tactical"
+          ]
+        },
+        "protocols_detected": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "regulatory_profile": {
+          "type": "string",
+          "minLength": 2
+        }
+      }
+    },
+    "previous_shell_bundle_hash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "expected_kernel_binary_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "observed_kernel_binary_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "active_adapters": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "capability_id",
+          "version",
+          "inbox_lifecycle_state"
+        ],
+        "properties": {
+          "capability_id": {
+            "type": "string",
+            "pattern": "^cap\\.[a-z0-9_.-]+$"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+          },
+          "inbox_lifecycle_state": {
+            "type": "string",
+            "const": "ACTIVE"
+          }
+        }
+      }
+    },
+    "active_contexts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "context_id",
+          "version",
+          "maturity_stage"
+        ],
+        "properties": {
+          "context_id": {
+            "type": "string",
+            "minLength": 2
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+          },
+          "maturity_stage": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "OBSERVING",
+              "CALIBRATED",
+              "MATURE"
+            ]
+          }
+        }
+      }
+    },
+    "shadow_verification": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "smoke_passed",
+        "isolation_passed",
+        "config_accuracy_pct",
+        "measured_cutover_seconds"
+      ],
+      "properties": {
+        "smoke_passed": {
+          "type": "boolean"
+        },
+        "isolation_passed": {
+          "type": "boolean"
+        },
+        "config_accuracy_pct": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0
+        },
+        "measured_cutover_seconds": {
+          "type": "number",
+          "minimum": 0.01
+        }
+      }
+    },
+    "cutover_and_drain_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "strategy",
+        "max_control_plane_cutover_seconds",
+        "max_rollback_cutover_seconds",
+        "old_shell_graceful_drain_timeout_seconds"
+      ],
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "const": "blue_green_coexistence"
+        },
+        "max_control_plane_cutover_seconds": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 5.0
+        },
+        "max_rollback_cutover_seconds": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 5.0
+        },
+        "old_shell_graceful_drain_timeout_seconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 3600
+        }
+      }
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "human_approver_signatures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "human_identity_id",
+          "public_key_ed25519",
+          "signature_ed25519",
+          "signed_at"
+        ],
+        "properties": {
+          "human_identity_id": {
+            "type": "string",
+            "pattern": "^hid:[a-z0-9-]{8,64}$"
+          },
+          "public_key_ed25519": {
+            "type": "string",
+            "pattern": "^ed25519:[A-Za-z0-9_-]{43}$"
+          },
+          "signature_ed25519": {
+            "type": "string",
+            "pattern": "^ed25519sig:[A-Za-z0-9_-]{86}$"
+          },
+          "signed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "kernel_clearance_signature": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^ed25519sig:[A-Za-z0-9_-]{86}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "VERIFIED",
+              "APPROVED",
+              "ACTIVE"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "shadow_verification": {
+            "type": "object",
+            "properties": {
+              "smoke_passed": {
+                "const": true
+              },
+              "isolation_passed": {
+                "const": true
+              },
+              "config_accuracy_pct": {
+                "minimum": 95.0
+              },
+              "measured_cutover_seconds": {
+                "maximum": 5.0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "APPROVED",
+              "ACTIVE"
+            ]
+          },
+          "mutation_tier": {
+            "const": "NEW_ENVIRONMENT_OR_ISOLATION_CHANGE"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "human_approver_signatures": {
+            "minItems": 1
+          },
+          "kernel_clearance_signature": {
+            "type": "string",
+            "pattern": "^ed25519sig:[A-Za-z0-9_-]{86}$"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "APPROVED",
+              "ACTIVE"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kernel_clearance_signature": {
+            "type": "string",
+            "pattern": "^ed25519sig:[A-Za-z0-9_-]{86}$"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -14,8 +14,8 @@
 | إنتاجية بوابة | 3856 عملية/ث | نفس العيّنة، عملية واحدة |
 | تبديل غلاف (تحوّر) | متوسط 0.603 ms، max 0.827 ms | n=18 تبديل سياق محلي |
 | سياقات مدعومة | <!-- docnum:contexts -->6<!-- /docnum --> | الهدف ≥10 **غير محقق** (M-18)؛ الموجود فعلًا في `shell.py:DEFAULT_CONTEXTS`: lab/company/hospital/factory/state/home |
-| اختبارات | <!-- docnum:tests -->452<!-- /docnum --> | unittest discovery؛ العدد مولّد بـ`scripts/update_doc_numbers.py` لا يدوي |
-| تغطية كود | <!-- docnum:coverage_pct -->80<!-- /docnum -->% | coverage src+training، <!-- docnum:statements -->7982<!-- /docnum --> عبارة؛ تُحدَّث بـ`--run-coverage` |
+| اختبارات | <!-- docnum:tests -->455<!-- /docnum --> | unittest discovery؛ العدد مولّد بـ`scripts/update_doc_numbers.py` لا يدوي |
+| تغطية كود | <!-- docnum:coverage_pct -->80<!-- /docnum -->% | coverage src+training، <!-- docnum:statements -->8006<!-- /docnum --> عبارة؛ تُحدَّث بـ`--run-coverage` |
 | سلامة تدقيق بعد الحمل | audit_ok=true، **4004 قيود** | benchmark الحالي n=2000، أُعيد تشغيله 2026-12-26 وقيس `audit_entries: 4004` (L-09؛ الرقم الأقدم 2001 متقادم) |
 
 إعادة القياس: `PYTHONPATH=src .venv/bin/python scripts/benchmark.py 2000`

@@ -638,9 +638,20 @@ def _check_loaded_package_content(lock_path: str) -> None:
     without touching tree, lock or bytecode (R-02) -- that needs
     no tree replacement, only environment control.  As a second
     line, the in-memory OPERATION_MIN_RISK must equal the literal
-    in the locked policy.py source.  An attacker who replaces
-    this module itself can still lie; that remains the declared
-    in-process limit needing an external verifier/signed image.
+    in the locked policy.py source, and an already-loaded
+    standard-library module shadowed from outside the
+    interpreter's own directories (e.g. a uuid.py on PYTHONPATH
+    wrapping policy functions, Q-01) refuses.  That is a
+    general check on loaded stdlib names, not closure of the
+    class: controlling the process environment ALONE still
+    suffices to bypass this lock -- a PYTHONPATH directory is
+    in-process code execution before and after this check
+    (a not-yet-imported stdlib or dependency module shadowed
+    the same way, .pth hooks, replacing this module itself).
+    The lock is NOT protection against whoever controls the
+    process environment; closing that needs an external
+    verifier / signed image / an environment that forbids
+    PYTHONPATH, an owner decision (OWNER_QUESTIONS item 21).
     """
     try:
         with open(lock_path) as f:
@@ -695,6 +706,75 @@ def _check_loaded_package_content(lock_path: str) -> None:
         os.path.realpath(sysconfig.get_path(k))
         for k in ("stdlib", "platlib", "purelib")
         if sysconfig.get_path(k))
+    # Q-01: general stdlib-shadow check.  A PYTHONPATH directory
+    # precedes stdlib in sys.path, so one uuid.py there loads
+    # instead of the real uuid and can wrap policy functions
+    # without touching tree/lock/bytecode or any package module.
+    # Refuse any already-loaded top-level stdlib module whose
+    # file lives outside the interpreter's own directories.
+    # Loaded modules only: a shadow of a module first imported
+    # after boot is not seen here (declared limit above).
+    for name, mod in list(sys.modules.items()):
+        top = name.split(".")[0]
+        if top not in sys.stdlib_module_names or "." in name:
+            continue
+        # __file__ alone can be overwritten by the shadow
+        # itself (globals().update(real.__dict__)); the spec
+        # origin still names where it was loaded from.
+        origins = {getattr(mod, "__file__", None),
+                   getattr(getattr(mod, "__spec__", None),
+                           "origin", None)}
+        origins = {f for f in origins
+                   if f and os.sep in f}  # skip built-in/frozen
+        if not origins:
+            continue
+        forms = tuple(form for f in origins
+                      for form in (os.path.abspath(f),
+                                   os.path.realpath(
+                                       os.path.abspath(f))))
+        if not all(any(form.startswith(tuple(d + os.sep
+                                             for d in trusted_dirs))
+                       for form in (os.path.abspath(f),
+                                    os.path.realpath(
+                                        os.path.abspath(f))))
+                   for f in origins):
+            f = sorted(origins)[0]
+            raise MutationError(
+                f"standard-library module {name} was loaded "
+                f"from {f!r}, outside the interpreter's own "
+                "directories (shadowed, e.g. via PYTHONPATH); "
+                "official startup refused (Q-01). Remove it "
+                "from PYTHONPATH, or use a signed image/"
+                "external verifier (owner decision).")
+    # A shadow can overwrite its own __file__/__spec__ from the
+    # real module's __dict__, hiding its origin above; the file
+    # on sys.path cannot hide.  Any stdlib-named module/package
+    # sitting on a sys.path entry outside the interpreter's own
+    # directories shadows stdlib for later imports too, so its
+    # mere presence refuses official boot (Q-01).  This still
+    # does not close the class: non-stdlib dependency shadows
+    # and other environment paths remain (declared limit).
+    for entry in sys.path:
+        base = os.path.realpath(entry or os.getcwd())
+        if any(base == d or base.startswith(d + os.sep)
+               for d in trusted_dirs):
+            continue
+        try:
+            names = os.listdir(base)
+        except OSError:
+            continue
+        for fn in names:
+            stem = fn[:-3] if fn.endswith(".py") else fn
+            if stem in sys.stdlib_module_names and (
+                    fn.endswith(".py") or os.path.isfile(
+                        os.path.join(base, fn, "__init__.py"))):
+                raise MutationError(
+                    f"standard-library module {stem} is shadowed "
+                    f"by {os.path.join(base, fn)!r} on sys.path, "
+                    "outside the interpreter's own directories; "
+                    "official startup refused (Q-01). Remove it "
+                    "from PYTHONPATH, or use a signed image/"
+                    "external verifier (owner decision).")
     for hook in ("sitecustomize", "usercustomize"):
         mod = sys.modules.get(hook)
         if mod is None:

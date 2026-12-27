@@ -1,0 +1,83 @@
+{
+  "bytes": 5568604,
+  "note": "Reassembled sha256 must equal sha256 above and dataset_sha256 in artifacts/stage3/stage3_report.json. The generator training/stage3_candidates.py recreates the original file locally; it is gitignored so the parts are the published form.",
+  "original_path": "artifacts/stage3/stage3_dataset.jsonl",
+  "parts": [
+    {
+      "bytes": 464070,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-01.jsonl",
+      "records": 500,
+      "sha256": "cc61775ba8528c7e5779d0ad0b05aca62235ce50730e08bca70bfb1df8be3496"
+    },
+    {
+      "bytes": 464215,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-02.jsonl",
+      "records": 500,
+      "sha256": "c204db932e40091a5b1b4018bf832169ac59fc8beb33cc37c1e47d8cc6360231"
+    },
+    {
+      "bytes": 463618,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-03.jsonl",
+      "records": 500,
+      "sha256": "f9ca807d296ba3b572b30eb6a92e86d2f97fa663bf543ddfce545a45bfb46918"
+    },
+    {
+      "bytes": 464242,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-04.jsonl",
+      "records": 500,
+      "sha256": "edf4cb12a60ed1f53b31f1db29691e145898edccdb77736b6522558c4dc427ed"
+    },
+    {
+      "bytes": 464089,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-05.jsonl",
+      "records": 500,
+      "sha256": "b7b3a440efd7f1efd4e0857b98f5727d570ec59b6a97776b43cea84eac2c040a"
+    },
+    {
+      "bytes": 464348,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-06.jsonl",
+      "records": 500,
+      "sha256": "06b5c5b0d895d38cce870dd54f51f860ab667e9b90fb5ab955db2b997ae852bc"
+    },
+    {
+      "bytes": 463856,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-07.jsonl",
+      "records": 500,
+      "sha256": "4bf7c17c3d7dc10e152d5e4f8b9631419c63da53d3377523142c8a59906ebebe"
+    },
+    {
+      "bytes": 464295,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-08.jsonl",
+      "records": 500,
+      "sha256": "227f0e45a43df11c56aca8bc241501f1123729eca8899c4650dd1b172a6d8341"
+    },
+    {
+      "bytes": 464271,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-09.jsonl",
+      "records": 500,
+      "sha256": "7da2be0d2a58b2735de15f9debf46458ce9a4c49257adf2b2188d47d68eb24a7"
+    },
+    {
+      "bytes": 463828,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-10.jsonl",
+      "records": 500,
+      "sha256": "ec1d8d2b5c95166b8f06f935637030c6f67a85cd23e9eec9ad683f16f096c45a"
+    },
+    {
+      "bytes": 463933,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-11.jsonl",
+      "records": 500,
+      "sha256": "e4659f6f8443fabd53db018c9ade6d03016b782a1ef3512dfd7c31ce19ff4df6"
+    },
+    {
+      "bytes": 463839,
+      "path": "artifacts/stage3/stage3_dataset_parts/part-12.jsonl",
+      "records": 500,
+      "sha256": "9d0929a765247f1d85532c8227f2006693fedb977ec32d8dec5877e047e8d414"
+    }
+  ],
+  "reason": "Single-file push to GitHub returned HTTP 413 (request body too large) at 5568604 bytes; split at line boundaries into 12 text parts by owner decision 2026-12-28.",
+  "reassembly": "cat artifacts/stage3/stage3_dataset_parts/part-*.jsonl > artifacts/stage3/stage3_dataset.jsonl && sha256sum artifacts/stage3/stage3_dataset.jsonl",
+  "records": 6000,
+  "sha256": "851405f696aadbeadd7bcc9ff8036b9daec5dcaa0bb6b64933a4e4881d6854db"
+}

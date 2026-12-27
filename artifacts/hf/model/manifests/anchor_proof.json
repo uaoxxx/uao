@@ -1,8 +1,9 @@
 {
   "chain_jsonl_sha256": "dbe068dc6eae7a29cd5847fe533fad23b48df26edbdc7d0d1ae074d60cdf9b7b",
+  "externally_verifiable": false,
   "head_hash": "64c9bd90e2e1b88c645ea9c57b6fff947b7e5fa701187d6df1696f6030a981cd",
   "length": 4,
-  "note": "local anchor abstraction; production WORM/transparency log is a documented gap",
+  "note": "local anchor abstraction; production WORM/transparency log is a documented gap. AUDIT v3 M-03: the chain file this proof hashes is not published in the repo or in any Hugging Face revision of uaoxxx/model, so verified:true is a self-attestation no third party can re-check; and each training cycle declares a fresh length-4 chain, not an extension of the previous one. Do not cite this file as external verification.",
   "verified": true,
   "verify_detail": "ok"
 }

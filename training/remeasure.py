@@ -898,10 +898,14 @@ def _model_readme(latest_candidate, report):
         "reproducible dataset digest, and "
         "`manifests/published_bundle_signature.json`, all bound to "
         "the code-pinned key.",
-        "- The historical `manifests/dataset_digest.json` signature "
-        "attested to a set that cannot be reproduced from the "
-        "published dataset files; use the dataset repo's "
-        "`dataset_digest.json` instead.",
+        "- The historical 3320-record dataset digest DOES reproduce "
+        "from the published dataset files with the original "
+        "sort-by-id algorithm (audit v3 M-12 correction of an "
+        "earlier wrong claim; measured by "
+        "`training.data.historical_dataset_digest_reproduction`); "
+        "it covers only that subset, so use the dataset repo's "
+        "6320-record `dataset_digest.json` as the single source "
+        "of truth for the whole published dataset.",
         "",
     ]
     return "\n".join(lines)

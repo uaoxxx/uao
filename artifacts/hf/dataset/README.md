@@ -29,10 +29,13 @@ Total published records: 6320.
 - `dataset_digest.json` in this repo is computed from the published
   `.jsonl` files exactly (per-file sha256 + combined sha256
   `bdb0dfc5e02507c4d97039a781d9a76fb2f3e0e7a1646474354528edb0dbb9a9`) and signed; anyone can recompute it
-  with `training.data.published_dataset_digest`. The previous signed
-  digest (3320 records) attested to a set that cannot be reproduced
-  from any combination of the published files and must not be cited
-  as covering this data.
+  with `training.data.published_dataset_digest`. CORRECTION
+  (audit v3 M-12): the previous signed digest (3320 records) DOES
+  reproduce from the published files with the original sort-by-id
+  algorithm over train+held_out+replay+cycle6_fresh_training
+  (measured by `training.data.historical_dataset_digest_reproduction`);
+  the earlier declaration that it could not was wrong. It covers
+  only that subset, not this whole dataset.
 - Historical record ids collide: 1200
   ids (the `kernel3-*` prefix, reused for cycle-4 train/held_out and
   cycle-6 fresh training data) name different content in different

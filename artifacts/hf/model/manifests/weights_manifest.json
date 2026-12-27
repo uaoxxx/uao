@@ -1,15 +1,15 @@
 {
-  "generated_at": "2026-12-26T22:29:59Z",
+  "generated_at": "2026-12-27T17:44:52Z",
   "hash_method": "sha256 over exact weights.json file bytes",
   "hf_repo": "uaoxxx/model",
   "latest_candidate": null,
   "latest_status": "none_approved",
   "manifest": "weights_manifest",
-  "note": "re-audit 5ed7d6c N-04: remeasure report regenerated/re-signed with invalid_checks; model card F-13/F-14/F-16 paragraphs in generator",
+  "note": "audit v3 M-12/L-16 correction: historical 3320 digest reproduces (measured); cards/manifests corrected and re-signed",
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "51f472557cdff641a3f9211021945c97f97baeb3271ee96de325709a440739328ad80e3724b714040a39c31dbdcff8a0b06f3177b4886433e37a2f212f710609"
+    "signature_hex": "e6c30b5f8947f0c4b39908df496136c4796cd43987306e0324ff8b6396b0dce05ecb64ed9181164f9ae396969c0a57244b0e760f7a82602c682250588d5fd400"
   },
   "weights": [
     {

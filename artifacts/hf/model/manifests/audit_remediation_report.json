@@ -2,13 +2,20 @@
   "audit": "UAOXXX_ADVERSARIAL_AUDIT__7 (comprehensive)",
   "cannot_be_fixed_historically": [
     "The original promotion decision was unsigned and based on contaminated metrics; a retrospective signed declaration documents it but cannot retroactively sign or validate it.",
-    "The historical dataset_digest signature attested to an irreproducible set; the original training set behind it cannot be reconstructed from published files.",
+    "CORRECTED (audit v3 M-12): the historical dataset_digest DOES reproduce from published files with the original sort-by-id algorithm; the earlier irreproducibility declaration was wrong.",
     "weights_manifest was signed after publication; the state of the weights at first publication cannot be attested retroactively.",
     "Published record ids collide (1200); rewriting them would falsify the published data, so they are documented instead.",
     "Cycle 4-6 metrics remain contaminated until re-measured on fresh sets with the fixed operation_known feature; no production data exists yet.",
     "latest domestic remains weaker than the hand rule on shift6; changing latest is an owner decision, not done here."
   ],
   "contamination_warning": "CONTAMINATION (audit T-05): cycle 4-6 shift/threshold results were measured while operation_known was computed from training's static OPERATIONS list instead of the kernel policy registry, so it was 0 for 100% of shift/validation records including kernel-executed ones. The cycle 4 'collapse' and cycle 5-6 threshold re-tuning conclusions are contaminated and must be re-measured with the fixed feature before they are relied on; candidate-0004/0005/0006 weights and the promoted candidate-0004 threshold inherit this contamination.",
+  "corrections": [
+    {
+      "audit": "UAOXXX_ADVERSARIAL_AUDIT v3 (2026-12-27)",
+      "correction": "historical 3320-record digest reproduces (measured); earlier irreproducibility claim in this report was wrong and is corrected above; report re-signed at correction",
+      "item": "M-12/L-16"
+    }
+  ],
   "generated_at": "2026-12-26T02:16:48.292503+00:00",
   "items": {
     "H-03": {
@@ -69,11 +76,26 @@
           "sha256": "2c5dd3a1cca685388970817244734cf7892df6309ffa04b70d834b1005649e9d"
         }
       ],
-      "finding": "historical dataset_digest signature attested to an irreproducible set",
+      "finding": "CORRECTED (audit v3 M-12): historical dataset_digest DOES reproduce from the published files with the original sort-by-id algorithm; the earlier irreproducibility declaration was wrong",
       "historical_records": 3320,
       "historical_sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d",
       "new_digest": "dataset/dataset_digest.json",
-      "reproducible_from_published_files": false,
+      "reproducible_from_published_files": true,
+      "reproduction": {
+        "computed": true,
+        "expected_records": 3320,
+        "expected_sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d",
+        "files": [
+          "train.jsonl",
+          "held_out.jsonl",
+          "replay.jsonl",
+          "cycle6_fresh_training.jsonl"
+        ],
+        "method": "original freeze algorithm: stable sort by id, sha256 over canonical records joined by newlines, files in declared order",
+        "records": 3320,
+        "reproducible_from_published_files": true,
+        "sha256": "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d"
+      },
       "total_published_records": 6320
     },
     "H-04": {
@@ -548,6 +570,6 @@
   "signature": {
     "algorithm": "Ed25519",
     "public_key_hex": "9633233cc1dc6d57a4e049765b391267fde52375384398181136999fa32be96c",
-    "signature_hex": "b02af3128106c736bb72f9d302cb49bd0aeabbc1e6f41802289a489035c351d0c7395fec720430bfa3fd18a72a3db5d6befe36007c68091365b3244540d73c0f"
+    "signature_hex": "2a5e324c099e6f835dd236c0ac26fe1297114ebe57becf100a196e8691657b3cde877da8a91c48d1d410b2e1918f01bd01eab3bb2cf0693e63d14e00836f4f0d"
   }
 }

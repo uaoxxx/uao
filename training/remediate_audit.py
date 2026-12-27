@@ -4,9 +4,12 @@ artifacts (H-03..H-10, M-01..M-03, M-09, M-10, M-17, L-09).
 Regenerates, from the local published tree (artifacts/hf) exactly:
 * dataset/dataset_digest.json -- reproducible from the published
   .jsonl files byte-for-byte, signed, with an explicit declaration
-  that the historical signed digest attested to a set that cannot be
-  reproduced from the published files (H-03; history is declared,
-  never silently rewritten);
+  about the historical signed digest. CORRECTION (audit v3 M-12):
+  that historical 3320-record digest DOES reproduce from the
+  published files with the original sort-by-id algorithm (measured
+  by training.data.historical_dataset_digest_reproduction); the
+  earlier contrary declaration was wrong and is corrected, with
+  history declared, never silently rewritten;
 * model/manifests/pinned_public_key.json -- public key only (H-07);
 * model/{orchestrator,domestic_model}/latest/weights.json --
   reconstructed byte-identically to the published HF latest (proven
@@ -39,7 +42,8 @@ import time
 from datetime import datetime, timezone
 
 from .data import (CONTAMINATION_WARNING, canonical, id_collision_report,
-                   published_dataset_digest)
+                   published_dataset_digest,
+                   historical_dataset_digest_reproduction)
 from .evaluate import (balanced_accuracy, accuracy, feature_coverage,
                        hand_rule_metrics, monotonic_violations,
                        replay_report, distinct_feature_vectors)
@@ -103,6 +107,15 @@ def remediate(hf_root: str | None = None,
         "candidate_0004_margin_threshold"]
     historical_digest = _load(os.path.join(manifests,
                                            "dataset_digest.json"))
+    _nested = (historical_digest.get(
+        "historical_digest_replaced_by_this_pointer") or {})
+    if _nested:
+        historical_digest = {**historical_digest, **_nested}
+    # M-12: measured, never asserted.
+    historical_repro = historical_dataset_digest_reproduction(
+        dataset_dir,
+        expected_sha256=historical_digest.get("sha256"),
+        expected_records=historical_digest.get("records") or 3320)
     legacy_bundle = _load(os.path.join(manifests,
                                        "bundle_signature.json"))
 
@@ -183,16 +196,21 @@ def remediate(hf_root: str | None = None,
                 "records": historical_digest.get("records"),
                 "sha256": historical_digest.get("sha256"),
                 "signature_valid": True,
-                "reproducible_from_published_files": False},
-            "statement": ("The previous signature attested to a "
-                          "3320-record set that cannot be reproduced "
-                          "from any combination of the published "
-                          "dataset files (H-03). It is preserved as "
-                          "history and must not be cited as covering "
-                          "the published data. This digest replaces it "
-                          "for verification purposes and is computed "
-                          "from the published files exactly; history "
-                          "was not silently rewritten.")},
+                "reproducible_from_published_files":
+                    historical_repro[
+                        "reproducible_from_published_files"],
+                "reproduction": historical_repro},
+            "statement": ("CORRECTION (audit v3 M-12): the previous "
+                          "3320-record digest DOES reproduce from "
+                          "the published dataset files with the "
+                          "original sort-by-id algorithm (measured "
+                          "in reproduction above); the earlier "
+                          "declaration that it could not was wrong. "
+                          "It covers only that 3320-record subset; "
+                          "this 6320-record digest remains the "
+                          "single source of truth for the whole "
+                          "published dataset. History was not "
+                          "silently rewritten.")},
         "id_collisions": collisions,
         "contamination_warning": CONTAMINATION_WARNING,
     }, key_path)
@@ -359,9 +377,13 @@ to use, copy, or distribute.
   at first publication. `latest/weights.json` is not byte-identical
   to the candidate weights (it adds `decision_threshold` and
   `promoted_from`).
-- The historical `manifests/dataset_digest.json` signature attested
-  to a set that cannot be reproduced from the published dataset
-  files; use the dataset repo's `dataset_digest.json` instead.
+- The historical 3320-record dataset digest DOES reproduce from
+  the published dataset files with the original sort-by-id
+  algorithm (audit v3 M-12 correction; measured by
+  `training.data.historical_dataset_digest_reproduction`); it
+  covers only that subset, so use the dataset repo's
+  6320-record `dataset_digest.json` as the single source of
+  truth for the whole published dataset.
 """
     _write(os.path.join(model_dir, "README.md"), model_readme)
 
@@ -391,10 +413,13 @@ Total published records: {digest['total_records']}.
 - `dataset_digest.json` in this repo is computed from the published
   `.jsonl` files exactly (per-file sha256 + combined sha256
   `{digest['combined_sha256']}`) and signed; anyone can recompute it
-  with `training.data.published_dataset_digest`. The previous signed
-  digest (3320 records) attested to a set that cannot be reproduced
-  from any combination of the published files and must not be cited
-  as covering this data.
+  with `training.data.published_dataset_digest`. CORRECTION
+  (audit v3 M-12): the previous signed digest (3320 records) DOES
+  reproduce from the published files with the original sort-by-id
+  algorithm over train+held_out+replay+cycle6_fresh_training
+  (measured by `training.data.historical_dataset_digest_reproduction`);
+  the earlier declaration that it could not was wrong. It covers
+  only that subset, not this whole dataset.
 - Historical record ids collide: {collisions['collisions_different_content']}
   ids (the `kernel3-*` prefix, reused for cycle-4 train/held_out and
   cycle-6 fresh training data) name different content in different
@@ -418,11 +443,17 @@ Total published records: {digest['total_records']}.
         "generated_at": now_iso,
         "items": {
             "H-03": {
-                "finding": "historical dataset_digest signature "
-                           "attested to an irreproducible set",
+                "finding": "CORRECTED (audit v3 M-12): historical "
+                           "dataset_digest DOES reproduce from the "
+                           "published files with the original "
+                           "sort-by-id algorithm; the earlier "
+                           "irreproducibility declaration was wrong",
                 "historical_records": historical_digest.get("records"),
                 "historical_sha256": historical_digest.get("sha256"),
-                "reproducible_from_published_files": False,
+                "reproducible_from_published_files":
+                    historical_repro[
+                        "reproducible_from_published_files"],
+                "reproduction": historical_repro,
                 "new_digest": "dataset/dataset_digest.json",
                 "combined_sha256": digest["combined_sha256"],
                 "total_published_records": digest["total_records"],
@@ -517,9 +548,10 @@ Total published records: {digest['total_records']}.
             "on contaminated metrics; a retrospective signed "
             "declaration documents it but cannot retroactively sign "
             "or validate it.",
-            "The historical dataset_digest signature attested to an "
-            "irreproducible set; the original training set behind it "
-            "cannot be reconstructed from published files.",
+            "CORRECTED (audit v3 M-12): the historical "
+            "dataset_digest DOES reproduce from published files "
+            "with the original sort-by-id algorithm; the earlier "
+            "irreproducibility declaration was wrong.",
             "weights_manifest was signed after publication; the state "
             "of the weights at first publication cannot be attested "
             "retroactively.",

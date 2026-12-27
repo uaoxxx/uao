@@ -263,14 +263,70 @@ def freeze_dataset(records: list[dict]) -> dict:
             "production_data": False,
             "contamination_warning": CONTAMINATION_WARNING}
 
-# --- Published-dataset digest (comprehensive audit H-03/H-09/L-09) ---
-# The historical signed dataset_digest.json (3320 records, sha256
-# fdcdd7f9...) cannot be reproduced from any combination of the
-# published dataset files: its signature attested to a set that is not
-# the published one. It is preserved as history and must not be cited
-# as covering the published data. The digest below is instead computed
-# FROM the published files exactly as they sit on disk, so anyone can
-# recompute it byte-for-byte.
+# --- Published-dataset digest (comprehensive audit H-03/H-09/L-09;
+# corrected audit v3 M-12/L-16) ---
+# CORRECTION (measured 2026-12-27): the historical signed
+# dataset_digest.json (3320 records, sha256 fdcdd7f9...) IS
+# reproducible from the currently published dataset files with the
+# ORIGINAL freeze algorithm (stable sort by id, canonical records
+# joined by newlines) over train + held_out + replay +
+# cycle6_fresh_training, in that order. The earlier claim that it
+# "cannot be reproduced from any combination of the published
+# dataset files" was wrong: it was tested only with the current
+# content-sorted freeze_dataset, not the algorithm that produced
+# it. historical_dataset_digest_reproduction() below recomputes it
+# so the claim is measured, never asserted. The 6320-record digest
+# below remains the single source of truth for the whole published
+# dataset; the historical digest covers only its 3320-record subset.
+HISTORICAL_DIGEST_FILES = ("train.jsonl", "held_out.jsonl",
+                           "replay.jsonl",
+                           "cycle6_fresh_training.jsonl")
+HISTORICAL_DIGEST_RECORDS = 3320
+HISTORICAL_DIGEST_SHA256 = (
+    "fdcdd7f908a0fbcf4decfe77466ceac530c05dfc30f1ef6a8be5f41a355ca44d")
+
+def historical_dataset_digest_reproduction(
+        dataset_dir: str,
+        expected_sha256: str = HISTORICAL_DIGEST_SHA256,
+        expected_records: int = HISTORICAL_DIGEST_RECORDS) -> dict:
+    """Recompute the historical 3320-record digest from the
+    published files with the original algorithm (audit v3 M-12/L-16).
+
+    Files are read in HISTORICAL_DIGEST_FILES order, records are
+    stable-sorted by id (duplicate ids keep file order, exactly as
+    the original freeze_dataset did), and the sha256 is over the
+    canonical records joined by newlines. Returns the measured
+    records/sha256 and whether they match the historical values;
+    a missing file or any content change yields reproducible=False
+    with the reason, never a hard-coded claim."""
+    records = []
+    for name in HISTORICAL_DIGEST_FILES:
+        path = os.path.join(dataset_dir, name)
+        if not os.path.exists(path):
+            return {"reproducible_from_published_files": False,
+                    "computed": False,
+                    "reason": f"missing published file {name}",
+                    "files": list(HISTORICAL_DIGEST_FILES),
+                    "expected_records": expected_records,
+                    "expected_sha256": expected_sha256}
+        with open(path) as f:
+            for line in f:
+                if line.strip():
+                    records.append(json.loads(line))
+    body = b"\n".join(canonical(r) for r in
+                       sorted(records, key=lambda r: r["id"]))
+    sha = hashlib.sha256(body).hexdigest()
+    return {"reproducible_from_published_files": bool(
+                len(records) == expected_records
+                and sha == expected_sha256),
+            "computed": True,
+            "records": len(records), "sha256": sha,
+            "expected_records": expected_records,
+            "expected_sha256": expected_sha256,
+            "files": list(HISTORICAL_DIGEST_FILES),
+            "method": ("original freeze algorithm: stable sort by id, "
+                       "sha256 over canonical records joined by "
+                       "newlines, files in declared order")}
 
 def published_dataset_digest(dataset_dir: str) -> dict:
     """Reproducible digest over the published *.jsonl files in

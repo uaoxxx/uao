@@ -1,0 +1,30 @@
+{
+  "schema_version": "3.0",
+  "capability_id": "cap.payments.wire_transfer",
+  "version": "1.0.0",
+  "source_digest_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "inbox_state": "ACTIVE",
+  "effect_class": "external_or_irreversible",
+  "risk_tier": "R3",
+  "required_isolation_level": "L1",
+  "egress_policy": {
+    "mode": "allowlist_only",
+    "allowed_destinations": [
+      "bank.example:443"
+    ],
+    "via_kernel_egress_enforcer": true
+  },
+  "timeout_bounds_ms": {
+    "min_ms": 100,
+    "default_ms": 5000,
+    "max_ms": 30000
+  },
+  "evidence_protocol": {
+    "supports_idempotency_key": true,
+    "reconciliation_mode": "signed_provider_receipt",
+    "status_probe_endpoint_id": null
+  },
+  "submitter_human_id": "hid:human-alice-001",
+  "approver_human_id": "hid:human-bob-002",
+  "approver_signature_ed25519": "ed25519sig:22222222222222222222222222222222222222222222222222222222222222222222222222222222222222"
+}

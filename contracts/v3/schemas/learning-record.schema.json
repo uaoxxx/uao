@@ -1,0 +1,730 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uaoxxx.spec/v3/schemas/learning-record.schema.json",
+  "title": "uaoxxx Signed Lesson Record",
+  "description": "عقد سجل الدرس الموقّع؛ يستخدم لغة قواعد مضبوطة الأنواع (Typed Rule DSL)، ويفرّق بين حالات دورة الحياة (CANDIDATE/VERIFIED/ACTIVE/REVOKED/EXPIRED)، ويدعم البدء البارد (Cold-Start) وإرخاء الحراس المشتقة تحت L-2 فقط.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "lesson_id",
+    "canonicalization",
+    "origin",
+    "learning_type",
+    "governance_level",
+    "status",
+    "cold_start_mode",
+    "evidence_chain_hashes",
+    "scope",
+    "proposed_rule",
+    "safety_verification",
+    "shadow_replay_report",
+    "ttl_seconds",
+    "created_at",
+    "proposer_id",
+    "approver_signatures"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "3.0"
+    },
+    "lesson_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "canonicalization": {
+      "type": "string",
+      "const": "RFC8785-JCS"
+    },
+    "origin": {
+      "type": "string",
+      "enum": [
+        "kernel_internal",
+        "kernel_external",
+        "shell_signal",
+        "human_appeal"
+      ]
+    },
+    "learning_type": {
+      "type": "string",
+      "enum": [
+        "success",
+        "failure",
+        "refusal",
+        "reconciliation",
+        "approval",
+        "environment",
+        "actor"
+      ]
+    },
+    "governance_level": {
+      "type": "string",
+      "enum": [
+        "L-0",
+        "L-1",
+        "L-2"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "CANDIDATE",
+        "VERIFIED",
+        "ACTIVE",
+        "REJECTED",
+        "REVOKED",
+        "EXPIRED"
+      ]
+    },
+    "cold_start_mode": {
+      "type": "boolean"
+    },
+    "evidence_chain_hashes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^sha256:[a-f0-9]{64}$"
+      },
+      "minItems": 1
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_layer",
+        "environment_filter",
+        "transferable"
+      ],
+      "properties": {
+        "target_layer": {
+          "type": "string",
+          "enum": [
+            "kernel_derived_guard",
+            "shell_adapter",
+            "shell_context",
+            "shell_tool"
+          ]
+        },
+        "environment_filter": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "transferable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "proposed_rule": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action_kind",
+            "guard_id",
+            "match_conditions",
+            "effect",
+            "reason_code"
+          ],
+          "properties": {
+            "action_kind": {
+              "const": "add_guard_check"
+            },
+            "guard_id": {
+              "type": "string",
+              "pattern": "^grd\\.[a-z0-9_.-]+$"
+            },
+            "match_conditions": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "op",
+                  "value"
+                ],
+                "properties": {
+                  "field": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "eq",
+                      "neq",
+                      "gt",
+                      "gte",
+                      "lt",
+                      "lte",
+                      "in",
+                      "prefix",
+                      "regex_bounded"
+                    ]
+                  },
+                  "value": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "array"
+                    ]
+                  }
+                }
+              }
+            },
+            "effect": {
+              "type": "string",
+              "enum": [
+                "DENY",
+                "REQUIRE_APPROVAL",
+                "THROTTLE"
+              ]
+            },
+            "reason_code": {
+              "type": "string",
+              "minLength": 3
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action_kind",
+            "target_guard_id",
+            "updated_threshold",
+            "hard_constitution_bound_ref",
+            "appeal_adjudication_ids"
+          ],
+          "properties": {
+            "action_kind": {
+              "const": "relax_derived_guard"
+            },
+            "target_guard_id": {
+              "type": "string",
+              "pattern": "^grd\\.[a-z0-9_.-]+$"
+            },
+            "updated_threshold": {
+              "type": "number"
+            },
+            "hard_constitution_bound_ref": {
+              "type": "string",
+              "pattern": "^INV-[0-9]{2}$"
+            },
+            "appeal_adjudication_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action_kind",
+            "test_case_id",
+            "input_fixture_sha256",
+            "expected_decision",
+            "polymorphic_variants_count"
+          ],
+          "properties": {
+            "action_kind": {
+              "const": "add_regression_test"
+            },
+            "test_case_id": {
+              "type": "string",
+              "pattern": "^reg\\.[a-z0-9_.-]+$"
+            },
+            "input_fixture_sha256": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            },
+            "expected_decision": {
+              "type": "string",
+              "enum": [
+                "DENY",
+                "ALLOW",
+                "REQUIRE_APPROVAL",
+                "QUARANTINE"
+              ]
+            },
+            "polymorphic_variants_count": {
+              "type": "integer",
+              "minimum": 5
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action_kind",
+            "capability_id",
+            "timeout_ms",
+            "max_batch_bytes"
+          ],
+          "properties": {
+            "action_kind": {
+              "const": "tune_timeout"
+            },
+            "capability_id": {
+              "type": "string",
+              "pattern": "^cap\\.[a-z0-9_.-]+$"
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 3600000
+            },
+            "max_batch_bytes": {
+              "type": "integer",
+              "minimum": 1024
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action_kind",
+            "capability_id",
+            "probe_endpoint_id",
+            "poll_interval_ms",
+            "max_polls"
+          ],
+          "properties": {
+            "action_kind": {
+              "const": "update_evidence_probe"
+            },
+            "capability_id": {
+              "type": "string",
+              "pattern": "^cap\\.[a-z0-9_.-]+$"
+            },
+            "probe_endpoint_id": {
+              "type": "string",
+              "minLength": 2
+            },
+            "poll_interval_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 300000
+            },
+            "max_polls": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action_kind",
+            "context_id",
+            "capability_id",
+            "delta_weight"
+          ],
+          "properties": {
+            "action_kind": {
+              "const": "adjust_ranking_weight"
+            },
+            "context_id": {
+              "type": "string",
+              "minLength": 2
+            },
+            "capability_id": {
+              "type": "string",
+              "pattern": "^cap\\.[a-z0-9_.-]+$"
+            },
+            "delta_weight": {
+              "type": "number",
+              "minimum": -0.2,
+              "maximum": 0.2
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action_kind",
+            "capability_id",
+            "drift_metric",
+            "observed_value",
+            "baseline_value",
+            "recommended_action"
+          ],
+          "properties": {
+            "action_kind": {
+              "const": "flag_drift"
+            },
+            "capability_id": {
+              "type": "string",
+              "pattern": "^cap\\.[a-z0-9_.-]+$"
+            },
+            "drift_metric": {
+              "type": "string",
+              "minLength": 2
+            },
+            "observed_value": {
+              "type": "number"
+            },
+            "baseline_value": {
+              "type": "number"
+            },
+            "recommended_action": {
+              "type": "string",
+              "enum": [
+                "alert_only",
+                "increase_verification",
+                "demote_capability",
+                "switch_provider"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "safety_verification": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "verifier_version",
+        "checker_mode",
+        "constitution_hash_sha256",
+        "result",
+        "proof_digest_sha256"
+      ],
+      "properties": {
+        "verifier_version": {
+          "type": "string",
+          "minLength": 3
+        },
+        "checker_mode": {
+          "type": "string",
+          "enum": [
+            "static_ast_check",
+            "smt_solver_check"
+          ]
+        },
+        "constitution_hash_sha256": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "result": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "FAIL"
+          ]
+        },
+        "proof_digest_sha256": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        }
+      }
+    },
+    "shadow_replay_report": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "golden_set_version",
+        "events_replayed",
+        "true_reject_rate",
+        "true_accept_rate",
+        "preventable_error_delta_pct",
+        "refusal_ground_truth_source"
+      ],
+      "properties": {
+        "golden_set_version": {
+          "type": "string",
+          "pattern": "^gs-v[0-9]+\\.[0-9]+$"
+        },
+        "events_replayed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "true_reject_rate": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0
+        },
+        "true_accept_rate": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0
+        },
+        "preventable_error_delta_pct": {
+          "type": "number"
+        },
+        "refusal_ground_truth_source": {
+          "type": "string",
+          "enum": [
+            "human_appeal_adjudication",
+            "sandbox_counterfactual_probe",
+            "golden_benchmark_suite"
+          ]
+        }
+      }
+    },
+    "ttl_seconds": {
+      "type": "integer",
+      "minimum": 3600,
+      "maximum": 31536000
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "proposer_id": {
+      "type": "string",
+      "minLength": 4
+    },
+    "approver_signatures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "human_identity_id",
+          "public_key_ed25519",
+          "signature_ed25519",
+          "signed_at"
+        ],
+        "properties": {
+          "human_identity_id": {
+            "type": "string",
+            "pattern": "^hid:[a-z0-9-]{8,64}$"
+          },
+          "public_key_ed25519": {
+            "type": "string",
+            "pattern": "^ed25519:[A-Za-z0-9_-]{43}$"
+          },
+          "signature_ed25519": {
+            "type": "string",
+            "pattern": "^ed25519sig:[A-Za-z0-9_-]{86}$"
+          },
+          "signed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "revocation_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "proposed_rule": {
+            "properties": {
+              "action_kind": {
+                "const": "relax_derived_guard"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "governance_level": {
+            "const": "L-2"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "governance_level": {
+            "const": "L-0"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "ttl_seconds": {
+            "maximum": 86400
+          },
+          "cold_start_mode": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "VERIFIED",
+              "ACTIVE"
+            ]
+          },
+          "cold_start_mode": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "safety_verification": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "const": "PASS"
+              }
+            }
+          },
+          "shadow_replay_report": {
+            "type": "object",
+            "properties": {
+              "events_replayed": {
+                "minimum": 1000
+              },
+              "true_reject_rate": {
+                "minimum": 99.9
+              },
+              "true_accept_rate": {
+                "minimum": 99.9
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "VERIFIED",
+              "ACTIVE"
+            ]
+          },
+          "cold_start_mode": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "governance_level": {
+            "enum": [
+              "L-1",
+              "L-2"
+            ]
+          },
+          "safety_verification": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "const": "PASS"
+              }
+            }
+          },
+          "shadow_replay_report": {
+            "type": "object",
+            "properties": {
+              "events_replayed": {
+                "minimum": 200
+              },
+              "true_reject_rate": {
+                "minimum": 99.9
+              },
+              "true_accept_rate": {
+                "minimum": 99.9
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ACTIVE"
+          },
+          "governance_level": {
+            "const": "L-1"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "approver_signatures": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ACTIVE"
+          },
+          "governance_level": {
+            "const": "L-2"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "approver_signatures": {
+            "minItems": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "REJECTED",
+              "REVOKED"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "revocation_reason"
+        ],
+        "properties": {
+          "revocation_reason": {
+            "type": "string",
+            "minLength": 5
+          }
+        }
+      }
+    }
+  ]
+}

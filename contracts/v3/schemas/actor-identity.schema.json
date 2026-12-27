@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uaoxxx.spec/v3/schemas/actor-identity.schema.json",
+  "title": "uaoxxx Actor Identity Registry Entry",
+  "description": "عقد هوية الفاعل في سجل الهويات الموقّع؛ يفصل صراحة بين الفاعل البشري والآلي ويربط البشر بمعرّف هوية بشري موثّق لمنع هجوم تعدد المفاتيح (Sybil).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "actor_id",
+    "actor_kind",
+    "public_key_ed25519",
+    "identity_assurance_level",
+    "status",
+    "issued_at",
+    "expires_at",
+    "registry_issuer_signature"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "3.0"
+    },
+    "actor_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "actor_kind": {
+      "type": "string",
+      "enum": [
+        "human",
+        "workload",
+        "device",
+        "organization_quorum"
+      ]
+    },
+    "human_identity_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^hid:[a-z0-9-]{8,64}$",
+      "description": "معرّف هوية بشري فريد وموحّد عبر جميع مفاتيح الشخص؛ إلزامي عند actor_kind=human لفرض فصل الواجبات الحقيقي."
+    },
+    "public_key_ed25519": {
+      "type": "string",
+      "pattern": "^ed25519:[A-Za-z0-9_-]{43}$"
+    },
+    "hardware_key_attested": {
+      "type": "boolean"
+    },
+    "identity_assurance_level": {
+      "type": "string",
+      "enum": [
+        "IAL1",
+        "IAL2",
+        "IAL3"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ACTIVE",
+        "SUSPENDED",
+        "REVOKED"
+      ]
+    },
+    "issued_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "canonicalization": {
+      "type": "string",
+      "const": "RFC8785-JCS"
+    },
+    "registry_issuer_signature": {
+      "type": "string",
+      "pattern": "^ed25519sig:[A-Za-z0-9_-]{86}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "actor_kind": {
+            "const": "human"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "human_identity_id",
+          "hardware_key_attested"
+        ],
+        "properties": {
+          "human_identity_id": {
+            "type": "string",
+            "pattern": "^hid:[a-z0-9-]{8,64}$"
+          }
+        }
+      }
+    }
+  ]
+}

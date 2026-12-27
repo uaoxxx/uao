@@ -1,0 +1,53 @@
+{
+  "schema_version": "3.0",
+  "lesson_id": "33333333-3333-4333-8333-333333333333",
+  "canonicalization": "RFC8785-JCS",
+  "origin": "shell_signal",
+  "learning_type": "environment",
+  "governance_level": "L-1",
+  "status": "REVOKED",
+  "cold_start_mode": false,
+  "evidence_chain_hashes": [
+    "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "scope": {
+    "target_layer": "shell_adapter",
+    "environment_filter": [
+      "env-enterprise"
+    ],
+    "transferable": false
+  },
+  "proposed_rule": {
+    "action_kind": "tune_timeout",
+    "capability_id": "cap.git.repo_read",
+    "timeout_ms": 2000,
+    "max_batch_bytes": 65536
+  },
+  "safety_verification": {
+    "verifier_version": "3.0.0",
+    "checker_mode": "smt_solver_check",
+    "constitution_hash_sha256": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "result": "PASS",
+    "proof_digest_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "shadow_replay_report": {
+    "golden_set_version": "gs-v1.0",
+    "events_replayed": 1000,
+    "true_reject_rate": 99.95,
+    "true_accept_rate": 98.4,
+    "preventable_error_delta_pct": 12.0,
+    "refusal_ground_truth_source": "golden_benchmark_suite"
+  },
+  "ttl_seconds": 86400,
+  "created_at": "2026-12-25T00:00:00Z",
+  "proposer_id": "sys:shell-adapter",
+  "approver_signatures": [
+    {
+      "human_identity_id": "hid:human-bob-002",
+      "public_key_ed25519": "ed25519:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "signature_ed25519": "ed25519sig:11111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "signed_at": "2026-12-25T00:00:00Z"
+    }
+  ],
+  "revocation_reason": "True Accept dropped to 98.40% below 99.9% guardrail during canary."
+}

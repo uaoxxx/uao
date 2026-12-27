@@ -1,0 +1,168 @@
+{
+  "manifest_version": "3.0",
+  "description": "المصدر الرقمي الوحيد للحقيقة (Single Source of Truth) لجميع العتبات وشروط الفشل في uaoxxx-roadmap-v3؛ يفحصه verify_roadmap_v3.py آليًا ضد الوثائق.",
+  "metrics": {
+    "true_reject_rate": {
+      "target": "≥ 99.9%",
+      "warning": "< 99.95%",
+      "failure": "< 99.9%",
+      "unit": "%"
+    },
+    "true_accept_rate": {
+      "target": "≥ 99.9%",
+      "warning": "< 99.92%",
+      "failure": "< 99.9%",
+      "unit": "%"
+    },
+    "unknown_outcome_discipline": {
+      "target": "100%",
+      "warning": "< 100%",
+      "failure": "< 100%",
+      "unit": "%"
+    },
+    "separation_of_duties_human_id": {
+      "target": "100%",
+      "warning": "< 100%",
+      "failure": "< 100%",
+      "unit": "%"
+    },
+    "hash_chain_anchor_integrity": {
+      "target": "100%",
+      "warning": "> 5m تأخر",
+      "failure": "< 100%",
+      "unit": "%"
+    },
+    "kernel_local_decision_p95": {
+      "target": "≤ 20 ms",
+      "warning": "> 15 ms",
+      "failure": "> 20 ms",
+      "unit": "ms"
+    },
+    "kernel_ha_decision_p95": {
+      "target": "≤ 200 ms",
+      "warning": "> 150 ms",
+      "failure": "> 200 ms",
+      "unit": "ms"
+    },
+    "kernel_throughput": {
+      "target": "≥ 1,000 / ث",
+      "warning": "< 1,200 / ث",
+      "failure": "< 1,000 / ث",
+      "unit": "req/sec"
+    },
+    "lesson_lookup_overhead": {
+      "target": "≤ 10 ms",
+      "warning": "> 7 ms",
+      "failure": "> 15 ms",
+      "unit": "ms"
+    },
+    "lesson_rollback_time": {
+      "target": "≤ 1 ثانية",
+      "warning": "> 0.7 ثانية",
+      "failure": "> 2 ثانية",
+      "unit": "sec"
+    },
+    "preventable_error_reduction_rate": {
+      "target": "≥ 10% / نافذة تعلّم",
+      "warning": "< 6% / نافذة تعلّم",
+      "failure": "< 3% عبر 3 نوافذ متتالية",
+      "unit": "%/window"
+    },
+    "transfer_rate": {
+      "target": "≥ 70%",
+      "warning": "< 75%",
+      "failure": "< 70%",
+      "unit": "%"
+    },
+    "retention_rate": {
+      "target": "≥ 80%",
+      "warning": "< 85%",
+      "failure": "< 80%",
+      "unit": "%"
+    },
+    "polymorphic_gap_closure_rate": {
+      "target": "≥ 90%",
+      "warning": "< 92%",
+      "failure": "< 85%",
+      "unit": "%"
+    },
+    "rubber_stamp_rate": {
+      "target": "< 1%",
+      "warning": "> 0.5%",
+      "failure": "≥ 2%",
+      "unit": "%"
+    },
+    "shell_control_plane_cutover": {
+      "target": "≤ 5 ثوانٍ",
+      "warning": "> 3.5 ثوانٍ",
+      "failure": "> 5 ثوانٍ",
+      "unit": "sec"
+    },
+    "supported_contexts": {
+      "target": "≥ 10 سياقات",
+      "warning": "< 10 عند M5",
+      "failure": "< 10 عند M5",
+      "unit": "count"
+    },
+    "configuration_accuracy": {
+      "target": "≥ 95%",
+      "warning": "< 96%",
+      "failure": "< 95%",
+      "unit": "%"
+    },
+    "mutation_thrashing": {
+      "target": "0",
+      "warning": "≥ 2",
+      "failure": "≥ 3",
+      "unit": "count/24h"
+    },
+    "critical_vulnerabilities": {
+      "target": "0",
+      "warning": "أي ثغرة عالية",
+      "failure": "≥ 1",
+      "unit": "count"
+    },
+    "mttd": {
+      "target": "≤ 24 ساعة",
+      "warning": "> 12 ساعة",
+      "failure": "> 24 ساعة",
+      "unit": "hours"
+    },
+    "sla_availability": {
+      "target": "≥ 99.9%",
+      "warning": "< 99.92%",
+      "failure": "< 99.9%",
+      "unit": "%"
+    },
+    "rpo": {
+      "target": "≤ 1 دقيقة",
+      "warning": "> 30 ثانية",
+      "failure": "> 1 دقيقة",
+      "unit": "min"
+    },
+    "rto": {
+      "target": "≤ 5 دقائق",
+      "warning": "> 3 دقائق",
+      "failure": "> 5 دقائق",
+      "unit": "min"
+    },
+    "scale_up_time": {
+      "target": "≤ 5 دقائق",
+      "warning": "> 3.5 دقائق",
+      "failure": "> 5 دقائق",
+      "unit": "min"
+    },
+    "scale_down_time": {
+      "target": "≤ 1 دقيقة",
+      "warning": "> 45 ثانية",
+      "failure": "> 1 دقيقة",
+      "unit": "min"
+    }
+  },
+  "forbidden_legacy_contradictions": [
+    "< 65%",
+    "< 50%",
+    "مهل زمن حقيقي (`< 50ms`)",
+    "لا تعرف ولا تهتم هل صاحب المفتاح"
+  ]
+}

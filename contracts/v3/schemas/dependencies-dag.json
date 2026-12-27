@@ -1,0 +1,149 @@
+{
+  "dag_version": "3.0",
+  "description": "خريطة الاعتماديات الرسمية بلا حلقات وبشرط رتابة المراحل (phase(dep) <= phase(node)).",
+  "nodes": [
+    {
+      "id": "P0_GOVERNANCE_ANCHOR",
+      "phase": 0,
+      "name": "ميثاق الحوكمة، حالة الاستخدام المرجعية، والـADRs",
+      "depends_on": []
+    },
+    {
+      "id": "P0_CONTRACTS_SCHEMAS",
+      "phase": 0,
+      "name": "العقود الستة ومخططات JSON والمدقق الآلي",
+      "depends_on": [
+        "P0_GOVERNANCE_ANCHOR"
+      ]
+    },
+    {
+      "id": "P1_CRYPTO_IDENTITY",
+      "phase": 1,
+      "name": "محقق Ed25519/SSHSIG + مفتاح النواة العتادي + سجل الهويات البشري التأسيسي",
+      "depends_on": [
+        "P0_CONTRACTS_SCHEMAS"
+      ]
+    },
+    {
+      "id": "P1_IPC_EGRESS",
+      "phase": 1,
+      "name": "بوابة IPC الموقّعة + حارس الخروج الشبكي (Egress Enforcer)",
+      "depends_on": [
+        "P1_CRYPTO_IDENTITY"
+      ]
+    },
+    {
+      "id": "P1_ATTENUATION_ENGINE",
+      "phase": 1,
+      "name": "محرك التفويض المضيّق ذاتي التحقق + الإلغاء المتسلسل",
+      "depends_on": [
+        "P1_CRYPTO_IDENTITY"
+      ]
+    },
+    {
+      "id": "P1_HASH_CHAIN",
+      "phase": 1,
+      "name": "سلسلة التدقيق Hash Chain + المرساة + إيصالات عدم الإغفال",
+      "depends_on": [
+        "P1_IPC_EGRESS"
+      ]
+    },
+    {
+      "id": "P1_UNKNOWN_OUTCOME",
+      "phase": 1,
+      "name": "آلة حالات unknown_outcome والمصالحة بدليل",
+      "depends_on": [
+        "P1_HASH_CHAIN",
+        "P1_IPC_EGRESS"
+      ]
+    },
+    {
+      "id": "P1_SANDBOX_L1_L3",
+      "phase": 1,
+      "name": "طبقة العزل الأساسية (gVisor / Firecracker microVM L1–L3)",
+      "depends_on": [
+        "P0_CONTRACTS_SCHEMAS"
+      ]
+    },
+    {
+      "id": "P1_INBOX_PIPELINE",
+      "phase": 1,
+      "name": "خط inbox (المراحل الست + فصل الواجبات بـ human_identity_id)",
+      "depends_on": [
+        "P1_SANDBOX_L1_L3",
+        "P1_CRYPTO_IDENTITY",
+        "P1_HASH_CHAIN"
+      ]
+    },
+    {
+      "id": "P2_LIVING_SHELL",
+      "phase": 2,
+      "name": "الغلاف المرن + المحوّلات المرجعية + السياقات بلا سلطة + تشغيل Blue-Green",
+      "depends_on": [
+        "P1_INBOX_PIPELINE",
+        "P1_UNKNOWN_OUTCOME",
+        "P1_ATTENUATION_ENGINE"
+      ]
+    },
+    {
+      "id": "P3_LEARNING_ENGINE",
+      "phase": 3,
+      "name": "محرك التعلّم (Rule DSL + Cold-Start + Shadow Replay + L-0/L-1/L-2 + طعون الرفض)",
+      "depends_on": [
+        "P2_LIVING_SHELL",
+        "P1_HASH_CHAIN"
+      ]
+    },
+    {
+      "id": "P3_FEEDBACK_LOOP",
+      "phase": 3,
+      "name": "التفاعل الثنائي (Kernel ↔ Shell) + ضوابط منع التذبذب والتجميد المُسلَّح",
+      "depends_on": [
+        "P3_LEARNING_ENGINE",
+        "P2_LIVING_SHELL"
+      ]
+    },
+    {
+      "id": "P4_EVOLUTION_TRANSFER",
+      "phase": 4,
+      "name": "التطوّر (اختبارات متعددة الأشكال + معايرة الحكم + محرك النقل المعزول)",
+      "depends_on": [
+        "P3_FEEDBACK_LOOP"
+      ]
+    },
+    {
+      "id": "P5_SHELL_MUTATION",
+      "phase": 5,
+      "name": "محرك التحوّر البيئي (تبديل ≤ 5s + تفريغ سلس + ≥ 10 سياقات متباينة)",
+      "depends_on": [
+        "P3_FEEDBACK_LOOP",
+        "P2_LIVING_SHELL"
+      ]
+    },
+    {
+      "id": "P6_PRODUCTION_SCALE",
+      "phase": 6,
+      "name": "الإنتاج والتوسّع (HA/DR CP + Federated KMS/IdP/SPIFFE + Multi-Anchor + تخطيط DAG + مزوّدون حقيقيون)",
+      "depends_on": [
+        "P4_EVOLUTION_TRANSFER",
+        "P5_SHELL_MUTATION"
+      ]
+    },
+    {
+      "id": "P7_AUDIT_RELEASE",
+      "phase": 7,
+      "name": "التدقيق الخارجي المستقل + واجهة التدقيق الأعمى + v1.0.0 + SBOM/SLSA",
+      "depends_on": [
+        "P6_PRODUCTION_SCALE"
+      ]
+    },
+    {
+      "id": "P8_OPERATIONS_LONGEVITY",
+      "phase": 8,
+      "name": "التشغيل طويل الأمد + الهجرة لما بعد الكم (ML-DSA) + تمارين توريث المفاتيح + الإغلاق الآمن (EOL)",
+      "depends_on": [
+        "P7_AUDIT_RELEASE"
+      ]
+    }
+  ]
+}

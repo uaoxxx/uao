@@ -1,0 +1,62 @@
+{
+  "schema_version": "3.0",
+  "lesson_id": "22222222-2222-4222-8222-222222222222",
+  "canonicalization": "RFC8785-JCS",
+  "origin": "human_appeal",
+  "learning_type": "refusal",
+  "governance_level": "L-2",
+  "status": "ACTIVE",
+  "cold_start_mode": false,
+  "evidence_chain_hashes": [
+    "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  ],
+  "scope": {
+    "target_layer": "kernel_derived_guard",
+    "environment_filter": [
+      "env-enterprise"
+    ],
+    "transferable": false
+  },
+  "proposed_rule": {
+    "action_kind": "relax_derived_guard",
+    "target_guard_id": "grd.payload_export_limit",
+    "updated_threshold": 15000,
+    "hard_constitution_bound_ref": "INV-02",
+    "appeal_adjudication_ids": [
+      "33333333-3333-4333-8333-333333333333"
+    ]
+  },
+  "safety_verification": {
+    "verifier_version": "3.0.0",
+    "checker_mode": "smt_solver_check",
+    "constitution_hash_sha256": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "result": "PASS",
+    "proof_digest_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "shadow_replay_report": {
+    "golden_set_version": "gs-v1.0",
+    "events_replayed": 2000,
+    "true_reject_rate": 99.92,
+    "true_accept_rate": 99.97,
+    "preventable_error_delta_pct": -18.5,
+    "refusal_ground_truth_source": "human_appeal_adjudication"
+  },
+  "ttl_seconds": 2592000,
+  "created_at": "2026-12-25T00:00:00Z",
+  "proposer_id": "hid:human-alice-001",
+  "approver_signatures": [
+    {
+      "human_identity_id": "hid:human-bob-002",
+      "public_key_ed25519": "ed25519:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "signature_ed25519": "ed25519sig:11111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "signed_at": "2026-12-25T00:00:00Z"
+    },
+    {
+      "human_identity_id": "hid:human-carol-003",
+      "public_key_ed25519": "ed25519:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+      "signature_ed25519": "ed25519sig:22222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+      "signed_at": "2026-12-25T00:00:00Z"
+    }
+  ]
+}

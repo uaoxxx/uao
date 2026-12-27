@@ -28,18 +28,27 @@ public-key file planted
 in the repository or beside the lock is *never* read: whoever can
 write the lock could plant their own key beside it.
 
-Scope limit (re-audit N-03, stated honestly): this is in-process
-self-verification.  It refuses environment substitution of the
-specific trust roots above and tampered bytecode in every cache
-location this interpreter actually uses (default __pycache__,
-PYTHONPYCACHEPREFIX mirror, loaded modules' __cached__), and
-official boot refuses a package loaded from outside the locked
-tree.  It cannot prove anything against an attacker who replaces
-the interpreter or the whole package AND the lock tree it is
-pointed at (.pth / sitecustomize / a forged tree with its own
-lock): code that is itself replaced can lie about verification.
-That boundary needs an external verifier / signed image, an
-owner decision -- not a claim made here.  The
+Scope limit (re-audit N-03/R-02, stated at its real size):
+this is in-process self-verification.  It refuses environment
+substitution of the specific trust roots above and tampered
+bytecode in every cache location this interpreter actually uses
+(default __pycache__, PYTHONPYCACHEPREFIX mirror, loaded
+modules' __cached__).  Official boot checks CONTENT, not
+location (R-01): the loaded package's locked files must hash
+to the lock fingerprint whether it lives in src/uaoxxx or in
+site-packages (Docker), a src/uaoxxx beside the lock must hash
+to it too, and relocating the lock without src/ beside it does
+not skip the check (R-03).  A sitecustomize/usercustomize
+loaded from outside the interpreter's own sysconfig directories
+-- e.g. one PYTHONPATH directory, no tree/lock/bytecode touched
+-- is refused, and the in-memory OPERATION_MIN_RISK must equal
+the locked policy.py literal (R-02).  What remains open, at
+full size: whoever controls the process environment AND can
+also replace this package's own modules (or the interpreter)
+can make the check lie about itself; environment control alone
+no longer suffices for the paths above, but closing the rest
+needs an external verifier / signed image / locked-down
+environment, an owner decision -- not a claim made here.  The
 ``public_key_hex`` inside the signature file is informational only
 and must equal the trusted key, so a signature made by any other
 key is refused even when it is self-consistent.

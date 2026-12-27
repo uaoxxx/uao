@@ -141,7 +141,8 @@ refuses official startup (F-07)
 announced as ``kernel_lock_key_source``: arg/env/code).
 """
 from __future__ import annotations
-import hashlib, hmac, json, os, secrets, stat, threading, time, uuid
+import ast, hashlib, hmac, json, os, secrets, stat, sys, sysconfig
+import threading, time, uuid
 from types import MappingProxyType
 from .approvals import ApprovalStore
 from .audit import AuditChain, ExternalAnchor
@@ -151,8 +152,8 @@ from .crypto import verify_ed25519
 from .errors import AuditError, MutationError, ValidationError
 from .gateway import ToolGateway
 from .inbox import CapabilityInbox
-from .kernel_lock import (KERNEL_ABI, kernel_fingerprint, verify_lock,
-                          verify_lock_signature)
+from .kernel_lock import (KERNEL_ABI, KERNEL_FILES, kernel_fingerprint,
+                          verify_lock, verify_lock_signature)
 from .models import default_model_dir, load_model_bundle
 from .learning import KernelLearning
 from .evolution import EvolutionEngine, MetricTracker
@@ -607,6 +608,139 @@ def _resolve_kernel_lock(explicit: str | None) -> str | None:
             return os.path.normpath(cand)
     return None
 
+def _fingerprint_dir(base: str, files: list) -> str:
+    """kernel_fingerprint recomputed inline (not via kernel_lock):
+    a shadow package that patches verify_lock must still face a
+    content check in this module (re-audit 9497901 R-03)."""
+    h = hashlib.sha256()
+    h.update(KERNEL_ABI.encode())
+    for name in files:
+        with open(os.path.join(base, name), "rb") as f:
+            data = f.read()
+        h.update(name.encode())
+        h.update(len(data).to_bytes(8, "big"))
+        h.update(data)
+    return h.hexdigest()
+
+def _check_loaded_package_content(lock_path: str) -> None:
+    """Content guard replacing the location guard (R-01..R-03).
+
+    The loaded package may legitimately live in site-packages
+    (Docker: /app/src beside the lock, package pip-installed) or
+    in src/uaoxxx, and the lock may be relocated without src/
+    beside it.  Location proves nothing; content does: the
+    loaded package's locked files must hash to the lock
+    fingerprint, and a src/uaoxxx tree beside the lock, when
+    present, must hash to it too.  Foreign startup hooks are
+    refused: a sitecustomize/usercustomize loaded from outside
+    the interpreter's own sysconfig directories (e.g. a
+    PYTHONPATH directory) can mutate policy tables in memory
+    without touching tree, lock or bytecode (R-02) -- that needs
+    no tree replacement, only environment control.  As a second
+    line, the in-memory OPERATION_MIN_RISK must equal the literal
+    in the locked policy.py source.  An attacker who replaces
+    this module itself can still lie; that remains the declared
+    in-process limit needing an external verifier/signed image.
+    """
+    try:
+        with open(lock_path) as f:
+            lock = json.load(f)
+    except (OSError, ValueError) as e:
+        raise MutationError(
+            f"kernel.lock unreadable at {lock_path}: {e}; "
+            "official startup refused (H-02)") from e
+    if lock.get("files") != KERNEL_FILES or \
+            lock.get("kernel_abi") != KERNEL_ABI:
+        raise MutationError(
+            "kernel.lock file list/ABI does not cover this kernel; "
+            "official startup refused (R-03)")
+    want = lock.get("kernel_fingerprint")
+    loaded = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        got = _fingerprint_dir(loaded, KERNEL_FILES)
+    except OSError as e:
+        raise MutationError(
+            f"loaded uaoxxx package at {loaded} is missing locked "
+            f"files ({e}); official startup refused (R-01/R-03)")
+    if got != want:
+        raise MutationError(
+            "loaded uaoxxx package content does not match "
+            "kernel.lock fingerprint (shadowed or modified "
+            "package); official startup refused (R-03)")
+    beside = os.path.join(os.path.dirname(os.path.abspath(lock_path)),
+                          "src", "uaoxxx")
+    if os.path.isdir(beside) and \
+            os.path.realpath(beside) != loaded:
+        try:
+            beside_fp = _fingerprint_dir(beside, KERNEL_FILES)
+        except OSError:
+            beside_fp = None
+        if beside_fp != want:
+            raise MutationError(
+                "src/uaoxxx beside kernel.lock does not match the "
+                "lock fingerprint; official startup refused "
+                "(R-01: installed package and locked tree differ)")
+    for name, mod in list(sys.modules.items()):
+        if name == "uaoxxx" or name.startswith("uaoxxx."):
+            f = getattr(mod, "__file__", None)
+            if f and os.path.realpath(os.path.dirname(
+                    os.path.abspath(f))) != loaded and \
+                    not os.path.realpath(os.path.abspath(f)).startswith(
+                        loaded + os.sep):
+                raise MutationError(
+                    f"loaded module {name} comes from outside the "
+                    f"verified package ({f}); official startup "
+                    "refused (R-02)")
+    trusted_dirs = tuple(
+        os.path.realpath(sysconfig.get_path(k))
+        for k in ("stdlib", "platlib", "purelib")
+        if sysconfig.get_path(k))
+    for hook in ("sitecustomize", "usercustomize"):
+        mod = sys.modules.get(hook)
+        if mod is None:
+            continue
+        f = getattr(mod, "__file__", None)
+        # Compare unresolved too: distro sitecustomize may be a
+        # symlink from stdlib into /etc (legitimate), while a
+        # PYTHONPATH hook's own path is outside either way.
+        forms = (os.path.abspath(f), os.path.realpath(
+            os.path.abspath(f))) if f else ()
+        if not f or not any(
+                form.startswith(tuple(d + os.sep
+                                      for d in trusted_dirs))
+                for form in forms):
+            raise MutationError(
+                f"{hook} was loaded from {f!r}, outside the "
+                "interpreter's own directories; a PYTHONPATH "
+                "startup hook can mutate policy in memory without "
+                "touching tree/lock/bytecode -- official startup "
+                "refused (R-02). Remove it from PYTHONPATH, or "
+                "use a signed image/external verifier (owner "
+                "decision).")
+    # In-memory policy table vs locked source literal (R-02).
+    try:
+        tree = ast.parse(open(os.path.join(loaded, "policy.py"),
+                              "rb").read())
+        literal = None
+        for node in tree.body:
+            targets = getattr(node, "targets", None) or \
+                ([node.target] if hasattr(node, "target") else [])
+            if any(isinstance(t, ast.Name) and
+                   t.id == "OPERATION_MIN_RISK" for t in targets):
+                literal = ast.literal_eval(node.value)
+        if literal is None or dict(OPERATION_MIN_RISK) != literal:
+            raise MutationError(
+                "in-memory OPERATION_MIN_RISK differs from the "
+                "locked policy.py source (runtime mutation, e.g. "
+                "sitecustomize); official startup refused (R-02)")
+    except MutationError:
+        raise
+    except Exception as e:
+        raise MutationError(
+            f"cannot verify in-memory policy table against locked "
+            f"source: {e}; official startup refused (R-02)") from e
+
+
 def official_kernel(state_path: str | None = None,
                     deployment_id: str | None = None,
                     ephemeral: bool = False,
@@ -671,24 +805,11 @@ def official_kernel(state_path: str | None = None,
                 "set --kernel-lock/UAOXXX_KERNEL_LOCK); official "
                 "startup refused (H-02). Tests/development may pass "
                 "skip_kernel_lock=True / --skip-kernel-lock.")
-        # N-03 (re-audit 5ed7d6c): a PYTHONPATH-shadowed package
-        # must not verify itself against the real tree's lock.
-        # When the lock sits in a tree with src/uaoxxx, the loaded
-        # package must BE that directory; a package loaded from
-        # elsewhere refuses.  (Replacing the whole tree + lock is
-        # outside in-process self-verification; see kernel_lock
-        # module docstring -- external verifier is an owner call.)
-        _expected_pkg = os.path.join(
-            os.path.dirname(os.path.abspath(lock_path)),
-            "src", "uaoxxx")
-        if os.path.isdir(_expected_pkg) and \
-                os.path.realpath(os.path.dirname(
-                    os.path.abspath(__file__))) != \
-                os.path.realpath(_expected_pkg):
-            raise MutationError(
-                "loaded uaoxxx package is not the locked tree "
-                f"({_expected_pkg}); official startup refused "
-                "(N-03, PYTHONPATH shadowing)")
+        # R-01..R-03 (re-audit 9497901): content guard, not
+        # location -- Docker's pip-installed package beside
+        # /app/src boots, a modified/shadowed package refuses
+        # wherever the lock sits, foreign sitecustomize refuses.
+        _check_loaded_package_content(lock_path)
         try:
             ok = verify_lock(lock_path)
         except Exception as e:

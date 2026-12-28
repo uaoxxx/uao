@@ -162,6 +162,7 @@ from types import MappingProxyType
 from .approvals import ApprovalStore
 from .audit import AuditChain, ExternalAnchor
 from .categories import (Authority, Capability, Principal, canonical_json,
+                         canonical_json_legacy,
                          normalize_identity_id, require_finite)
 from .crypto import verify_ed25519
 from .errors import AuditError, MutationError, ValidationError
@@ -182,6 +183,20 @@ DEFAULT_OPERATIONS = ("echo", "read", "list", "write", "update", "approve",
                       "pay", "transfer", "delete", "purge", "revoke",
                       "execute", "deploy", "notify", "actuate", "issue",
                       "complete", "embed", "delegate")
+
+def _verify_either_canonical(pub, msg: bytes, sig) -> bool:
+    """Verify a persisted signature over a canonical signing
+    message, accepting the pre-ed.7 legacy canonical bytes for
+    state written before the JCS fix (R-04 migration).  New
+    signatures are always over JCS bytes."""
+    if verify_ed25519(pub, msg, sig):
+        return True
+    try:
+        legacy = canonical_json_legacy(json.loads(msg))
+    except Exception:
+        return False
+    return legacy != msg and verify_ed25519(pub, legacy, sig)
+
 
 def _principal_dict(p: Principal) -> dict:
     return {"principal_id": p.principal_id, "kind": p.kind,
@@ -614,8 +629,11 @@ def _load_hwm(path: str, key: bytes, deployment_id: str,
     body = {k: v for k, v in snap.items() if k != "hmac_sha256"}
     expected = hmac.new(key, canonical_json(body),
                         hashlib.sha256).hexdigest()
-    if not isinstance(mac, str) or not hmac.compare_digest(mac,
-                                                           expected):
+    legacy = hmac.new(key, canonical_json_legacy(body),
+                      hashlib.sha256).hexdigest()
+    if not isinstance(mac, str) or not (
+            hmac.compare_digest(mac, expected)
+            or hmac.compare_digest(mac, legacy)):
         raise AuditError(
             "anchor high-water mark HMAC verification failed; it "
             "was re-written without the anchor key (R4-1, "
@@ -1793,7 +1811,7 @@ class Kernel:
             msg = enrollment_signing_message(
                 principals[pid], carried.get(pid),
                 deployment_id=self._deployment_id)
-            if not sig or not verify_ed25519(
+            if not sig or not _verify_either_canonical(
                     admin.public_key_ed25519, msg, sig):
                 raise AuditError(
                     f"enrollment signature for principal {pid!r} "
@@ -1815,7 +1833,7 @@ class Kernel:
                     auth.expires_at, auth.max_depth, auth.max_calls,
                     auth.risk_ceiling, authority_id=auth.authority_id,
                     nonce=nonce, deployment_id=self._deployment_id)
-                if not nonce or not sig or not verify_ed25519(
+                if not nonce or not sig or not _verify_either_canonical(
                         admin.public_key_ed25519, msg, sig):
                     raise AuditError(
                         f"grant signature for authority "
@@ -1830,7 +1848,7 @@ class Kernel:
             elif source == "register_authority":
                 msg = authority_signing_message(
                     auth, deployment_id=self._deployment_id)
-                if not sig or not verify_ed25519(
+                if not sig or not _verify_either_canonical(
                         admin.public_key_ed25519, msg, sig):
                     raise AuditError(
                         f"authority registration signature for "
@@ -1895,7 +1913,7 @@ class Kernel:
             else:
                 msg = revocation_signing_message(
                     kind, target, deployment_id=self._deployment_id)
-            if not sig or not verify_ed25519(
+            if not sig or not _verify_either_canonical(
                     admin.public_key_ed25519, msg, sig):
                 raise AuditError(
                     f"revocation signature for {kind} {target!r} "

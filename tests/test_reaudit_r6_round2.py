@@ -104,7 +104,7 @@ class TestHeaderGateCpuSpin(_ServeMixin, unittest.TestCase):
         # And the trickler itself, once it completes its headers,
         # is dispatched (backoff adds at most ~1s, never drops).
         conn.sendall(
-            b"ET /api/status HTTP/1.1\r\nHost: x\r\n"
+            b"ET /api/status HTTP/1.1\r\nHost: 127.0.0.1\r\n"  # ed.7 R-05: foreign Host now 421
             b"Authorization: Bearer " + b"t" * 32 +
             b"\r\nConnection: close\r\n\r\n")
         conn.settimeout(5)

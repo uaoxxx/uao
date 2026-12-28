@@ -160,10 +160,13 @@ class TestCliEntryPaths(unittest.TestCase):
         self.assertIn("non-loopback", err)
 
     def test_kernel_process_refuses_without_rpc_secret(self):
-        rc, _, err = run_cli(
-            ["kernel-process", "--socket-path", "/tmp/nope.sock",
-             "--ephemeral", "--skip-kernel-lock", "--no-model",
-             "--identity-dev-mode"])
+        # Ed.7 R-11: secret comes from stdin, never the env; an
+        # empty stdin must refuse, not hang or fall back to env.
+        with mock.patch("sys.stdin", io.StringIO("")):
+            rc, _, err = run_cli(
+                ["kernel-process", "--socket-path", "/tmp/nope.sock",
+                 "--ephemeral", "--skip-kernel-lock", "--no-model",
+                 "--identity-dev-mode"])
         self.assertEqual(rc, 2)
         self.assertIn("internal to serve", err)
 

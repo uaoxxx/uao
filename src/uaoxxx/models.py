@@ -54,7 +54,7 @@ import math
 import os
 from dataclasses import dataclass, field
 
-from .categories import canonical_json
+from .categories import canonical_json, canonical_json_legacy
 from .crypto import verify_ed25519
 
 ROLES = ("orchestrator", "domestic_model")
@@ -369,15 +369,22 @@ def _verify_manifest(model_dir: str) -> tuple[dict, dict, str, str]:
             continue
         pub = sig["public_key_hex"].lower()
         body = {k: v for k, v in manifest.items() if k != "signature"}
-        ok = verify_ed25519(pub, canonical_json(body),
-                            sig["signature_hex"])
+        # The training signer signs training.data.canonical
+        # (json.dumps, ensure_ascii=True); verify against that
+        # exact form, not JCS -- a manifest with 1.0 or non-ASCII
+        # must not sign correctly and fail at runtime (ed.7).
+        ok = verify_ed25519(
+            pub, canonical_json_legacy(body, ensure_ascii=True),
+            sig["signature_hex"]) or verify_ed25519(
+            pub, canonical_json(body), sig["signature_hex"])
         if not ok and isinstance(manifest.get("bundle_sha256"), str):
             # Bundle format: signature over the bundle digest hex,
             # which itself covers the file-hash map.
-            digest = hashlib.sha256(canonical_json({
+            digest = hashlib.sha256(canonical_json_legacy({
                 "candidate": manifest.get("candidate"),
                 "cycle": manifest.get("cycle"),
-                "files": manifest.get("files")})).hexdigest()
+                "files": manifest.get("files")},
+                ensure_ascii=True)).hexdigest()
             ok = digest == manifest["bundle_sha256"] and verify_ed25519(
                 pub, manifest["bundle_sha256"].encode(),
                 sig["signature_hex"])

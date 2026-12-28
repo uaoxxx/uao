@@ -172,7 +172,8 @@ class SignedSubmitter:
     def _audit_deny(self, actor: str, why: str, effect_id: str | None = None,
                     authenticated: bool = False):
         # H-02: pre-authentication, `actor` is claimed caller text.
-        detail = {"effect": effect_id, "step": "transport", "why": why}
+        detail = {"effect": effect_id, "step": "transport",
+                  "why": str(why)[:256]}  # ed8 review: no audit amplification
         if authenticated:
             audit_actor = actor or "unknown"
         else:
@@ -256,14 +257,16 @@ class SignedSubmitter:
         actor = actor if isinstance(actor, str) else "unknown"
         try:
             return self._handle(req, actor)
-        except Exception as e:  # malformed input must fail closed, not crash
-            return self._deny(actor, f"malformed request: {e}")
+        except Exception:  # malformed input must fail closed, not crash
+            # S-04: internal exception text stays server-side; this
+            # catch-all is reachable before signature verification.
+            return self._deny(actor, "malformed request")
 
     def _handle(self, req, actor: str) -> dict:
         if not isinstance(req, dict):
             return self._deny(actor, "request must be a JSON object")
         if req.get("v") != PROTOCOL_VERSION:
-            return self._deny(actor, f"unsupported protocol version {req.get('v')!r}")
+            return self._deny(actor, "unsupported protocol version")
         if req.get("deployment_id") != self.kernel.deployment_id:
             return self._deny(
                 actor, "deployment_id mismatch: request signed for "
@@ -326,7 +329,7 @@ class SignedSubmitter:
         if not isinstance(parameters, dict):
             return self._deny(principal_id, "parameters must be an object", effect_id, authenticated=True)
         if risk not in RISK_LEVELS:
-            return self._deny(principal_id, f"unknown risk {risk!r}", effect_id, authenticated=True)
+            return self._deny(principal_id, "unknown risk", effect_id, authenticated=True)
         if not isinstance(idempotency_key, str) or not idempotency_key:
             return self._deny(principal_id, "idempotency_key required", effect_id, authenticated=True)
         # I-04: finite numeric cost only; bool is an int subclass, reject it.
@@ -360,9 +363,9 @@ class SignedSubmitter:
             try:
                 delegation_chain = [authority_from_dict(r)
                                     for r in raw_chain]
-            except Exception as e:
+            except Exception:
                 return self._deny(principal_id,
-                                  f"malformed delegation_chain: {e}",
+                                  "malformed delegation_chain",
                                   effect_id, authenticated=True)
             delegation_signatures = req.get("delegation_signatures")
             if not isinstance(delegation_signatures, list) or not all(
@@ -395,16 +398,21 @@ class SignedSubmitter:
                 signature_hex=effect_signature, approval_id=approval_id,
                 delegation_chain=delegation_chain,
                 delegation_signatures=delegation_signatures)
-        except CapacityError as exc:
-            return self._deny(principal_id, f"capacity: {exc}", effect_id, authenticated=True)
-        except UnknownOutcomeError as exc:
-            # e.g. retry of an unreconciled unknown_outcome: say so honestly.
-            return {"status": "unknown_outcome", "reason": str(exc),
-                    "effect_id": effect_id, "output": None}
-        except Exception as exc:
-            # Cannot prove the effect was not dispatched: do not claim denied.
+        except CapacityError:
+            return self._deny(principal_id, "capacity exceeded",
+                              effect_id, authenticated=True)
+        except UnknownOutcomeError:
+            # e.g. retry of an unreconciled unknown_outcome: say so
+            # honestly, without internal exception text (S-04).
             return {"status": "unknown_outcome",
-                    "reason": f"gateway error after acceptance; outcome unknown: {exc}",
+                    "reason": "outcome unknown; reconciliation required",
+                    "effect_id": effect_id, "output": None}
+        except Exception:
+            # Cannot prove the effect was not dispatched: do not
+            # claim denied, and do not leak the exception (S-04).
+            return {"status": "unknown_outcome",
+                    "reason": "gateway error after acceptance; "
+                              "outcome unknown",
                     "effect_id": effect_id, "output": None}
         return {"status": result.status, "reason": result.reason,
                 "effect_id": result.effect_id, "output": result.output,
@@ -505,8 +513,8 @@ class KernelServer:
             return self._signed(payload)
         try:
             req = parse_request_json(raw)
-        except Exception as e:
-            payload = {"status": "denied", "reason": f"malformed IPC: {e}",
+        except Exception:
+            payload = {"status": "denied", "reason": "malformed IPC",
                        "effect_id": None, "output": None}
             self.submitter._audit_deny("unknown", payload["reason"])
             return self._signed(payload)
@@ -717,13 +725,21 @@ class KernelRPCServer:
     def _handle(self, raw: bytes):
         try:
             frame = parse_request_json(raw)
-        except Exception as e:
+        except Exception:
             return 400, {"status": "denied",
-                         "reason": f"malformed RPC frame: {e}"}, None
+                         "reason": "malformed RPC frame"}, None
         mac = frame.pop("hmac", None)
         nonce = frame.get("nonce")
-        if not isinstance(mac, str) or not _hmac.compare_digest(
-                mac, _rpc_hmac(self._secret, frame)):
+        try:
+            mac_ok = isinstance(mac, str) and _hmac.compare_digest(
+                mac, _rpc_hmac(self._secret, frame))
+        except Exception:
+            # ed8 review: non-canonicalizable unauthenticated frame
+            # (huge int / lone surrogate) is malformed, not a crash
+            # that silently drops the connection.
+            return 400, {"status": "denied",
+                         "reason": "malformed RPC frame"}, None
+        if not mac_ok:
             # Unauthenticated frame: no dispatch, no detail leak.
             return 401, {"status": "denied",
                          "reason": "kernel RPC authentication "
@@ -753,7 +769,16 @@ class KernelRPCServer:
         from .errors import UaoxxxError
         try:
             code, result = self.handler(path, req)
-        except (UaoxxxError, ValueError, KeyError, TypeError) as e:
+        except (KeyError, TypeError):
+            # S-04: shape errors from dispatch carry internal field
+            # names; generic.  UaoxxxError/ValueError below are the
+            # dispatch layer's authored validation messages on this
+            # HMAC-authenticated operator channel (HTTP token auth
+            # precedes it); that residual is declared in
+            # docs/AUDIT_REMEDIATION.md edition 8.
+            return 403, {"status": "denied",
+                         "reason": "malformed request"}, nonce
+        except (UaoxxxError, ValueError) as e:
             return 403, {"status": "denied", "reason": str(e)}, nonce
         except Exception:
             return 500, {"status": "error",
@@ -802,7 +827,7 @@ class KernelRPCClient:
                     data += chunk
         except OSError as e:
             raise KernelRPCUnavailable(
-                f"kernel process unavailable ({e}); outcome "
+                "kernel process unavailable; outcome "
                 "unknown (S-01)") from e
         if not data.strip():
             raise KernelRPCUnavailable(
@@ -812,7 +837,7 @@ class KernelRPCClient:
             resp = parse_request_json(data)
         except Exception as e:
             raise KernelRPCError(
-                f"malformed kernel RPC response (S-01): {e}") from e
+                "malformed kernel RPC response (S-01)") from e
         mac = resp.pop("hmac", None)
         if not isinstance(mac, str) or not _hmac.compare_digest(
                 mac, _rpc_hmac(self._secret, resp)):

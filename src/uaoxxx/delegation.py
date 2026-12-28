@@ -35,10 +35,21 @@ def delegation_signing_message(parent: Authority, child: Authority,
     resources, risk ceiling, budget, expiry, depth and max_calls, plus
     both authority ids and the parent fingerprint.  A link minted by
     anyone else -- in particular by the beneficiary themselves -- has
-    no valid signature and is refused by the gateway."""
+    no valid signature and is refused by the gateway.
+
+    L-13 (audit ed.6 sec.11): the link carries an explicit unique
+    nonce -- the child authority id, minted per link
+    (DelegationAuthority.delegate uses uuid4) -- inside the signed
+    bytes, so a signature for one link/nonce verifies for no
+    other.  The grant itself is standing by design (bounded by
+    budget/max_calls/expiry/revocation, usage counted per
+    authority id); a single-use nonce would contradict
+    max_calls>1.  That residual is declared, not hidden, in
+    docs/AUDIT_REMEDIATION.md sec.11."""
     return canonical_json({
         "deployment_id": deployment_id,
         "delegation_link": {
+            "nonce": child.authority_id,
             "parent_authority_id": parent.authority_id,
             "parent_principal_id": parent.principal_id,
             "parent_fingerprint": parent.authority_fingerprint(),

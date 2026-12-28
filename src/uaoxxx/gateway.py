@@ -444,8 +444,12 @@ class ToolGateway:
             principal_human_id=principal.human_identity_id,
             authority=authority, effect=effect,
             adapter_name=adapter_name, effective_risk=eff_risk,
-            effective_cost=(self.policy.effective_cost(effect)
-                            or effect.cost),
+            # L-12: unknown effective cost (None) is unbounded,
+            # never the requester-declared effect.cost (`or`
+            # also hid a declared 0.0 behind a None floor).
+            effective_cost=(lambda ec: ec if ec is not None
+                            else float("inf"))(
+                                self.policy.effective_cost(effect)),
             approval_required=decision.requires_approval,
             # Stage 2: verified presence only -- a forged
             # approval_id string is not an approval.
@@ -726,7 +730,10 @@ class ToolGateway:
             if eff_cost is None:
                 eff_cost = self.policy.effective_cost(effect)
             if eff_cost is None:
-                eff_cost = effect.cost
+                # L-12: never fall back to the declared cost; an
+                # unpriceable effect is unbounded and the policy
+                # decision above already denies it.
+                eff_cost = float("inf")
             # C-03: the model can only tighten.  Its proposal is
             # computed from the verified request context and audited
             # with the decision; accept never overrides policy, and

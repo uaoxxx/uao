@@ -3576,9 +3576,14 @@ class Kernel:
 
     def _mutate_shell_signed_impl(self, context_name: str, actor: Principal,
                             signature_hex: str | None, nonce: str,
-                            issued_at: float) -> dict:
-        """Signed shell mutation (M-07): attested human reshapes the
-        shell context; kernel fingerprint is re-proven by Shell."""
+                            issued_at: float,
+                            co_actor: Principal | None = None,
+                            co_signature_hex: str | None = None) -> dict:
+        """Signed shell mutation (M-07; M-05 audit ed.6 sec.11):
+        the context is GLOBAL to the deployment, so one attested
+        human is not enough -- a second, distinct attested human
+        must co-sign the same mutation message (same nonce).
+        Kernel fingerprint is re-proven by Shell."""
         from .shell import DEFAULT_CONTEXTS
         registered = self._principals.get(actor.principal_id)
         if registered is None or registered != actor:
@@ -3607,16 +3612,53 @@ class Kernel:
                         issued_at=issued_at),
                     signature_hex):
             raise ValidationError("shell mutation signature invalid")
+        # M-05: second distinct attested human co-signature.
+        # Checked BEFORE the nonce is consumed, so a refused
+        # single-human attempt does not burn the nonce.
+        if co_actor is None or not co_signature_hex:
+            raise ValidationError(
+                "shell mutation changes the global context and "
+                "requires a second distinct attested human "
+                "co-signature (M-05); one human cannot switch "
+                "the deployment context alone")
+        co_registered = self._principals.get(co_actor.principal_id)
+        if co_registered is None or co_registered != co_actor:
+            raise ValidationError("shell mutation co-signer is not registered")
+        if co_actor.kind != "human" or not co_actor.human_identity_id or \
+                self._attested_human_ids.get(co_actor.principal_id) != \
+                co_actor.human_identity_id:
+            raise ValidationError(
+                "shell mutation co-signer must be an attested human (M-05)")
+        if co_actor.human_identity_id == actor.human_identity_id:
+            raise ValidationError(
+                "shell mutation co-signer must be a different human "
+                "than the mutator (M-05)")
+        if not co_actor.public_key_ed25519 or not verify_ed25519(
+                co_actor.public_key_ed25519,
+                shell_mutation_signing_message(
+                    context_name, principal_id=co_actor.principal_id,
+                    deployment_id=self.deployment_id, nonce=nonce,
+                    issued_at=issued_at),
+                co_signature_hex):
+            raise ValidationError(
+                "shell mutation co-signature invalid (M-05)")
         self._consume_nonce(nonce, subject=actor.principal_id,
                             signature_hex=signature_hex)
-        # Kernel already verified the attested-human signature over
-        # this exact mutation; Shell re-proves the kernel fingerprint.
+        # M-05: the target environment is NOT declared known by
+        # construction (the old known_environments={target...}
+        # made Shell's new-environment branch unreachable).  It
+        # becomes known only through the second human's verified
+        # co-signature above; Shell re-proves the fingerprint.
+        current_env = self.shell.context.environment
+        known = {current_env}
+        if target.environment != current_env:
+            known.add(target.environment)
         mutation = self.shell.mutate(
-            target, actor=actor,
-            known_environments={target.environment})
+            target, actor=actor, known_environments=known)
         self.audit.append(
             "shell_mutated", actor.principal_id,
-            {"from_context": mutation.from_context,
+            {"co_signer_principal_id": co_actor.principal_id,
+             "from_context": mutation.from_context,
              "to_context": mutation.to_context,
              "kernel_fingerprint": mutation.kernel_fingerprint_after,
              "outcome_nonce": nonce})

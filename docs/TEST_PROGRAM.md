@@ -8,9 +8,9 @@
 |---|---|---|---|
 | 1 | عقود ستة Draft2020-12 + fixtures إيجابية/سلبية + دلالات | `PYTHONPATH=src:. .venv/bin/python scripts/verify_roadmap.py` | ‏103 passed محليًا مرحلة 4 (مخرجات مسجلة) |
 | 2 | مخرجات رسمية M1 الأربعة تجتاز مخططاتها | نفس المدقق (سيناريو كائنات+توقيعات حقيقية) + `tests/test_directive_stage3.py` | 4/4 في السجل؛ learning/shell خارج M1 |
-| 3 | TR/TA ≥99.9% على ≥10000 (OOD≥2000) | `PYTHONPATH=src:. .venv/bin/python scripts/measure_stage4.py` | TR/TA ‏100% على 10000 متميزة معزولة؛ `stage4-measurements.json`؛ لا ثقة إحصائية |
-| 4 | p95 محلي ≤20ms وإنتاجية ≥1000/ث | نفس القياس على serve منفصل دائم | p95 تسلسلي 10.323ms؛ إنتاجية 127.5/ث تسلسلي و218.9/ث متزامن — دون الهدف |
-| 5 | تفويض: توسيع ← رفض؛ Sybil مفتاحان/إنسان واحد ← رفض | `tests/test_directive_stage2.py`، `tests/test_kernel.py` ضمن المجموعة | ضمن نتيجة المجموعة الكاملة المحفوظة |
+| 3 | TR/TA ≥99.9% على ≥10000 (‏«OOD≥2000» تسمية ذاتية، N-08) | `PYTHONPATH=src:. .venv/bin/python scripts/measure_stage4.py` | TR/TA ‏100% على 10000 متميزة معزولة بوسوم oracle صيغة منفّذ تكرر قواعد السياسة (`FLOORS`/`COST_FLOOR` نسخة يدوية من `policy.py`) — ليست «حقيقة مستقلة»؛ تسميات ذاتية بلا توزيع مرجعي، ولم تُستخدم مصادر حقيقة v3 (Appeal Adjudication / Sandbox Probe / مجموعة ذهبية معتمدة) (N-07)؛ «OOD ‏2000» تسمية ذاتية لا قياس خروج عن توزيع: 1000 اسم عملية `novel_op_N` عشوائي + 500 عدم تطابق هدف + 500 مبلغ فوق الميزانية، كلها من المولّد نفسه وقوالب القبول نفسها وبلا تعريف توزيع مرجعي (N-08)؛ `stage4-measurements.json`؛ لا ثقة إحصائية |
+| 4 | p95 محلي ≤20ms وإنتاجية ≥1000/ث | نفس القياس على serve منفصل دائم | p95 تسلسلي 9.645ms؛ إنتاجية 133.7/ث تسلسلي و232.5/ث متزامن — دون الهدف |
+| 5 | تفويض: توسيع ← رفض؛ Sybil مفتاحان/إنسان واحد ← رفض | `test_sybil_same_human_second_key_refused_approval_and_inbox` في `tests/test_directive_stage2.py` | يقيس تعريف v3 (مفتاحان لنفس `human_identity_id` مسجّلان بنصاب، رفض لسبب نفس-الإنسان + ضابط مختلف ينجح)؛ «100/100» القديم لم يقسه ولا يُستشهد به |
 | 6 | قطع Egress ← unknown_outcome و0 إعادة | اختبارات unknown/egress مرحلة 2 ضمن المجموعة | ضمن المجموعة؛ egress شبكي OS لم ينفّذ (لا عتاد/نشر) |
 | 7 | هروب L3 | — | **لم ينفّذ**: لا Firecracker/Kata/gVisor على الجهاز |
 | 8 | عبث/إغفال Hash Chain | اختبارات audit/anchor/HWM ضمن المجموعة | ضمن المجموعة؛ مرساة خارجية مستقلة لم تنفّذ |
@@ -21,11 +21,11 @@
 | 13 | DR/HA/تدوير مفتاح/حمل L3-L4 | — | **لم ينفّذ**: لا بيئة إنتاج/عتاد |
 | 14 | تدقيق أعمى/ترقية دستورية/Provider Swap | — | **لم ينفّذ**: مدقق خارجي وبشر |
 | 15 | توريث مفاتيح/ML-DSA/EOL | — | **لم ينفّذ**: مستقبلي |
-| 16 | D3 بيانات/مرشحون بوسوم مستقلة | `PYTHONPATH=src:. .venv/bin/python -m training.stage3_candidates` | خصائص كود بوابة؛ مرشحون 0.584/0.536 مقابل يدوية 0.997؛ بلا تفعيل/رفع |
+| 16 | D3 بيانات/مرشحون بوسوم oracle صيغة منفّذ تكرر قواعد السياسة (`FLOORS`/`COST_FLOOR` نسخة يدوية من `policy.py`) — ليست «حقيقة مستقلة»؛ تسميات ذاتية بلا توزيع مرجعي، ولم تُستخدم مصادر حقيقة v3 (Appeal Adjudication / Sandbox Probe / مجموعة ذهبية معتمدة) (N-07) | `PYTHONPATH=src:. .venv/bin/python -m training.stage3_candidates` | خصائص كود بوابة؛ مرشحون 0.584/0.536 مقابل يدوية 0.997؛ بلا تفعيل/رفع |
 | 17 | D4 حذف دون قرار | `tests/test_directive_stage3.py::TestD4Deletion` | رفض بلا قرار؛ تقليم مسجل مدقّقًا |
 | 18 | مجموعة كاملة مرتين في HOME واحد | `PYTHONPATH=src:. .venv/bin/python -m unittest discover -s tests` ×2 | محفوظة `docs/measurements/stage3-suite.log` |
 | 19 | تغطية | أمر CI في workflow | محفوظة في سجل المجموعة إن شُغّلت؛ لا بوابة تغطية في CI |
-| 20 | release-check | `bash release-check.sh` | يفشل على توقيع مالك kernel.lock فقط متوقعًا؛ محفوظ في السجل |
+| 20 | release-check | `bash release-check.sh` | **محليًا** يفشل على توقيع مالك kernel.lock فقط متوقعًا؛ **على المنشور `341aa48` لا** (N-04: workflow لم يُدفع ففشل `test_jsonschema_pinned_dev_only_and_ci_step` وCI أحمر، وrelease-check أعطى `unit-tests kernel-lock-owner-signature`) — «بالتوقيع وحده» وصف محلي لا منشور |
 
 «ضمن المجموعة» يعني الاختبار موجود ويمرّ في التشغيل المحفوظ، لا
 أن بند v3 الإنتاجي أُغلق — الحكم في `docs/GATES.md`.

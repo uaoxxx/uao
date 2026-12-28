@@ -655,6 +655,19 @@ def make_server(kernel: Kernel | None, token_hash_hex: str,
             self._send(code, json.dumps(obj).encode(),
                        "application/json")
 
+        def send_error(self, code, message=None, explain=None):
+            # Ed.7 review break: R-06 claimed CSP/X-Frame-Options on
+            # EVERY response, but BaseHTTPRequestHandler.send_error
+            # (501 unsupported method, 400 malformed request line)
+            # bypassed _send and carried neither.  Route it through
+            # _send with a generic body (no internal detail, R-07).
+            try:
+                self._send(code, json.dumps(
+                    {"error": "request refused"}).encode(),
+                    "application/json")
+            except Exception:
+                pass
+
         def _unauthorized(self):
             if getattr(self, "_rate_limited", False):
                 return self._json(429, {
@@ -668,7 +681,12 @@ def make_server(kernel: Kernel | None, token_hash_hex: str,
             # rebinding reach even the unauthenticated surface
             # with a foreign Host.  Allow loopback names, the
             # bind host, and operator-declared proxy hosts only.
-            raw = (self.headers.get("Host") or "").strip().lower()
+            # Ed.7 review: duplicate Host headers are ambiguous
+            # (front/back ends may read different ones) -- refuse.
+            hosts = self.headers.get_all("Host") or []
+            if len(hosts) > 1:
+                return False
+            raw = (hosts[0] if hosts else "").strip().lower()
             if not raw:
                 # HTTP/1.0 raw clients send no Host; browsers
                 # (the rebinding vector) always do.  A present
@@ -677,11 +695,19 @@ def make_server(kernel: Kernel | None, token_hash_hex: str,
                                "HTTP/1.1") == "HTTP/1.0"
             name = raw[1:].split("]", 1)[0] if raw.startswith("[") \
                 else raw.split(":", 1)[0]
+            name = name.rstrip(".")  # localhost. == localhost
             allowed = {"127.0.0.1", "localhost", "::1",
-                       str(host).lower()}
-            allowed.update(
-                h.strip().lower() for h in os.environ.get(
-                    "UAOXXX_ALLOWED_HOSTS", "").split(",") if h.strip())
+                       str(host).lower().rstrip(".")}
+            for h in os.environ.get(
+                    "UAOXXX_ALLOWED_HOSTS", "").split(","):
+                h = h.strip().lower()
+                if not h:
+                    continue
+                # An operator-declared host:port must match the
+                # port-stripped name compared here.
+                allowed.add(h[1:].split("]", 1)[0]
+                            if h.startswith("[")
+                            else h.split(":", 1)[0].rstrip("."))
             return name in allowed
 
         def do_GET(self):
@@ -783,7 +809,12 @@ def make_server(kernel: Kernel | None, token_hash_hex: str,
             except KernelRPCError as e:
                 return self._json(502, {
                     "status": "error", "reason": str(e)})
-            except (UaoxxxError, ValueError, KeyError, TypeError) as e:
+            except (KeyError, TypeError):
+                # ed8 review: match official RPC path; shape errors
+                # carry internal field names, generic reason.
+                return self._json(403, {"status": "denied",
+                                        "reason": "malformed request"})
+            except (UaoxxxError, ValueError) as e:
                 return self._json(403, {"status": "denied",
                                         "reason": str(e)})
             except Exception:  # fail closed, never crash handler

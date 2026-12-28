@@ -63,7 +63,71 @@ OPERATION_MIN_COST: dict[str, float] = {
 # removed) whose numeric value is a kernel-priced cost lower bound.
 AMOUNT_PARAMETER_KEYS = frozenset({
     "amount", "value", "total", "price", "sum", "paymentamount",
-    "transferamount", "amt"})
+    "transferamount", "amt", "fee", "charge", "cost", "balance",
+    "payment", "salary", "rent", "deposit", "withdrawal"})
+
+# M-08 (audit ed.6 sec.11): exact-key lists are bypassed by
+# renaming (amount_sar, sar_amount, paymentAmount, total_price).
+# Keys are therefore also matched by WORD: split on separators
+# and camelCase, and any monetary/target word makes the key
+# monetary/target.  Token-count keys (total_tokens, max_tokens)
+# are not money -- max_tokens is priced separately (M-07) -- but
+# the token exemption must not swallow a financial word:
+# token_amount / token_price are money, total_tokens is a count
+# (reviewer break: the blanket token exemption priced
+# token_amount at 0).  Only the weak count modifiers total/value
+# are exempted by a token word; any strong financial word prices
+# the key regardless of token(s) elsewhere in the name.
+# Residual, declared: a name with no monetary/target word at all
+# (e.g. "x9") still encodes value/target invisibly to the kernel;
+# closing that needs per-operation parameter schemas, which do
+# not exist yet (docs/AUDIT_REMEDIATION.md sec.11).
+AMOUNT_KEY_WORDS = frozenset({
+    "amount", "price", "total", "sum", "fee", "charge", "cost",
+    "payment", "balance", "amt", "value", "salary", "rent",
+    "deposit", "withdrawal", "money", "cash", "fare", "tariff",
+    "gross", "credit", "debit", "principal", "usd"})
+# Weak modifiers: with a token word they name a count
+# (total_tokens, token_value), not money.
+_WEAK_AMOUNT_WORDS = frozenset({"total", "value"})
+TARGET_KEY_WORDS = frozenset({
+    "target", "destination", "recipient", "iban", "command",
+    "cmd", "shell", "script", "wallet", "account", "resource",
+    "endpoint", "host", "hostname", "server", "database", "table",
+    "bucket", "queue", "topic", "channel", "address", "path",
+    "file", "filename", "filepath", "directory", "folder",
+    "domain", "url", "uri", "sql", "query", "swift", "bic",
+    "payee", "beneficiary", "receiver"})
+
+def _key_words(key) -> list[str]:
+    if not isinstance(key, str):
+        return []
+    words, cur = [], ""
+    for i, c in enumerate(key.strip()):
+        if c in "_- .":
+            if cur:
+                words.append(cur.lower()); cur = ""
+        elif c.isupper() and cur and not cur[-1].isupper():
+            words.append(cur.lower()); cur = c
+        else:
+            cur += c
+    if cur:
+        words.append(cur.lower())
+    return words
+
+def _is_amount_key(key) -> bool:
+    if _normalise_key(key) in AMOUNT_PARAMETER_KEYS:
+        return True
+    words = _key_words(key)
+    if any(w in ("token", "tokens") for w in words):
+        return any(w in AMOUNT_KEY_WORDS - _WEAK_AMOUNT_WORDS
+                   for w in words)
+    return any(w in AMOUNT_KEY_WORDS for w in words)
+
+def _is_target_key(key) -> bool:
+    if _normalise_key(key) in TARGET_PARAMETER_KEYS:
+        return True
+    return any(w in TARGET_KEY_WORDS for w in _key_words(key))
 
 def _normalise_key(key) -> str | None:
     if not isinstance(key, str):
@@ -81,7 +145,7 @@ def parameter_amount_cost(parameters) -> float | None:
         node = stack.pop()
         if isinstance(node, dict):
             for k, v in node.items():
-                if _normalise_key(k) in AMOUNT_PARAMETER_KEYS:
+                if _is_amount_key(k):
                     if isinstance(v, bool) or \
                             not isinstance(v, (int, float)):
                         return None
@@ -91,6 +155,36 @@ def parameter_amount_cost(parameters) -> float | None:
                     except ValidationError:
                         return None
                     best = max(best, amount)
+                stack.append(v)
+        elif isinstance(node, (list, tuple)):
+            stack.extend(node)
+    return best
+
+# M-07 (audit ed.6 sec.11): a requester-chosen max_tokens is
+# spend the fixed operation floor did not price.  Kernel unit
+# price per requested output token; the adapter additionally
+# pins the model to the operator's and caps max_tokens
+# (shell.OpenAIChatCompletionsAdapter).  This prices the
+# request, not the provider's invoice -- actual per-model
+# pricing remains operator configuration, declared in
+# docs/AUDIT_REMEDIATION.md sec.11.
+TOKEN_COST_UNIT = 0.01
+
+def parameter_token_cost(parameters) -> float | None:
+    """max_tokens anywhere in parameters, priced; None if a
+    max_tokens key is malformed (non-int, bool, <=0): fail
+    closed rather than dispatch unpriced generation."""
+    best = 0.0
+    stack = [parameters]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if _normalise_key(k) in ("maxtokens", "maxoutputtokens"):
+                    if isinstance(v, bool) or not isinstance(v, int) \
+                            or v <= 0:
+                        return None
+                    best = max(best, v * TOKEN_COST_UNIT)
                 stack.append(v)
         elif isinstance(node, (list, tuple)):
             stack.extend(node)
@@ -112,7 +206,9 @@ TARGET_PARAMETER_KEYS = frozenset({
     "uri", "endpoint", "recipient", "recipientid", "host",
     "hostname", "to", "file", "filename", "filepath", "sql",
     "bucket", "queue", "topic", "channel", "address", "server",
-    "location", "directory", "folder", "domain"})
+    "location", "directory", "folder", "domain", "iban",
+    "command", "cmd", "shell", "script", "wallet", "query",
+    "swift", "bic", "payee", "beneficiary", "receiver"})
 
 def _normalise_target(value: str) -> str | None:
     """Normalised target path, or None if it is ambiguous/unsafe:
@@ -158,7 +254,7 @@ def parameter_target_violations(parameters,
         node = stack.pop()
         if isinstance(node, dict):
             for k, v in node.items():
-                if _normalise_key(k) in TARGET_PARAMETER_KEYS:
+                if _is_target_key(k):
                     if not isinstance(v, str) or not v.strip():
                         violations.append(
                             f"parameter {k!r} names a target with a "
@@ -202,7 +298,7 @@ def parameter_targets(parameters) -> list[str]:
         node = stack.pop()
         if isinstance(node, dict):
             for k, v in node.items():
-                if _normalise_key(k) in TARGET_PARAMETER_KEYS and \
+                if _is_target_key(k) and \
                         isinstance(v, str) and v:
                     out.append(v)
                 stack.append(v)
@@ -323,7 +419,10 @@ class PolicyEngine:
         amount = parameter_amount_cost(effect.parameters)
         if amount is None:
             return None  # malformed monetary parameter: fail closed
-        return max(declared, floor, amount)
+        tokens = parameter_token_cost(effect.parameters)
+        if tokens is None:
+            return None  # malformed max_tokens: fail closed (M-07)
+        return max(declared, floor, amount, tokens)
 
     def evaluate(self, principal: Principal, authority: Authority | None,
                  effect: Effect, now: float | None = None) -> PolicyDecision:

@@ -378,6 +378,9 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
                                   alice_key.public_key_hex)
                 bob = Principal("bob", "human", "human-bob",
                                 bob_key.public_key_hex)
+                carol_key = ActorKey()
+                carol = Principal("carol", "human", "human-carol",
+                                  carol_key.public_key_hex)
                 # Unsigned/open genesis refused.
                 payload = build_genesis_payload(admin_key, admin, dep)
                 bad = dict(payload, signature_hex="00" * 64)
@@ -400,7 +403,7 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
                     port, "/api/enroll", "POST",
                     body=build_enroll_payload(admin_key, bob, dep))
                 self.assertEqual(code, 403, body)
-                for p in (alice, bob):
+                for p in (alice, bob, carol):
                     code, body = http(
                         port, "/api/enroll", "POST",
                         body=build_enroll_payload(
@@ -434,7 +437,8 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
                 code, body = http(
                     port, "/api/shell/mutate", "POST",
                     body=build_shell_mutate_payload(
-                        bob_key, bob, "company", dep))
+                        bob_key, bob, "company", dep,
+                        co_key=carol_key, co_principal=carol))
                 self.assertEqual(code, 200, body)
                 effect = Effect(uuid.uuid4().hex, "pay", "alice", "r1",
                                 {"amt": 5}, 5.0, "R3")
@@ -471,7 +475,7 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
                 pinned_kernel_lock_key_hex=pinned,
                 identity_registrars=registrar_config,
                 identity_threshold=3)
-            self.assertEqual(kernel2.status()["principals"], 3)
+            self.assertEqual(kernel2.status()["principals"], 4)  # +carol co-signer (M-05)
             self.assertTrue(kernel2.status()["bootstrap_complete"])
             kernel2.close()
 

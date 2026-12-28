@@ -634,6 +634,17 @@ def make_server(kernel: Kernel | None, token_hash_hex: str,
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("X-Content-Type-Options", "nosniff")
+                # Audit ed.7 R-06: the page where the token is
+                # typed must not be frameable or load subresources.
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header(
+                    "Content-Security-Policy",
+                    # index.html is one inline script/style block;
+                    # allow exactly that, nothing external.
+                    "default-src 'none'; script-src 'unsafe-inline'; "
+                    "style-src 'unsafe-inline'; connect-src 'self'; "
+                    "frame-ancestors 'none'; base-uri 'none'; "
+                    "form-action 'self'")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body)
@@ -652,7 +663,30 @@ def make_server(kernel: Kernel | None, token_hash_hex: str,
             return self._json(401,
                               {"error": "unauthorized (fail closed)"})
 
+        def _host_ok(self) -> bool:
+            # Audit ed.7 R-05: no Host validation let DNS
+            # rebinding reach even the unauthenticated surface
+            # with a foreign Host.  Allow loopback names, the
+            # bind host, and operator-declared proxy hosts only.
+            raw = (self.headers.get("Host") or "").strip().lower()
+            if not raw:
+                # HTTP/1.0 raw clients send no Host; browsers
+                # (the rebinding vector) always do.  A present
+                # foreign Host is refused below either way.
+                return getattr(self, "request_version",
+                               "HTTP/1.1") == "HTTP/1.0"
+            name = raw[1:].split("]", 1)[0] if raw.startswith("[") \
+                else raw.split(":", 1)[0]
+            allowed = {"127.0.0.1", "localhost", "::1",
+                       str(host).lower()}
+            allowed.update(
+                h.strip().lower() for h in os.environ.get(
+                    "UAOXXX_ALLOWED_HOSTS", "").split(",") if h.strip())
+            return name in allowed
+
         def do_GET(self):
+            if not self._host_ok():
+                return self._json(421, {"error": "misdirected request"})
             path = urlparse(self.path).path
             if path in ("/", "/index.html"):
                 return self._send(200, index_html,
@@ -703,6 +737,8 @@ def make_server(kernel: Kernel | None, token_hash_hex: str,
             return self._json(404, {"error": "not found"})
 
         def do_POST(self):
+            if not self._host_ok():
+                return self._json(421, {"error": "misdirected request"})
             path = urlparse(self.path).path
             if path not in _POST_PATHS:
                 return self._json(404, {"error": "not found"})
@@ -723,10 +759,12 @@ def make_server(kernel: Kernel | None, token_hash_hex: str,
             raw = self.rfile.read(length) if length else b""
             try:
                 req = parse_request_json(raw)
-            except Exception as e:
+            except Exception:
+                # Audit ed.7 R-07: internal exception text (parser
+                # stack-overflow detail etc.) stays server-side.
                 return self._json(400, {
                     "status": "denied",
-                    "reason": f"malformed request: {e}",
+                    "reason": "malformed request",
                     "effect_id": None, "output": None})
             try:
                 code, result = dispatch(path, req)

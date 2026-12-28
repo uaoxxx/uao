@@ -1,0 +1,11 @@
+# I-20 (audit ed.6 sec.11): explicit line-ending policy for this
+# artifact tree. Datasets are textual JSONL; nothing here is
+# Git-LFS-tracked locally. Hugging Face auto-creates its own
+# .gitattributes in the remote repo (LFS patterns for binary
+# extensions); this local file is NOT byte-identical to that
+# remote file, so any future upload must diff the two first and
+# must not silently overwrite the remote LFS policy. No upload
+# was performed when this file was added.
+*.json text eol=lf
+*.jsonl text eol=lf
+*.md text eol=lf

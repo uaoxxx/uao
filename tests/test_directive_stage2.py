@@ -677,7 +677,7 @@ class TestProcessSeparation(unittest.TestCase):
             env = dict(
                 os.environ, PYTHONPATH="src:.",
                 UAOXXX_GENESIS_PUBLIC_KEY_HEX=admin_key.public_key_hex,
-                UAOXXX_API_TOKEN="stage2-token-" + "x" * 32,
+                UAOXXX_API_TOKEN="stage2-serve-token-9f27c1a4b8d6035e7a1c94f2",
                 UAOXXX_IDENTITY_REGISTRARS_JSON=json.dumps(
                     registrar_config(regs)),
                 UAOXXX_IDENTITY_THRESHOLD="3")
@@ -694,7 +694,7 @@ class TestProcessSeparation(unittest.TestCase):
                     data=json.dumps(body).encode() if body else None,
                     headers={
                         "Authorization":
-                            "Bearer stage2-token-" + "x" * 32,
+                            "Bearer stage2-serve-token-9f27c1a4b8d6035e7a1c94f2",
                         "Content-Type": "application/json"})
                 try:
                     with urllib.request.urlopen(req, timeout=10) as r:

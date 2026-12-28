@@ -111,7 +111,7 @@ class TestNR1SingleWriter(unittest.TestCase):
                        UAOXXX_IDENTITY_THRESHOLD="3",
                        UAOXXX_GENESIS_PUBLIC_KEY_HEX=
                        admin_key.public_key_hex,
-                       UAOXXX_API_TOKEN="test-token-0123456789-abcdefghij-klmnop")
+                       UAOXXX_API_TOKEN="test-token-aB3xY9qW7zK2mN8pR4tV6sD1fG5")
             # N-05: deterministic under CPU load -- a genuinely
             # free port (no fixed-port collision between parallel
             # runs) and ONE server start (the old port-0-then-
@@ -132,7 +132,7 @@ class TestNR1SingleWriter(unittest.TestCase):
                         f"http://127.0.0.1:{port}{path}",
                         method=method,
                         data=json.dumps(body).encode() if body else None,
-                        headers={"Authorization": "Bearer test-token-0123456789-abcdefghij-klmnop",
+                        headers={"Authorization": "Bearer test-token-aB3xY9qW7zK2mN8pR4tV6sD1fG5",
                                  "Content-Type": "application/json"})
                     try:
                         with urllib.request.urlopen(req, timeout=30) as r:

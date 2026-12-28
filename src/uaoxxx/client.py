@@ -655,16 +655,29 @@ def build_outcome_payload(key: ActorKey, principal: Principal,
 
 def build_shell_mutate_payload(key: ActorKey, principal: Principal,
                                context_name: str,
-                               deployment_id: str | None) -> dict:
+                               deployment_id: str | None,
+                               co_key: ActorKey | None = None,
+                               co_principal: Principal | None = None) -> dict:
+    """M-05: global context switch needs a second distinct
+    attested human co-signing the same nonce; without
+    co_key/co_principal the kernel refuses the mutation."""
     from .kernel import shell_mutation_signing_message
     nonce, issued_at = uuid.uuid4().hex, time.time()
-    return {"context": context_name,
+    payload = {"context": context_name,
             "principal_id": principal.principal_id,
             "nonce": nonce, "issued_at": issued_at,
             "signature_hex": key.sign(shell_mutation_signing_message(
                 context_name, principal_id=principal.principal_id,
                 deployment_id=deployment_id, nonce=nonce,
                 issued_at=issued_at))}
+    if co_key is not None and co_principal is not None:
+        payload["co_principal_id"] = co_principal.principal_id
+        payload["co_signature_hex"] = co_key.sign(
+            shell_mutation_signing_message(
+                context_name, principal_id=co_principal.principal_id,
+                deployment_id=deployment_id, nonce=nonce,
+                issued_at=issued_at))
+    return payload
 
 
 def build_apply_evolution_payload(key: ActorKey, principal: Principal,

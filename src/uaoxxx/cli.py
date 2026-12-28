@@ -293,6 +293,71 @@ def _kernel_process(args) -> int:
     return 0
 
 
+def token_strength_ok(token) -> bool:
+    """M-04 (audit ed.6 sec.11): structural token strength.
+
+    The old check (len>=32 and >=8 distinct) accepted
+    ``"abcdefgh"*4``.  Require >=32 chars, >=12 distinct, no
+    period of ANY unit length (token is not a repetition, full
+    or truncated, of a unit that repeats at least twice -- a
+    <=16 cap let a 17/20-char unit through, reviewer break), no
+    alphabetical/numeric sequence run (ascending or descending,
+    wrapping within a-z/A-Z/0-9, >=8 long: the alphabet itself
+    has high Shannon entropy and passed), and >=128 bits of
+    Shannon entropy over the character distribution
+    (``len * H``).  ``secrets.token_urlsafe(32)`` and
+    ``secrets.token_hex(32)`` pass with wide margin; periodic,
+    sequential or low-alphabet strings do not.  This is a
+    structural floor, not proof the operator generated the
+    token randomly."""
+    if not isinstance(token, str) or len(token) < 32:
+        return False
+    if len(set(token)) < 12:
+        return False
+    for period in range(1, len(token) // 2 + 1):
+        unit = token[:period]
+        if token == (unit * (len(token) // period + 1))[:len(token)]:
+            return False
+    # Sequence runs: same class (lower/upper/digit), step +1 or
+    # -1 modulo the class size, >=8 in a row.
+    def _class_index(c):
+        for base, size in (("a", 26), ("A", 26), ("0", 10)):
+            if base <= c < chr(ord(base) + size):
+                return base, ord(c) - ord(base), size
+        return None
+    run, direction = 1, None
+    for prev, cur in zip(token, token[1:]):
+        a, b = _class_index(prev), _class_index(cur)
+        step = None
+        if a and b and a[0] == b[0]:
+            delta = (b[1] - a[1]) % a[2]
+            if delta == 1:
+                step = 1
+            elif delta == a[2] - 1:
+                step = -1
+        if step is not None and step == direction:
+            run += 1
+        elif step is not None:
+            run, direction = 2, step
+        else:
+            run, direction = 1, None
+        if run >= 8:
+            return False
+    import collections, math
+    counts = collections.Counter(token)
+    entropy = -sum((c / len(token)) * math.log2(c / len(token))
+                   for c in counts.values())
+    return len(token) * entropy >= 128.0
+
+
+def _non_loopback_warning(host) -> bool:
+    """L-06: one loopback predicate (api._is_loopback_host) for
+    both the bind refusal and the warning; the old literal tuple
+    in cli.py disagreed with it (e.g. 127.0.0.2)."""
+    from .api import _is_loopback_host
+    return not _is_loopback_host(host)
+
+
 def _serve(args) -> int:
     token = os.environ.get(args.token_env, "")
     if not token:
@@ -300,9 +365,10 @@ def _serve(args) -> int:
               "unset or empty; refusing to serve without authentication "
               "(token is never taken from argv)", file=sys.stderr)
         return 2
-    if len(token) < 32 or len(set(token)) < 8:
-        print("error: API token must be at least 32 characters "
-              "with at least 8 distinct characters; refusing to "
+    if not token_strength_ok(token):
+        print("error: API token is structurally weak (need >=32 "
+              "characters, >=12 distinct, non-periodic, >=128 "
+              "bits Shannon entropy; M-04); refusing to "
               "serve with a guessable transport token (F-08). "
               "Generate one: python3 -c \"import secrets; "
               "print(secrets.token_urlsafe(32))\"",
@@ -367,7 +433,7 @@ def _serve(args) -> int:
             print(f"error: {e}", file=sys.stderr)
             child.terminate()
             return 2
-        if host not in ("127.0.0.1", "localhost", "::1"):
+        if _non_loopback_warning(host):
             print(f"warning: binding non-loopback {host} over plain "
                   "HTTP by explicit UAOXXX_ALLOW_NON_LOOPBACK_HTTP=1 "
                   "acknowledgement (F-09)", file=sys.stderr)

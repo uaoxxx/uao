@@ -11,8 +11,9 @@ which is admission to the registry, NOT human attestation on the
 official path.  Identity registry (stage 2 S-02): in quorum mode
 (the official default) a ``human_identity_id`` -- a human principal,
 or an agent's operator attribution -- is attested only by an
-M-of-N identity ceremony: at least M (M>=2, N>=2; 1-of-1 is
-refused at boot) distinct registrar humans, configured by the
+M-of-N identity ceremony: at least M (M>=3, N>=5 -- the v3
+production minimum is a 3-of-5 quorum, audit edition 5 N-03;
+anything below, 1-of-1 included, is refused at boot) distinct registrar humans, configured by the
 operator (``UAOXXX_IDENTITY_REGISTRARS_JSON`` +
 ``UAOXXX_IDENTITY_THRESHOLD``), sign the exact principal/authority/
 deployment/nonce/expiry; same-human double signatures, insufficient
@@ -256,9 +257,20 @@ def _resolve_identity_config(registrars, threshold, revoked_keys,
     """Validate M-of-N identity config; returns
     (mode, {human_id: key_hex}, threshold, {revoked key_hex}).
 
-    1-of-1 is refused outright: threshold and registrar count must
-    both be >= 2, human ids and keys distinct."""
+    N-03 (audit edition 5): a registrar configuration IS a quorum
+    claim, so the v3 production floor applies whenever registrars
+    are configured, on every path: M>=3 and N>=5 (3-of-5 minimum;
+    1-of-1, 2-of-2, 2-of-3 and 3-of-4 are refused at boot, also
+    when identity_mode="development" is passed alongside -- a
+    below-floor quorum cannot be laundered as development).
+    Development mode is the no-registrars single-admin mode only:
+    explicit, declared in status, never the official default.
+    Human ids and keys must be distinct."""
     revoked = {str(k).lower() for k in (revoked_keys or ())}
+    if mode not in (None, "development", "quorum"):
+        # Reviewer break (ed.5 recheck): an unknown mode was
+        # silently ignored when valid registrars were present.
+        raise ValidationError(f"unknown identity_mode {mode!r} (S-02)")
     if registrars:
         if not isinstance(registrars, (list, tuple)):
             raise ValidationError(
@@ -303,11 +315,14 @@ def _resolve_identity_config(registrars, threshold, revoked_keys,
                 not isinstance(threshold, int):
             raise ValidationError(
                 "identity threshold M must be an integer (S-02)")
-        if len(table) < 2 or threshold < 2:
+        if len(table) < 5 or threshold < 3:
             raise ValidationError(
-                "identity quorum must be M-of-N with M>=2 and "
-                "N>=2; 1-of-1 identity attestation is refused "
-                "on the official path (S-02)")
+                "identity quorum must meet the v3 production "
+                "floor M>=3 and N>=5 (3-of-5 minimum, N-03); "
+                f"{threshold}-of-{len(table)} identity "
+                "attestation is refused on the official path "
+                "and cannot be opened as development mode "
+                "(S-02)")
         if threshold > len(table):
             raise ValidationError(
                 "identity threshold M exceeds registrar count N "
@@ -2321,7 +2336,8 @@ class Kernel:
                 "registrars are not configured (quorum_unconfigured; "
                 "no 1-of-1 fallback, S-02). Configure "
                 "UAOXXX_IDENTITY_REGISTRARS_JSON + "
-                "UAOXXX_IDENTITY_THRESHOLD (M>=2, N>=2)")
+                "UAOXXX_IDENTITY_THRESHOLD (M>=3, N>=5, the v3 "
+                "3-of-5 production floor, N-03)")
         if self.identity_mode != "quorum":
             raise ValidationError(
                 "identity ceremony presented outside quorum mode "
@@ -3652,7 +3668,7 @@ class Kernel:
                     "identity registrars not configured: human "
                     "attestation is refused fail-closed until "
                     "UAOXXX_IDENTITY_REGISTRARS_JSON + "
-                    "UAOXXX_IDENTITY_THRESHOLD (M>=2, N>=2) are "
+                    "UAOXXX_IDENTITY_THRESHOLD (M>=3, N>=5) are "
                     "set (S-02)"
                     if self.identity_mode == "quorum_unconfigured"
                     else None),

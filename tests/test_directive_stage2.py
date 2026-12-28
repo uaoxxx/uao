@@ -26,20 +26,24 @@ sys.path.insert(0, os.path.dirname(__file__))
 from _isolation import setUpModule, tearDownModule  # noqa: F401
 from test_kernel import make_kernel, signed
 from uaoxxx.approvals import approval_signing_message
-from uaoxxx.categories import Effect, Principal
+from uaoxxx.categories import Capability, Effect, Principal
 from uaoxxx.client import (ActorKey, build_enroll_payload,
                            build_genesis_payload, build_grant_payload,
-                           enroll_principal, grant_authority)
-from uaoxxx.errors import ApprovalError, AuditError, UnknownOutcomeError
+                           enroll_principal, grant_authority,
+                           make_test_evidence, mature_capability)
+from uaoxxx.crypto import verify_ed25519
+from uaoxxx.errors import (ApprovalError, AuditError,
+                           UnknownOutcomeError, ValidationError)
 from uaoxxx.ipc import SignedSubmitter, build_signed_request
-from uaoxxx.kernel import Kernel, official_kernel
+from uaoxxx.kernel import (Kernel, discover_signing_message,
+                           official_kernel)
 from uaoxxx.learning import KernelLearning
 from uaoxxx.shell import Adapter, ContextPack, HttpAdapter
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 
-def registrars(n=3):
+def registrars(n=5):
     return [(f"registrar-human-{i}", ActorKey()) for i in range(n)]
 
 
@@ -48,7 +52,7 @@ def registrar_config(regs):
             for h, k in regs]
 
 
-def quorum_kernel(regs=None, threshold=2, **kw):
+def quorum_kernel(regs=None, threshold=3, **kw):
     regs = regs or registrars()
     k = official_kernel(ephemeral=True, skip_kernel_lock=True,
                         model_dir="",
@@ -337,11 +341,20 @@ class TestIdentityQuorum(unittest.TestCase):
                 ["enrollment_signature_hex"],
                 identity_ceremony=ceremony([regs[0], regs[0]], bob,
                                            k.deployment_id))
+        with self.assertRaises(Exception):
+            k.register_principal(
+                bob,
+                enrollment_signature_hex=build_enroll_payload(
+                    admin_key, bob, k.deployment_id)
+                ["enrollment_signature_hex"],
+                identity_ceremony=ceremony(regs[:2], bob,
+                                           k.deployment_id))
         self.assertNotIn("bob", k.principals)
-        # Two distinct registrars: ceremony succeeds.
+        # Two distinct registrars are below the 3-of-5 floor
+        # threshold (N-03): refused. Three: ceremony succeeds.
         payload = build_enroll_payload(
             admin_key, bob, k.deployment_id,
-            identity_signers=regs[:2])
+            identity_signers=regs[:3])
         k.register_principal(
             bob,
             enrollment_signature_hex=payload[
@@ -351,8 +364,8 @@ class TestIdentityQuorum(unittest.TestCase):
         self.assertTrue(k.attested_by["bob"].startswith("quorum:"))
         st = k.status()
         self.assertEqual(st["identity_mode"], "quorum")
-        self.assertEqual(st["identity_threshold"], 2)
-        self.assertEqual(st["identity_registrars"], 3)
+        self.assertEqual(st["identity_threshold"], 3)
+        self.assertEqual(st["identity_registrars"], 5)
 
     def test_revoked_registrar_key_refused(self):
         regs = registrars()
@@ -361,10 +374,10 @@ class TestIdentityQuorum(unittest.TestCase):
             identity_revoked_keys=[regs[0][1].public_key_hex])
         bob = Principal("bob", "human", "human-bob",
                         ActorKey().public_key_hex)
-        # Revoked + one valid = still below threshold / refused.
+        # Revoked signer among three: refused (revocation).
         payload = build_enroll_payload(
             admin_key, bob, k.deployment_id,
-            identity_signers=regs[:2])
+            identity_signers=regs[:3])
         with self.assertRaises(Exception):
             k.register_principal(
                 bob,
@@ -382,18 +395,59 @@ class TestIdentityQuorum(unittest.TestCase):
         self.assertIn("bob", k.principals)
 
     def test_one_of_one_official_refused_dev_declared(self):
-        regs = registrars(1)
-        with self.assertRaises(Exception):
-            official_kernel(ephemeral=True, skip_kernel_lock=True,
-                            model_dir="",
-                            identity_registrars=registrar_config(regs),
-                            identity_threshold=1)
-        regs3 = registrars(3)
-        with self.assertRaises(Exception):
-            official_kernel(ephemeral=True, skip_kernel_lock=True,
-                            model_dir="",
-                            identity_registrars=registrar_config(regs3),
-                            identity_threshold=1)
+        # N-03: the official quorum floor is the v3 production
+        # minimum 3-of-5.  Every below-floor shape is refused at
+        # boot on the official path -- including when
+        # identity_mode="development" is passed alongside the
+        # registrars (a below-floor quorum is not development).
+        for m, n in ((1, 1), (2, 2), (2, 3), (3, 4), (1, 5),
+                     (2, 5), (3, 3)):
+            regs = registrars(n)
+            with self.assertRaises(Exception,
+                                   msg=f"{m}-of-{n} accepted") as cm:
+                official_kernel(
+                    ephemeral=True, skip_kernel_lock=True,
+                    model_dir="",
+                    identity_registrars=registrar_config(regs),
+                    identity_threshold=m)
+            self.assertIn("3-of-5", str(cm.exception),
+                          f"{m}-of-{n} refused for wrong reason")
+            with self.assertRaises(Exception,
+                                   msg=f"dev {m}-of-{n} accepted"):
+                official_kernel(
+                    ephemeral=True, skip_kernel_lock=True,
+                    model_dir="", identity_mode="development",
+                    identity_registrars=registrar_config(regs),
+                    identity_threshold=m)
+        # At and above the floor: accepted as quorum.
+        for m, n in ((3, 5), (4, 7)):
+            k = official_kernel(
+                ephemeral=True, skip_kernel_lock=True, model_dir="",
+                identity_registrars=registrar_config(
+                    registrars(n)),
+                identity_threshold=m)
+            self.assertEqual(k.status()["identity_mode"], "quorum")
+            self.assertEqual(k.status()["identity_threshold"], m)
+            self.assertEqual(k.status()["identity_registrars"], n)
+        # Reviewer break: unknown mode is refused even with valid
+        # registrars (was silently ignored, returning quorum).
+        with self.assertRaises(Exception) as cm:
+            official_kernel(
+                ephemeral=True, skip_kernel_lock=True, model_dir="",
+                identity_mode="bogus",
+                identity_registrars=registrar_config(registrars(5)),
+                identity_threshold=3)
+        self.assertIn("unknown identity_mode", str(cm.exception))
+        # Development mode is distinct and explicit: no registrars,
+        # declared in status with a warning, and never what the
+        # official default opens (below).
+        dev = official_kernel(ephemeral=True,
+                              skip_kernel_lock=True, model_dir="",
+                              identity_mode="development")
+        self.assertEqual(dev.status()["identity_mode"],
+                         "development")
+        self.assertIn("development",
+                      dev.status()["identity_warning"].lower())
         # Programmatic Kernel is declared development mode.
         st = Kernel().status()
         self.assertEqual(st["identity_mode"], "development")
@@ -406,28 +460,128 @@ class TestIdentityQuorum(unittest.TestCase):
         self.assertEqual(k2.status()["identity_mode"],
                          "quorum_unconfigured")
 
-    def test_sybil_100_humans_all_refused_approval_and_inbox(self):
+    def test_sybil_same_human_second_key_refused_approval_and_inbox(self):
+        # N-02 (audit edition 5): Sybil by the v3 definition --
+        # TWO KEYS for the SAME human_identity_id, both properly
+        # enrolled by M-of-N ceremony, both signatures VALID.
+        # The refusal must be the same-human (SoD) rule, proven by
+        # (a) verifying each signature independently before
+        # presenting it, (b) asserting the refusal names the
+        # same-human rule, and (c) a control with a DIFFERENT
+        # human succeeding through the identical path.  (The old
+        # test registered 100 different unregistered humans and
+        # presented an invalid inbox signature: it measured
+        # non-registration and bad signatures, not Sybil.)
+        k, admin_key, regs = quorum_kernel()  # 3-of-5 official
+
+        def enroll(pid, kind, hid):
+            key = ActorKey()
+            principal = Principal(pid, kind, hid,
+                                  key.public_key_hex)
+            payload = build_enroll_payload(
+                admin_key, principal, k.deployment_id,
+                identity_signers=regs[:3])
+            k.register_principal(
+                principal,
+                enrollment_signature_hex=payload[
+                    "enrollment_signature_hex"],
+                identity_ceremony=payload["identity_ceremony"])
+            return principal, key
+
+        alice, alice_key = enroll("alice", "agent", "human-alice")
+        # Second key, same human: a human principal carrying the
+        # requester's operator identity.
+        alice2, alice2_key = enroll("alice-human", "human",
+                                    "human-alice")
+        bob, bob_key = enroll("bob", "human", "human-bob")
+        self.assertNotEqual(alice_key.public_key_hex,
+                            alice2_key.public_key_hex)
+        self.assertEqual(k.attested_human_ids["alice"],
+                         k.attested_human_ids["alice-human"])
+
+        # --- effect approval -----------------------------------
+        e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {}, 5,
+                   "R3")
+        msg = approval_signing_message(
+            e, "alice", "alice-human",
+            deployment_id=k.deployment_id)
+        sig = alice2_key.sign(msg)
+        # The signature is genuinely valid for the second key:
+        # refusal below cannot be a signature failure.
+        self.assertTrue(verify_ed25519(
+            alice2.public_key_ed25519, msg, sig))
+        with self.assertRaises(ApprovalError) as cm:
+            k.approve_effect(e, alice, alice2, signature_hex=sig)
+        self.assertIn("same human_identity_id", str(cm.exception))
+        # Control: a different human, same construction, succeeds.
+        bob_sig = bob_key.sign(approval_signing_message(
+            e, "alice", "bob", deployment_id=k.deployment_id))
+        self.assertTrue(verify_ed25519(
+            bob.public_key_ed25519,
+            approval_signing_message(
+                e, "alice", "bob", deployment_id=k.deployment_id),
+            bob_sig))
+        approval = k.approve_effect(e, alice, bob,
+                                    signature_hex=bob_sig)
+        self.assertEqual(approval.approver_principal_id, "bob")
+        self.assertEqual(approval.approver_human_id, "human-bob")
+
+        # --- inbox / capability maturation approval ------------
+        # Alice (human-alice) discovers a capability; her second
+        # key (same human-alice) must not approve/mature it, even
+        # with a valid maturation signature (the client helper
+        # signs with the real key; the kernel verifies the
+        # signature BEFORE the discoverer check).
+        cap = Capability("cap.sybil.echo", "echo", "R1", ("r1",))
+        k.discover_capability(
+            cap, alice,
+            signature_hex=alice_key.sign(discover_signing_message(
+                cap, discoverer_id="alice",
+                deployment_id=k.deployment_id)))
+        evidence = make_test_evidence(
+            "n02-sybil-check", b"capability check ran in test")
+        with self.assertRaises(ValidationError) as cm:
+            mature_capability(k, alice2_key, alice2,
+                              "cap.sybil.echo", resources=["r1"],
+                              test_evidence=evidence)
+        self.assertIn("different human than discoverer",
+                      str(cm.exception))
+        # Runtime discovery enters at "discovered" (inbox.py:
+        # InboxItem default + history); "proposed" is only the
+        # local R2/R3 seed stage (docs/V3_CONFLICTS.md).
+        self.assertEqual(k.inbox.get("cap.sybil.echo").stage,
+                         "discovered")
+        # Control: bob (different human) matures the same item
+        # through the identical signed path.
+        item = mature_capability(k, bob_key, bob, "cap.sybil.echo",
+                                 resources=["r1"],
+                                 test_evidence=evidence)
+        self.assertEqual(item.stage, "activated")
+        self.assertEqual(item.approver_human_id, "human-bob")
+
+    def test_unregistered_humans_refused_enrollment_and_approval(self):
+        # Retained coverage from the old test, named for what it
+        # actually measures (NOT Sybil): 100 distinct humans with
+        # no identity ceremony cannot enroll, and an unregistered
+        # approver with a VALID signature is refused as
+        # unregistered -- a different reason than same-human SoD.
         k, admin_key, regs = quorum_kernel()
         alice_key = ActorKey()
-        alice_payload = build_enroll_payload(
-            admin_key,
-            Principal("alice", "agent", "human-alice",
-                      alice_key.public_key_hex),
-            k.deployment_id, identity_signers=regs[:2])
         alice = Principal("alice", "agent", "human-alice",
                           alice_key.public_key_hex)
+        payload = build_enroll_payload(
+            admin_key, alice, k.deployment_id,
+            identity_signers=regs[:3])
         k.register_principal(
             alice,
-            enrollment_signature_hex=alice_payload[
+            enrollment_signature_hex=payload[
                 "enrollment_signature_hex"],
-            identity_ceremony=alice_payload["identity_ceremony"])
+            identity_ceremony=payload["identity_ceremony"])
         refused = 0
-        fakes = []
         for i in range(100):
-            fk = ActorKey()
-            fake = Principal(f"sybil-{i}", "human", f"human-sybil-{i}",
-                             fk.public_key_hex)
-            fakes.append((fake, fk))
+            fake = Principal(f"sybil-{i}", "human",
+                             f"human-sybil-{i}",
+                             ActorKey().public_key_hex)
             try:
                 enroll_principal(k, admin_key, fake)
             except Exception:
@@ -435,32 +589,22 @@ class TestIdentityQuorum(unittest.TestCase):
         self.assertEqual(refused, 100)
         self.assertFalse([p for p in k.principals
                           if p.startswith("sybil-")])
-        # None can approve or mature the inbox (100% refusal).
+        fake_key = ActorKey()
+        fake = Principal("mallory", "human", "human-mallory",
+                         fake_key.public_key_hex)
         e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {}, 5,
                    "R3")
-        approval_refused = inbox_refused = 0
-        for fake, fk in fakes:
-            sig = fk.sign(approval_signing_message(
-                e, "alice", fake.principal_id,
-                deployment_id=k.deployment_id))
-            try:
-                k.approve_effect(e, alice, fake, signature_hex=sig)
-            except Exception:
-                approval_refused += 1
-            try:
-                k.mature_capability(
-                    "internal:pay", fake, resources=["r1"],
-                    test_evidence={"passed": True, "test_id": "x",
-                                   "result_sha256": "ab" * 32,
-                                   "recorded_at": time.time()},
-                    approver_signature_hex="00" * 64,
-                    nonce=uuid.uuid4().hex,
-                    expires_at=time.time() + 3600)
-            except Exception:
-                inbox_refused += 1
-        self.assertEqual(approval_refused, 100)
-        self.assertEqual(inbox_refused, 100)
-        self.assertEqual(k.inbox.get("internal:pay").stage, "proposed")
+        sig = fake_key.sign(approval_signing_message(
+            e, "alice", "mallory", deployment_id=k.deployment_id))
+        self.assertTrue(verify_ed25519(
+            fake.public_key_ed25519,
+            approval_signing_message(
+                e, "alice", "mallory",
+                deployment_id=k.deployment_id), sig))
+        with self.assertRaises(ApprovalError) as cm:
+            k.approve_effect(e, alice, fake, signature_hex=sig)
+        self.assertIn("not the registered principal",
+                      str(cm.exception))
 
     def test_quorum_proof_survives_restart_and_is_required(self):
         regs = registrars()
@@ -469,7 +613,7 @@ class TestIdentityQuorum(unittest.TestCase):
             k = official_kernel(
                 state_path=state, skip_kernel_lock=True, model_dir="",
                 identity_registrars=registrar_config(regs),
-                identity_threshold=2)
+                identity_threshold=3)
             admin_key, bob_key = ActorKey(), ActorKey()
             k.register_principal(Principal(
                 "root-admin", "service", None,
@@ -478,7 +622,7 @@ class TestIdentityQuorum(unittest.TestCase):
                             bob_key.public_key_hex)
             payload = build_enroll_payload(
                 admin_key, bob, k.deployment_id,
-                identity_signers=regs[:2])
+                identity_signers=regs[:3])
             k.register_principal(
                 bob,
                 enrollment_signature_hex=payload[
@@ -488,7 +632,7 @@ class TestIdentityQuorum(unittest.TestCase):
             k2 = official_kernel(
                 state_path=state, skip_kernel_lock=True, model_dir="",
                 identity_registrars=registrar_config(regs),
-                identity_threshold=2)
+                identity_threshold=3)
             self.assertEqual(k2.attested_human_ids["bob"],
                              "human-bob")
             k2.close()
@@ -536,7 +680,7 @@ class TestProcessSeparation(unittest.TestCase):
                 UAOXXX_API_TOKEN="stage2-token-" + "x" * 32,
                 UAOXXX_IDENTITY_REGISTRARS_JSON=json.dumps(
                     registrar_config(regs)),
-                UAOXXX_IDENTITY_THRESHOLD="2")
+                UAOXXX_IDENTITY_THRESHOLD="3")
             proc = subprocess.Popen(
                 [sys.executable, "-m", "uaoxxx.cli", "serve",
                  "--port", str(port), "--state-path", state,
@@ -596,7 +740,7 @@ class TestProcessSeparation(unittest.TestCase):
                 code, body = http(
                     "/api/enroll", "POST",
                     build_enroll_payload(admin_key, alice, dep,
-                                         identity_signers=regs[:2]))
+                                         identity_signers=regs[:3]))
                 self.assertEqual(code, 201, body)
                 code, body = http(
                     "/api/grant", "POST",

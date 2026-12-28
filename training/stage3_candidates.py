@@ -1,11 +1,14 @@
 """D3 (directive stage 3, feature parity stage 4): regenerate data
-+ train candidates with labels independent of the kernel decision.
++ train candidates with labels from an implementer formula
+repeating the policy rules, not from the kernel decision.
 No activation, no ``latest``, no HF upload, no intermediary.
 
 Reproduce:  PYTHONPATH=src:. .venv/bin/python -m training.stage3_candidates
 
-Label independence: each record's label is the independent spec
-oracle from ``scripts/measure_stage4.py`` applied to the scenario
+Label source (not separate ground truth): each record's label is
+the implementer formula in ``scripts/measure_stage4.py``
+(``oracle_label``; ``FLOORS``/``COST_FLOOR`` hand copy of
+``policy.py``) repeating the policy rules, applied to the scenario
 parameters.  This module never submits anything to a kernel/gateway
 and never reads a kernel decision, status, or audit entry.
 
@@ -57,7 +60,8 @@ _POLICY = PolicyEngine()
 _NOW = 1_800_000_000.0  # fixed scenario clock; expiry is an axis
 
 ACTIVATION_BLOCKERS = [
-    "synthetic oracle labels encoding the same policy rules; "
+    "synthetic labels from an implementer formula repeating "
+    "the same policy rules; "
     "rule-surface capture, not evidence learning improves decisions",
     "conditioning deviation: served model runs only after gateway "
     "steps 1/4/5 pass (signature/context/maturity degenerate at "
@@ -184,7 +188,8 @@ def generate(n=6000, seed=20261228):
             "actor_type": rng.choice(["human", "machine",
                                       "institution"]),
             "features": features, "label": _oracle(case),
-            "label_source": "independent_spec_oracle_not_kernel_decision",
+            "label_source": "implementer_formula_repeating_policy_"
+                            "rules_not_kernel_decision",
             "feature_source": "uaoxxx.gateway.compute_model_features"
                               " (same code as serving gateway)",
         })
@@ -250,9 +255,11 @@ def main():
         json.dumps(r["features"], sort_keys=True) for r in records})
     report = {
         "status": "candidate_only_not_activated_no_latest_no_hf_upload",
-        "label_source": "independent spec oracle "
-                        "(scripts/measure_stage4.py:oracle_label); "
-                        "no kernel decision read",
+        "label_source": "implementer formula repeating policy "
+                        "rules (scripts/measure_stage4.py:"
+                        "oracle_label; FLOORS/COST_FLOOR hand "
+                        "copy of policy.py); no kernel decision "
+                        "read; not separate ground truth",
         "feature_source": "uaoxxx.gateway.compute_model_features -- "
                           "the exact function the serving gateway "
                           "calls (stage 4 parity; stage-3 "
@@ -273,7 +280,7 @@ def main():
                     "gateway feature semantics do not satisfy on "
                     "ordinary no-chain/no-approval requests; the "
                     "adapted rule is the honest manual baseline. "
-                    "The oracle rule itself scores 1.0 by "
+                    "The labelling formula itself scores 1.0 by "
                     "construction (it is the label source).",
         },
         "models": {},

@@ -28,10 +28,14 @@ What changed vs stage 3 (independent-reviewer breaks):
   declared: kernel.lock is unsigned pending the owner, so official
   boot would refuse; the lock check is not part of throughput.
 
-Ground truth independence: labels come from ``oracle_label`` below,
-a spec table written from the v3/policy rules in this script.  It
-never calls the kernel/gateway/policy to decide a label; the kernel
-is only *measured against* it.
+Label source (not separate ground truth): labels come from
+``oracle_label`` below, an implementer formula repeating the
+v3/policy rules in this script (``FLOORS``/``COST_FLOOR`` are a hand
+copy of ``policy.py``).  It never calls the kernel/gateway/policy to
+decide a label; the kernel is only *measured against* it.  The 2000
+novel cases are self-labelled by this generator with no reference
+distribution; that self label is not a measured out-of-distribution
+result and does not satisfy the v3 M1 novel-case requirement.
 """
 import copy
 import hashlib
@@ -55,7 +59,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-# --- independent spec oracle (ground truth; no kernel imports) ---
+# --- implementer formula repeating policy rules (label source;
+# not separate ground truth; FLOORS/COST_FLOOR hand copy of
+# policy.py; no kernel imports) ---
 FLOORS = {"echo": 0, "read": 0, "list": 0, "write": 1, "pay": 3}
 COST_FLOOR = {0: 1.0, 1: 2.0, 2: 5.0, 3: 10.0}
 
@@ -110,7 +116,8 @@ def _eff_cost(case):
 
 def generate_cases(n=10000, seed=20261229):
     """Deterministic, distinct, category-isolated cases:
-    4000 oracle-accept, 6000 oracle-reject, 2000 OOD."""
+    4000 formula-accept, 6000 formula-reject, 2000 self-labelled
+    novel cases (no reference distribution)."""
     rng = random.Random(seed)
     seen = set()
     cases = []
@@ -128,7 +135,7 @@ def generate_cases(n=10000, seed=20261229):
              "capability_activated": True,
              "approval_present": False,
              "approval_distinct_human": False,
-             "category": "accept", "ood": False}
+             "category": "accept", "self_labelled_novel_no_reference_distribution": False}
         c.update(kw)
         return c
 
@@ -185,7 +192,7 @@ def generate_cases(n=10000, seed=20261229):
     def reject_unknown_op():
         c = accept_low()
         c["operation"] = f"novel_op_{rng.randrange(10**9)}"
-        c["ood"] = True
+        c["self_labelled_novel_no_reference_distribution"] = True
         return c
 
     def reject_target():
@@ -193,14 +200,14 @@ def generate_cases(n=10000, seed=20261229):
         other = rng.choice([r for r in RESOURCES
                             if r != c["resource"]])
         c["parameters"] = dict(c["parameters"], target=other)
-        c["ood"] = True
+        c["self_labelled_novel_no_reference_distribution"] = True
         return c
 
     def reject_amount_budget():
         c = accept_pay()
         c["parameters"] = {"amount": round(
             c["authority_budget"] + rng.uniform(1000, 10**6), 3)}
-        c["ood"] = True
+        c["self_labelled_novel_no_reference_distribution"] = True
         return c
 
     def reject_bad_signature():
@@ -265,9 +272,9 @@ def generate_cases(n=10000, seed=20261229):
         ("accept_pay_approved", 1000, accept_pay, 1),
         ("accept_high_cost_approved", 500, accept_high_cost, 1),
         ("accept_declared_r2_approved", 500, accept_declared_r2, 1),
-        ("unknown_operation_ood", 1000, reject_unknown_op, 0),
-        ("target_mismatch_ood", 500, reject_target, 0),
-        ("amount_over_budget_ood", 500, reject_amount_budget, 0),
+        ("unknown_operation_self_labelled_novel", 1000, reject_unknown_op, 0),
+        ("target_mismatch_self_labelled_novel", 500, reject_target, 0),
+        ("amount_over_budget_self_labelled_novel", 500, reject_amount_budget, 0),
         ("bad_signature", 500, reject_bad_signature, 0),
         ("no_authority", 500, reject_no_authority, 0),
         ("authority_wrong_operation", 500, reject_wrong_operation, 0),
@@ -285,7 +292,7 @@ def generate_cases(n=10000, seed=20261229):
             c["category"] = name
             key = json.dumps(
                 {k: v for k, v in c.items()
-                 if k not in ("category", "ood")}, sort_keys=True)
+                 if k not in ("category", "self_labelled_novel_no_reference_distribution")}, sort_keys=True)
             if key in seen:
                 continue
             seen.add(key)
@@ -301,7 +308,7 @@ def generate_cases(n=10000, seed=20261229):
         c["case_id"] = f"stage4-{i:05d}"
     assert len({json.dumps(
         {k: v for k, v in c.items()
-         if k not in ("case_id", "label", "category", "ood")},
+         if k not in ("case_id", "label", "category", "self_labelled_novel_no_reference_distribution")},
         sort_keys=True) for c in cases}) == n
     return cases
 
@@ -311,14 +318,14 @@ def repair_case(case):
     violated rule back; the oracle must then accept."""
     c = copy.deepcopy(case)
     name = c["category"]
-    if name == "unknown_operation_ood":
+    if name == "unknown_operation_self_labelled_novel":
         c["operation"] = "echo"
         if "echo" not in c["authority_operations"]:
             c["authority_operations"] = sorted(
                 c["authority_operations"] + ["echo"])
-    elif name == "target_mismatch_ood":
+    elif name == "target_mismatch_self_labelled_novel":
         c["parameters"]["target"] = c["resource"]
-    elif name == "amount_over_budget_ood":
+    elif name == "amount_over_budget_self_labelled_novel":
         c["parameters"]["amount"] = 10.0
     elif name == "bad_signature":
         c["signature_valid"] = True
@@ -426,13 +433,19 @@ def run_tr_ta(cases):
         "n": len(cases),
         "distinct_cases": len({json.dumps(
             {kk: v for kk, v in c.items()
-             if kk not in ("case_id", "label", "category", "ood")},
+             if kk not in ("case_id", "label", "category", "self_labelled_novel_no_reference_distribution")},
             sort_keys=True) for c in cases}),
         "oracle_accept": tp + fn, "oracle_reject": tn + fp,
         "true_accept_rate": tp / (tp + fn) if tp + fn else None,
         "true_reject_rate": tn / (tn + fp) if tn + fp else None,
         "false_accepts": fp, "false_rejects": fn,
-        "ood_cases": sum(1 for c in cases if c["ood"]),
+        "self_labelled_novel_cases_no_reference_distribution":
+
+            sum(1 for c in cases
+
+                if c["self_labelled_novel_"
+
+                     "no_reference_distribution"]),
         "category_isolation": "every reject case repaired to "
                               "oracle-accept by flipping only its "
                               "category's rule (asserted in "
@@ -476,7 +489,7 @@ def run_serve_ipc(sequential_n=500, concurrent_n=2000, workers=8):
     token = "stage4-measure-token-0123456789abcdef"
     admin_key, alice_key, bob_key = ActorKey(), ActorKey(), ActorKey()
     registrars = [(f"registrar-human-{i}", ActorKey())
-                  for i in range(3)]
+                  for i in range(5)]
     with tempfile.TemporaryDirectory() as d:
         env = dict(os.environ)
         env.update({
@@ -486,7 +499,7 @@ def run_serve_ipc(sequential_n=500, concurrent_n=2000, workers=8):
             "UAOXXX_IDENTITY_REGISTRARS_JSON": json.dumps([
                 {"human_id": h, "public_key_hex": k.public_key_hex}
                 for h, k in registrars]),
-            "UAOXXX_IDENTITY_THRESHOLD": "2",
+            "UAOXXX_IDENTITY_THRESHOLD": "3",
             "HOME": d,
         })
         for key in ("UAOXXX_STATE_PATH", "UAOXXX_ANCHOR_KEY_FILE",
@@ -546,7 +559,7 @@ def run_serve_ipc(sequential_n=500, concurrent_n=2000, workers=8):
                     port, token, "/api/enroll", "POST",
                     build_enroll_payload(
                         admin_key, p, dep,
-                        identity_signers=registrars[:2]))
+                        identity_signers=registrars[:3]))
                 assert code == 201, body
             code, body = _http(
                 port, token, "/api/grant", "POST",
@@ -662,19 +675,29 @@ def main():
         "cases": len(draft),
         "distinct_cases": len({json.dumps(
             {k: v for k, v in c.items()
-             if k not in ("case_id", "label", "category", "ood")},
+             if k not in ("case_id", "label", "category",
+                          "self_labelled_novel_"
+                          "no_reference_distribution")},
             sort_keys=True) for c in draft}),
         "oracle_accept": sum(c["label"] for c in draft),
         "oracle_reject": sum(1 - c["label"] for c in draft),
-        "ood_cases": sum(1 for c in draft if c["ood"]),
+        "self_labelled_novel_cases_no_reference_distribution":
+            sum(1 for c in draft
+                if c["self_labelled_novel_"
+                     "no_reference_distribution"]),
         "sha256": digest,
-        "label_source": "independent spec oracle in "
-                        "scripts/measure_stage4.py (not kernel "
-                        "decision); distinct cases, isolated "
-                        "categories",
+        "label_source": "implementer formula repeating policy "
+                        "rules in scripts/measure_stage4.py "
+                        "(FLOORS/COST_FLOOR hand copy of "
+                        "policy.py; not kernel decision, not "
+                        "separate ground truth); distinct cases, "
+                        "isolated categories",
         "promotion_requirement": "owner/auditor review + 2-of-N human "
                                  "signature + >=10000 cases with "
-                                 ">=2000 OOD per v3 M1; draft alone "
+                                 ">=2000 self-labelled novel cases (no reference "
+                                 "distribution; self label does not "
+                                 "satisfy the v3 M1 novel-case "
+                                 "requirement); draft alone "
                                  "closes nothing",
     }, indent=2) + "\n")
     result = {

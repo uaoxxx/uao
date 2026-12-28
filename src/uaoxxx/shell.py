@@ -19,7 +19,7 @@ contract a configured endpoint must honour (4xx = not executed).
 No adapter ever retries or resends automatically.
 """
 from __future__ import annotations
-import contextlib, http.client, json, os, socket, subprocess, threading
+import contextlib, http.client, json, os, socket, subprocess, sys, threading
 import time, urllib.error, urllib.parse, urllib.request, uuid
 from dataclasses import dataclass, field
 from .categories import Effect, Principal, canonical_json
@@ -34,14 +34,33 @@ class AdapterRejectedError(RuntimeError):
         super().__init__(f"endpoint rejected before execution: HTTP {status_code}"
                          + (f": {detail}" if detail else ""))
 
-# --- Egress deny-by-default (directive stage 2, S-01) ---------------
+# --- Egress deny-by-default (directive stage 2, S-01; N-01) -------
 # An adapter may open outbound connections ONLY to the exact origin
 # the operator configured for it (scheme+host+port captured at
-# construction).  Everything else -- a retargeted base_url, a direct
-# socket/urllib call from adapter code, DNS for another host, a
-# spawned subprocess -- is cut at the guard and surfaces as
-# UnknownOutcomeError (the dispatch intent is already durable, so
-# the outcome is unknown, never a clean denial and never a retry).
+# construction).  Other destinations reached through the Python
+# socket API -- a retargeted base_url, urllib, socket.socket, the
+# C base class _socket.socket (whose connect/connect_ex/sendto/
+# sendmsg bypass patches on the Python subclass, N-01), DNS for
+# another host/port, a spawned subprocess -- are cut at the guard
+# and surface as UnknownOutcomeError (the dispatch intent is
+# already durable, so the outcome is unknown, never a clean denial
+# and never a retry).  Two layers, neither claimed absolute (see
+# the residual limit below):
+#   1. A CPython audit hook (sys.addaudithook, installed once)
+#      fired from C, so it sees _socket-level calls the Python
+#      patches cannot: socket.connect (incl. connect_ex),
+#      socket.sendto, socket.sendmsg, socket.getaddrinfo,
+#      socket.gethostbyname, socket.gethostbyaddr,
+#      socket.getnameinfo, and the process-creation events
+#      subprocess.Popen / os.system / os.posix_spawn / os.fork /
+#      os.exec.  Its gate is the same thread-local state: outside
+#      egress_guard() it has no effect at all.
+#   2. Python-level patches (connect/connect_ex/sendto/sendmsg,
+#      create_connection, getaddrinfo -- which also records the
+#      resolved set -- gethostbyname*/gethostbyaddr/getnameinfo,
+#      socket.fromfd, Thread.start, Popen and the os.spawn*/exec*/
+#      fork family) as defence in depth; each deny message names
+#      the layer that fired so tests can prove each layer alone.
 # The gateway wraps every adapter.execute in egress_guard() with
 # the allowlist CAPTURED AT REGISTRATION (AdapterRegistry below),
 # never queried from the adapter at execute time: an adapter that
@@ -50,15 +69,24 @@ class AdapterRejectedError(RuntimeError):
 # bound to the origin PORT, not just the host (attack 1): a lookup
 # for an allowed host on any other port -- or with no port -- is
 # cut, and only answers for the exact allowed port enter the
-# resolved set.  Process creation is cut on every stdlib path --
-# subprocess.Popen, os.system/popen, os.posix_spawn(p), the whole
-# os.spawn* family, os.exec* and os.fork/forkpty (attack 2) -- not
-# just Popen/system.  The guard is thread-local and inherited by
-# threads the adapter starts while it runs.  Declared limit:
-# hostile code already running
-# in-process can use pre-existing threads/processes or undo the
-# patches -- that is the in-process limit (SECURITY.md), closed by
-# process separation + OS egress policy, not claimed here.
+# resolved set.  The guard is thread-local and inherited by
+# threads the adapter starts while it runs.
+# Declared residual limit, at capability level (not a list of
+# tricks): this guard constrains code that stays inside the
+# Python socket/subprocess API of this process on a guarded
+# thread.  It does NOT cut egress by code that can (a) call
+# native code directly -- ctypes, a C extension, a raw syscall --
+# which neither audit hooks nor patches mediate; (b) replace
+# modules, undo the patches, or control the process environment /
+# interpreter (the settled in-process limit, SECURITY.md); (c)
+# write with send/sendall on a socket that was already connected
+# before the guard was entered (CPython fires no audit event for
+# send/sendall, listen or accept; sendmsg/sendto with no address
+# ARE peer-checked, and socket.fromfd is cut, but a pre-held
+# connected socket object is not); or (d) act from another
+# process or a pre-existing thread under the same uid, which the
+# thread-local state never reaches.  Closing those needs process
+# separation + an OS-level egress policy, not claimed here.
 _egress_local = threading.local()
 _egress_installed = False
 _egress_install_lock = threading.Lock()
@@ -81,28 +109,127 @@ def _egress_state():
     return getattr(_egress_local, "state", None)
 
 
-def _egress_deny(what: str):
+def _egress_deny(what: str, via: str = ""):
+    # ``via`` names the layer that fired (" (audit hook)" vs a
+    # named Python patch) so a test can prove each layer alone
+    # even where the other layer would also have denied (N-01).
     raise UnknownOutcomeError(
-        f"egress denied by guard: {what} is not an "
+        f"egress denied by guard{via}: {what} is not an "
         "operator-configured adapter origin (deny-by-default, "
         "S-01); outcome unknown, no retry")
 
 
-def _check_destination(address, family=None):
+def _norm_host(host) -> str:
+    if isinstance(host, bytes):
+        host = host.decode("utf-8", "replace")
+    return str(host).lower().strip("[]")
+
+
+def _check_destination(address, family=None, via: str = ""):
     state = _egress_state()
     if state is None:
         return
     if family == socket.AF_UNIX or isinstance(address, (str, bytes)):
-        _egress_deny(f"unix socket {address!r}")
+        _egress_deny(f"unix socket {address!r}", via)
     try:
         host, port = address[0], address[1]
     except Exception:
-        _egress_deny(f"destination {address!r}")
-    host = str(host).lower().strip("[]")
+        _egress_deny(f"destination {address!r}", via)
+    host = _norm_host(host)
     if (host, port) in state["allowed"] or \
             (host, port) in state["resolved"]:
         return
-    _egress_deny(f"{host}:{port}")
+    _egress_deny(f"{host}:{port}", via)
+
+
+def _check_socket_destination(sock, address, via: str = ""):
+    """Destination check for connect/sendto/sendmsg (N-01).
+
+    ``address=None`` (sendmsg/sendto on a connected socket) is
+    checked against the actual peer; a socket with no peer, an
+    AF_UNIX socket, or a non-tuple destination is denied."""
+    if _egress_state() is None:
+        return
+    if address is None:
+        try:
+            address = sock.getpeername()
+        except Exception:
+            _egress_deny("send on a socket with no peer", via)
+    family = getattr(sock, "family", None)
+    if family == socket.AF_UNIX or not isinstance(address, tuple):
+        _egress_deny(f"non-IP destination {address!r}", via)
+    _check_destination(address, family, via)
+
+
+def _dns_bound_port(host, port, state, via: str = "") -> int:
+    """Validate a getaddrinfo (host, port) against the guard.
+
+    Stage 4 attack 1: DNS is bound to the origin port.  Host-only
+    matching let an adapter allowed example:443 resolve
+    example:22, record the answer in "resolved", and connect to
+    the other port.  Returns the bound integer port."""
+    if host is None:
+        _egress_deny("DNS lookup with no host", via)
+    h = _norm_host(host)
+    if isinstance(port, bool) or port is None:
+        _egress_deny(
+            f"DNS lookup for {h} with no port (cannot "
+            "bind to an origin port)", via)
+    if isinstance(port, int):
+        bound_port = port
+    elif isinstance(port, str) and port.isdigit():
+        bound_port = int(port)
+    elif isinstance(port, str):
+        try:
+            bound_port = socket.getservbyname(port)
+        except OSError:
+            _egress_deny(f"DNS lookup for {h} service {port!r}", via)
+    else:
+        _egress_deny(f"DNS lookup for {h}:{port!r}", via)
+    if (h, bound_port) not in state["allowed"] and \
+            (h, bound_port) not in state["resolved"]:
+        _egress_deny(f"DNS lookup for {h}:{bound_port}", via)
+    return bound_port
+
+
+# Audit events the hook mediates (measured on CPython 3.12):
+# socket.connect also fires for connect_ex and for the C base
+# class _socket.socket; socket.gethostbyname also for
+# gethostbyname_ex.  There is no event for send/sendall on an
+# already-connected socket, nor for listen/accept, and
+# fromfd/socketpair surface only as socket.__new__ -- see the
+# residual limit above.  Process creation: subprocess.Popen,
+# os.system and os.posix_spawn fire their own events; the
+# os.spawn* family fires os.fork; os.exec* fires os.exec.
+_EGRESS_AUDIT_EVENTS = frozenset({
+    "socket.connect", "socket.sendto", "socket.sendmsg",
+    "socket.getaddrinfo", "socket.gethostbyname",
+    "socket.gethostbyaddr", "socket.getnameinfo",
+    "subprocess.Popen", "os.system", "os.posix_spawn",
+    "os.fork", "os.exec",
+})
+
+
+def _egress_audit_hook(event, args):
+    """C-level egress gate (N-01); inert outside egress_guard()."""
+    if event not in _EGRESS_AUDIT_EVENTS:
+        return
+    state = _egress_state()
+    if state is None:
+        return
+    via = " (audit hook)"
+    if event in ("socket.connect", "socket.sendto",
+                 "socket.sendmsg"):
+        _check_socket_destination(
+            args[0], args[1] if len(args) > 1 else None, via)
+    elif event == "socket.getaddrinfo":
+        _dns_bound_port(args[0], args[1], state, via)
+    elif event in ("socket.gethostbyname", "socket.gethostbyaddr",
+                   "socket.getnameinfo"):
+        # No origin port can be bound to these lookups: cut whole.
+        _egress_deny(f"{event} DNS lookup", via)
+    else:  # process creation
+        _egress_deny(f"{event} process creation from adapter", via)
 
 
 def _install_egress_guard() -> None:
@@ -114,8 +241,10 @@ def _install_egress_guard() -> None:
         orig_connect = socket.socket.connect
         orig_connect_ex = socket.socket.connect_ex
         orig_sendto = socket.socket.sendto
+        orig_sendmsg = getattr(socket.socket, "sendmsg", None)
         orig_create = socket.create_connection
         orig_getaddrinfo = socket.getaddrinfo
+        orig_fromfd = socket.fromfd
         orig_thread_start = threading.Thread.start
         orig_popen = subprocess.Popen.__init__
 
@@ -132,6 +261,15 @@ def _install_egress_guard() -> None:
                 _check_destination(args[-1], self.family)
             return orig_sendto(self, data, *args)
 
+        def sendmsg(self, *args, **kw):
+            # N-01: sendmsg(buffers[, ancdata[, flags[, address]]])
+            # was unpatched; address=None means the connected peer.
+            address = kw.get(
+                "address", args[3] if len(args) > 3 else None)
+            _check_socket_destination(
+                self, address, " (sendmsg patch)")
+            return orig_sendmsg(self, *args, **kw)
+
         def create_connection(address, *a, **kw):
             _check_destination(address)
             return orig_create(address, *a, **kw)
@@ -140,32 +278,7 @@ def _install_egress_guard() -> None:
             state = _egress_state()
             bound_port = None
             if state is not None:
-                # Stage 4 attack 1: DNS is bound to the origin
-                # port.  Host-only matching let an adapter allowed
-                # example:443 resolve example:22, record the answer
-                # in "resolved", and connect to the other port.
-                if host is None:
-                    _egress_deny("DNS lookup with no host")
-                h = str(host).lower().strip("[]")
-                if isinstance(port, bool) or port is None:
-                    _egress_deny(
-                        f"DNS lookup for {h} with no port (cannot "
-                        "bind to an origin port)")
-                if isinstance(port, int):
-                    bound_port = port
-                elif isinstance(port, str) and port.isdigit():
-                    bound_port = int(port)
-                elif isinstance(port, str):
-                    try:
-                        bound_port = socket.getservbyname(port)
-                    except OSError:
-                        _egress_deny(
-                            f"DNS lookup for {h} service {port!r}")
-                else:
-                    _egress_deny(f"DNS lookup for {h}:{port!r}")
-                if (h, bound_port) not in state["allowed"] and \
-                        (h, bound_port) not in state["resolved"]:
-                    _egress_deny(f"DNS lookup for {h}:{bound_port}")
+                bound_port = _dns_bound_port(host, port, state)
             result = orig_getaddrinfo(host, port, *a, **kw)
             if state is not None:
                 for entry in result:
@@ -176,6 +289,14 @@ def _install_egress_guard() -> None:
                         state["resolved"].add(
                             (str(sockaddr[0]).lower(), sockaddr[1]))
             return result
+
+        def fromfd(*a, **kw):
+            # N-01: fromfd wraps an existing fd -- possibly an
+            # already-connected socket whose send/sendall no
+            # audit event mediates.  No adapter needs it: cut.
+            if _egress_state() is not None:
+                _egress_deny("socket.fromfd", " (fromfd patch)")
+            return orig_fromfd(*a, **kw)
 
         def thread_start(self):
             state = _egress_state()
@@ -204,10 +325,34 @@ def _install_egress_guard() -> None:
         socket.socket.connect = connect
         socket.socket.connect_ex = connect_ex
         socket.socket.sendto = sendto
+        if orig_sendmsg is not None:
+            socket.socket.sendmsg = sendmsg
         socket.create_connection = create_connection
         socket.getaddrinfo = getaddrinfo
+        socket.fromfd = fromfd
+        # N-01 defence in depth: the port-unbindable DNS lookups
+        # are also patched at module level (the audit hook cuts
+        # the _socket-level spellings of the same calls).
+        for _dns_name in ("gethostbyname", "gethostbyname_ex",
+                          "gethostbyaddr", "getnameinfo"):
+            _dns_orig = getattr(socket, _dns_name, None)
+            if _dns_orig is None:
+                continue
+
+            def _dns_cut(*a, _orig=_dns_orig, _name=_dns_name, **kw):
+                if _egress_state() is not None:
+                    _egress_deny(
+                        f"socket.{_name} DNS lookup",
+                        f" ({_name} patch)")
+                return _orig(*a, **kw)
+
+            setattr(socket, _dns_name, _dns_cut)
         threading.Thread.start = thread_start
         subprocess.Popen.__init__ = popen_init
+        # N-01: the C-level layer, installed exactly once for the
+        # process (audit hooks cannot be removed); inert whenever
+        # the calling thread is outside egress_guard().
+        sys.addaudithook(_egress_audit_hook)
         # Stage 4 attack 2: every other stdlib process-creation /
         # image-replacement path is cut too -- posix_spawn(p) and
         # spawn* bypassed Popen entirely, and fork/exec would shed

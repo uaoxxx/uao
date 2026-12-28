@@ -465,7 +465,8 @@ def main(argv=None) -> int:
                  "official deployments omit this and configure "
                  "M-of-N identity registrars via "
                  "UAOXXX_IDENTITY_REGISTRARS_JSON + "
-                 "UAOXXX_IDENTITY_THRESHOLD (S-02)")
+                 "UAOXXX_IDENTITY_THRESHOLD, M>=3 and N>=5 "
+                 "(3-of-5 production floor, N-03/S-02)")
         parser.add_argument(
             "--skip-kernel-lock", action="store_true",
             help="explicit tests/development bypass of kernel.lock "

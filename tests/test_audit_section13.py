@@ -29,8 +29,8 @@ from uaoxxx.shell import ContextPack
 COMPANY = ContextPack("company", "company", ["company", "mock"],
                       ["echo", "read", "write", "pay", "execute"])
 # Stage 2 S-02: official kernels attest humans only by M-of-N
-# identity ceremony (2-of-3 registrars here).
-REGISTRARS = [(f"registrar-{i}", ActorKey()) for i in range(3)]
+# identity ceremony (3-of-5 registrars here, N-03 floor).
+REGISTRARS = [(f"registrar-{i}", ActorKey()) for i in range(5)]
 REGISTRAR_CONFIG = [{"human_id": h, "public_key_hex": k.public_key_hex}
                     for h, k in REGISTRARS]
 
@@ -43,10 +43,10 @@ def enroll_bob(k, admin_key, bob_key):
     alice_key = ActorKey()
     enroll_principal(k, admin_key, Principal(
         "alice", "agent", "human-alice", alice_key.public_key_hex),
-        identity_signers=REGISTRARS[:2])
+        identity_signers=REGISTRARS[:3])
     bob = enroll_principal(k, admin_key, Principal(
         "bob", "human", "human-bob", bob_key.public_key_hex),
-        identity_signers=REGISTRARS[:2])
+        identity_signers=REGISTRARS[:3])
     grant_authority(k, admin_key, "alice", ["echo", "pay"],
                     resources=["r1"], risk_ceiling="R3")
     return bob
@@ -71,11 +71,11 @@ class TestS01PersistedDeploymentId(unittest.TestCase):
             k1 = official_kernel(state_path=os.path.join(d, "a.db"),
                                  skip_kernel_lock=True,
                                  identity_registrars=REGISTRAR_CONFIG,
-                                 identity_threshold=2)
+                                 identity_threshold=3)
             k2 = official_kernel(state_path=os.path.join(d, "b.db"),
                                  skip_kernel_lock=True,
                                  identity_registrars=REGISTRAR_CONFIG,
-                                 identity_threshold=2)
+                                 identity_threshold=3)
             self.assertNotEqual(k1.deployment_id, k2.deployment_id)
             self.assertEqual(k1.deployment_id_source,
                              "persisted_state_store")
@@ -104,7 +104,7 @@ class TestS01PersistedDeploymentId(unittest.TestCase):
             k1b = official_kernel(state_path=os.path.join(d, "a.db"),
                                   skip_kernel_lock=True,
                                   identity_registrars=REGISTRAR_CONFIG,
-                                  identity_threshold=2)
+                                  identity_threshold=3)
             self.assertEqual(k1b.deployment_id, dep1)
             k1b.close()
 

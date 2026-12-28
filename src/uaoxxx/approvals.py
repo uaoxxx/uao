@@ -75,13 +75,24 @@ class Approval:
     attribution: str = ""
 
 class ApprovalStore:
-    def __init__(self, ttl_seconds: float = 900.0):
+    def __init__(self, ttl_seconds: float = 900.0,
+                 max_approvals: int = 10000):
         try:
             self.ttl = require_finite(ttl_seconds, "ttl_seconds")
         except ValidationError as e:
             raise ApprovalError(str(e)) from e
         if self.ttl <= 0:
             raise ApprovalError("ttl_seconds must be > 0")
+        # I-17 (audit ed.6 sec.11): bounded store.  Expired
+        # records are pruned on each approve(); live records are
+        # never evicted (a pruned/unknown approval is refused by
+        # validate(), so pruning cannot resurrect one), and a
+        # store full of live approvals refuses new ones instead
+        # of growing without bound.
+        if isinstance(max_approvals, bool) or \
+                not isinstance(max_approvals, int) or max_approvals <= 0:
+            raise ApprovalError("max_approvals must be a positive int")
+        self.max_approvals = max_approvals
         self._by_id: dict[str, Approval] = {}
         # Optional live reference to kernel.principals, wired by Kernel.
         # When present, requester/approver must be the registered objects.
@@ -198,6 +209,18 @@ class ApprovalStore:
                      if approver.kind == "human"
                      else f"operator:{approver.human_identity_id}")
         with self._lock:
+            # I-17: prune expired first (used or not -- validate()
+            # refuses expired and unknown alike), then enforce
+            # the cap without evicting any live approval.
+            expired = [aid for aid, rec in self._by_id.items()
+                       if now >= rec.expires_at]
+            for aid in expired:
+                del self._by_id[aid]
+            if len(self._by_id) >= self.max_approvals:
+                raise ApprovalError(
+                    "approval store full of live approvals "
+                    f"({self.max_approvals}); refusing new approval "
+                    "rather than evicting or growing (I-17)")
             self._by_id[a.approval_id] = a
         if self.on_change is not None:
             self.on_change()
@@ -209,6 +232,12 @@ class ApprovalStore:
 
     def snapshot(self) -> list[dict]:
         with self._lock:
+            # I-17: persisted snapshot does not carry expired
+            # records forward forever.
+            now = time.time()
+            for aid in [aid for aid, rec in self._by_id.items()
+                        if now >= rec.expires_at]:
+                del self._by_id[aid]
             return [dict(vars(a)) for a in self._by_id.values()]
 
     def restore(self, rows: list[dict]) -> None:

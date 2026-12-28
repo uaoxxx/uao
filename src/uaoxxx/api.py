@@ -480,9 +480,14 @@ def make_dispatch(kernel: Kernel,
             principal = _lookup_principal(kernel, req.get("principal_id"))
             if principal is None:
                 raise ValueError("principal is not registered")
+            co_principal = _lookup_principal(
+                kernel, req.get("co_principal_id")) \
+                if req.get("co_principal_id") else None
             result = kernel.mutate_shell_signed(
                 req["context"], principal, req.get("signature_hex"),
-                req.get("nonce"), req.get("issued_at"))
+                req.get("nonce"), req.get("issued_at"),
+                co_actor=co_principal,
+                co_signature_hex=req.get("co_signature_hex"))
             return 200, {"status": "mutated", **result}
         return 404, {"error": "not found"}
 

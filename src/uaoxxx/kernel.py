@@ -184,18 +184,28 @@ DEFAULT_OPERATIONS = ("echo", "read", "list", "write", "update", "approve",
                       "execute", "deploy", "notify", "actuate", "issue",
                       "complete", "embed", "delegate")
 
-def _verify_either_canonical(pub, msg: bytes, sig) -> bool:
+def _verify_either_canonical(pub, msg: bytes, sig,
+                             legacy_msg: bytes | None = None) -> bool:
     """Verify a persisted signature over a canonical signing
     message, accepting the pre-ed.7 legacy canonical bytes for
     state written before the JCS fix (R-04 migration).  New
-    signatures are always over JCS bytes."""
+    signatures are always over JCS bytes.
+
+    Ed.7 review break: deriving the legacy bytes from the JCS
+    message is lossy -- json.loads turns integral floats (1000.0)
+    into ints and the authority fingerprint inside is already the
+    JCS one -- so the common legacy signature never verified.
+    Callers that have the typed objects MUST pass legacy_msg built
+    by the same builder with legacy=True; the derived form remains
+    only for messages with no floats/fingerprints (revocation)."""
     if verify_ed25519(pub, msg, sig):
         return True
-    try:
-        legacy = canonical_json_legacy(json.loads(msg))
-    except Exception:
-        return False
-    return legacy != msg and verify_ed25519(pub, legacy, sig)
+    if legacy_msg is None:
+        try:
+            legacy_msg = canonical_json_legacy(json.loads(msg))
+        except Exception:
+            return False
+    return legacy_msg != msg and verify_ed25519(pub, legacy_msg, sig)
 
 
 def _principal_dict(p: Principal) -> dict:
@@ -223,22 +233,28 @@ def derive_deployment_id(admin_public_key_hex: str) -> str:
 
 def enrollment_signing_message(principal: Principal,
                                authority: Authority | None = None,
-                               deployment_id: str | None = None) -> bytes:
+                               deployment_id: str | None = None,
+                               legacy: bool = False) -> bytes:
     """Bytes the admin signs to enroll a principal (+optional authority).
 
     Signing this attests the principal's fields, including any
     human_identity_id, and the exact authority if one is carried.
     R-01: bound to ``deployment_id``."""
-    return canonical_json({
+    canon = canonical_json_legacy if legacy else canonical_json
+    fp = None
+    if authority is not None:
+        fp = (authority.authority_fingerprint_legacy() if legacy
+              else authority.authority_fingerprint())
+    return canon({
         "deployment_id": deployment_id,
         "enroll_principal": _principal_dict(principal),
-        "authority_fingerprint": authority.authority_fingerprint()
-        if authority is not None else None})
+        "authority_fingerprint": fp})
 
 def identity_ceremony_signing_message(
         principal: Principal, authority: Authority | None = None, *,
         registrar_human_id: str, nonce: str, expires_at: float,
-        deployment_id: str | None = None) -> bytes:
+        deployment_id: str | None = None,
+        legacy: bool = False) -> bytes:
     """One registrar's signature in an M-of-N identity ceremony.
 
     Binds the exact principal (including human_identity_id and key),
@@ -246,13 +262,16 @@ def identity_ceremony_signing_message(
     expiry, and the registrar's own human identity -- a signature
     cannot be replayed for another principal/deployment or counted
     for a different registrar (stage 2 S-02)."""
-    return canonical_json({
+    canon = canonical_json_legacy if legacy else canonical_json
+    fp = None
+    if authority is not None:
+        fp = (authority.authority_fingerprint_legacy() if legacy
+              else authority.authority_fingerprint())
+    return canon({
         "deployment_id": deployment_id,
         "identity_attestation": {
             "principal": _principal_dict(principal),
-            "authority_fingerprint":
-                authority.authority_fingerprint()
-                if authority is not None else None,
+            "authority_fingerprint": fp,
             "registrar_human_id": normalize_identity_id(
                 registrar_human_id, "registrar_human_id"),
             "nonce": nonce, "expires_at": float(expires_at)}})
@@ -354,11 +373,15 @@ def _resolve_identity_config(registrars, threshold, revoked_keys,
 
 
 def authority_signing_message(authority: Authority,
-                              deployment_id: str | None = None) -> bytes:
+                              deployment_id: str | None = None,
+                              legacy: bool = False) -> bytes:
     """Bytes the admin signs to register an authority (N-02/R-01)."""
-    return canonical_json({
+    canon = canonical_json_legacy if legacy else canonical_json
+    fp = (authority.authority_fingerprint_legacy() if legacy
+          else authority.authority_fingerprint())
+    return canon({
         "deployment_id": deployment_id,
-        "register_authority": authority.authority_fingerprint(),
+        "register_authority": fp,
         "principal_id": authority.principal_id})
 
 def revocation_signing_message(kind: str, target_id: str,
@@ -396,7 +419,8 @@ def grant_signing_message(principal_id: str, operations, resources=(),
                           budget=1000.0, expires_at=None, max_depth=3,
                           max_calls=1000, risk_ceiling="R3", *,
                           authority_id: str, nonce: str,
-                          deployment_id: str | None = None) -> bytes:
+                          deployment_id: str | None = None,
+                          legacy: bool = False) -> bytes:
     """Bytes the admin signs to grant one specific authority (P-01).
 
     The signature covers the exact ``authority_id`` being issued, a
@@ -410,7 +434,8 @@ def grant_signing_message(principal_id: str, operations, resources=(),
     if expires_at is None:
         raise ValidationError(
             "grant requires absolute expires_at (P-01)")
-    return canonical_json({
+    canon = canonical_json_legacy if legacy else canonical_json
+    return canon({
         "deployment_id": deployment_id,
         "grant_authority": {
             "authority_id": authority_id, "nonce": nonce,
@@ -1258,6 +1283,17 @@ class Kernel:
         # key cannot re-enroll under a new principal_id.
         # key_hex -> (principal_id, admin signature hex)
         self._revoked_keys: dict[str, tuple[str, str]] = {}
+        # N-09 (partial): kernel-owned revocation epoch.  Starts
+        # at 1 (the delegation-token schema floor) and increments
+        # exactly once per NEW tombstone event; idempotent
+        # re-revocation adds 0.  Persisted in the snapshot with a
+        # computed revoked-set digest and recorded in each
+        # revocation audit event.  Declared residual: no kernel
+        # operational signing key exists (INV-06 TPM/HSM No-Go),
+        # so this is not yet v3's Signed Revocation Epoch /
+        # Merkle CRL statement -- the epoch is anchored by the
+        # snapshot anchor/HWM and the audit chain, not signed.
+        self._revocation_epoch: int = 1
         self.policy = PolicyEngine(known_operations=set(operations))
         self.approvals = ApprovalStore()
         self.audit = AuditChain()
@@ -1711,6 +1747,9 @@ class Kernel:
                         "signature_hex": sig}
                        for key, (pid, sig) in
                        sorted(self._revoked_keys.items())]),
+                "revocation_epoch": self._revocation_epoch,
+                "revocation_epoch_digest":
+                    self.revocation_epoch_digest(),
                 "approvals": approvals,
                 "inbox": self.inbox.snapshot(),
                 "reconciler": {
@@ -1811,8 +1850,12 @@ class Kernel:
             msg = enrollment_signing_message(
                 principals[pid], carried.get(pid),
                 deployment_id=self._deployment_id)
+            legacy_msg = enrollment_signing_message(
+                principals[pid], carried.get(pid),
+                deployment_id=self._deployment_id, legacy=True)
             if not sig or not _verify_either_canonical(
-                    admin.public_key_ed25519, msg, sig):
+                    admin.public_key_ed25519, msg, sig,
+                    legacy_msg=legacy_msg):
                 raise AuditError(
                     f"enrollment signature for principal {pid!r} "
                     "does not verify against the genesis admin at "
@@ -1833,8 +1876,16 @@ class Kernel:
                     auth.expires_at, auth.max_depth, auth.max_calls,
                     auth.risk_ceiling, authority_id=auth.authority_id,
                     nonce=nonce, deployment_id=self._deployment_id)
+                legacy_msg = grant_signing_message(
+                    auth.principal_id, sorted(auth.operations),
+                    sorted(auth.resources), auth.budget,
+                    auth.expires_at, auth.max_depth, auth.max_calls,
+                    auth.risk_ceiling, authority_id=auth.authority_id,
+                    nonce=nonce, deployment_id=self._deployment_id,
+                    legacy=True)
                 if not nonce or not sig or not _verify_either_canonical(
-                        admin.public_key_ed25519, msg, sig):
+                        admin.public_key_ed25519, msg, sig,
+                        legacy_msg=legacy_msg):
                     raise AuditError(
                         f"grant signature for authority "
                         f"{auth.authority_id!r} does not verify at "
@@ -1848,8 +1899,12 @@ class Kernel:
             elif source == "register_authority":
                 msg = authority_signing_message(
                     auth, deployment_id=self._deployment_id)
+                legacy_msg = authority_signing_message(
+                    auth, deployment_id=self._deployment_id,
+                    legacy=True)
                 if not sig or not _verify_either_canonical(
-                        admin.public_key_ed25519, msg, sig):
+                        admin.public_key_ed25519, msg, sig,
+                        legacy_msg=legacy_msg):
                     raise AuditError(
                         f"authority registration signature for "
                         f"{auth.authority_id!r} does not verify at "
@@ -2071,6 +2126,32 @@ class Kernel:
                         if auth.principal_id == pid]:
                 self._authorities.pop(aid, None)
                 self._authority_provenance.pop(aid, None)
+        # N-09: revocation epoch restore.  A snapshot carrying an
+        # epoch must carry the computed digest for exactly the
+        # restored revoked set; either tampered refuses boot.
+        # Legacy snapshots without an epoch derive it from the
+        # tombstone count (authority+principal+registrar; key rows
+        # ride their principal event) -- a declared migration,
+        # consistent from then on.
+        _epoch = snap.get("revocation_epoch")
+        if _epoch is None:
+            self._revocation_epoch = 1 + (
+                len(self._revoked_authorities)
+                + len(self._revoked_principals)
+                + len(self._identity_revoked_tombstones))
+        else:
+            if isinstance(_epoch, bool) or \
+                    not isinstance(_epoch, int) or _epoch < 1:
+                raise AuditError(
+                    "snapshot revocation_epoch malformed "
+                    "(fail closed, N-09)")
+            self._revocation_epoch = _epoch
+            if snap.get("revocation_epoch_digest") != \
+                    self.revocation_epoch_digest():
+                raise AuditError(
+                    "snapshot revocation epoch/digest mismatch "
+                    "(tampered epoch or revoked set; boot "
+                    "refused, N-09)")
         self.approvals.restore(snap.get("approvals", []))
         self.inbox.restore(snap.get("inbox", []))
         self.reconciler.restore(snap.get("reconciler", {}))
@@ -2452,7 +2533,12 @@ class Kernel:
                 principal, authority, registrar_human_id=hid,
                 nonce=nonce, expires_at=expires_at,
                 deployment_id=self.deployment_id)
-            if not verify_ed25519(key, msg, sig):
+            legacy_msg = identity_ceremony_signing_message(
+                principal, authority, registrar_human_id=hid,
+                nonce=nonce, expires_at=expires_at,
+                deployment_id=self.deployment_id, legacy=True)
+            if not _verify_either_canonical(
+                    key, msg, sig, legacy_msg=legacy_msg):
                 raise ValidationError(
                     f"identity ceremony signature by {hid!r} "
                     "does not verify (S-02)")
@@ -2486,15 +2572,19 @@ class Kernel:
             identity_registrar_revocation_signing_message(
                 key, deployment_id=self.deployment_id),
             admin_signature_hex, "revoke an identity registrar key")
+        _already = key in self._identity_revoked_tombstones
         self._identity_revoked_keys.add(key)
         self._identity_revoked_tombstones[key] = admin_signature_hex
+        epoch = self._mint_revocation_epoch(not _already)
         self.audit.append(
             "identity_registrar_key_revoked",
             self.admin_principal_id,
-            {"public_key_hex": key,
+            {"public_key_hex": key, "revocation_epoch": epoch,
+             "already_revoked": _already,
              "signature_sha256": hashlib.sha256(
                  bytes.fromhex(admin_signature_hex)).hexdigest()})
-        return {"revoked": True, "public_key_hex": key}
+        return {"revoked": True, "public_key_hex": key,
+                "revocation_epoch": epoch}
 
     def _validate_authority_caps(self, authority: Authority) -> None:
         """R7 M-01: the grant caps bind EVERY registration path.
@@ -2905,6 +2995,30 @@ class Kernel:
             authority, source="grant", nonce=nonce,
             signature_hex=admin_signature_hex)
 
+    @property
+    def revocation_epoch(self) -> int:
+        return self._revocation_epoch
+
+    def revocation_epoch_digest(self) -> str:
+        """Computed digest of epoch + revoked set (never stored
+        as a claim: restore recomputes and refuses mismatch)."""
+        rows = ([["authority", t] for t in
+                 sorted(self._revoked_authorities)]
+                + [["principal", t] for t in
+                   sorted(self._revoked_principals)]
+                + [["key", t] for t in sorted(self._revoked_keys)]
+                + [["registrar_key", t] for t in
+                   sorted(self._identity_revoked_tombstones)])
+        return hashlib.sha256(canonical_json({
+            "deployment_id": self._deployment_id,
+            "revocation_epoch": self._revocation_epoch,
+            "revoked": rows})).hexdigest()
+
+    def _mint_revocation_epoch(self, is_new: bool) -> int:
+        if is_new:
+            self._revocation_epoch += 1
+        return self._revocation_epoch
+
     def _revoke_impl(self, kind: str, target_id: str, *,
                      admin_signature_hex: str | None = None) -> dict:
         """Admin-signed revocation (R7 M-02).
@@ -2935,6 +3049,9 @@ class Kernel:
                 kind, target_id, deployment_id=self.deployment_id),
             admin_signature_hex, f"revoke a {kind}")
         existed = False
+        _already = (target_id in self._revoked_authorities
+                    if kind == "authority"
+                    else target_id in self._revoked_principals)
         if kind == "authority":
             existed = self._authorities.pop(target_id, None) \
                 is not None
@@ -2962,14 +3079,17 @@ class Kernel:
                 del self.reconciler.adapter_bindings[adapter]
             self._revoked_principals[target_id] = \
                 admin_signature_hex
+        epoch = self._mint_revocation_epoch(not _already)
         self.audit.append(
             f"{kind}_revoked", self.admin_principal_id,
             {"kind": kind, "target_id": target_id,
-             "existed": existed,
+             "existed": existed, "revocation_epoch": epoch,
+             "already_revoked": _already,
              "signature_sha256": hashlib.sha256(
                  bytes.fromhex(admin_signature_hex)).hexdigest()})
         return {"revoked": True, "kind": kind,
-                "target_id": target_id, "existed": existed}
+                "target_id": target_id, "existed": existed,
+                "revocation_epoch": epoch}
 
     def _mature_capability_impl(self, capability_id: str, approver: Principal,
                           resources=None,
@@ -3765,6 +3885,9 @@ class Kernel:
                 "audit_detail": chain_why if chain_ok else chain_why,
                 "chain_ok": chain_ok,
                 "anchor_ok": anchor_ok, "anchor_detail": anchor_why,
+                "revocation_epoch": self._revocation_epoch,
+                "revocation_epoch_digest":
+                    self.revocation_epoch_digest(),
                 "approvals": len(self.approvals.snapshot()),
                 "inbox_items": len(self.inbox),
                 "unknown_outcomes": self.reconciler.unknown_count(),

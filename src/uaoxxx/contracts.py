@@ -500,6 +500,15 @@ def delegation_token_contract_body(
         raise ValidationError("revocation_epoch must be an integer >= 1")
     root_hid = _hid(root_issuer_human_id, "root_issuer_human_id")
     if kernel is not None:
+        # N-09: against a kernel, the epoch is kernel-owned; a
+        # caller-passed stale/forged epoch is refused, not merely
+        # checked >= 1.
+        if revocation_epoch != kernel.revocation_epoch:
+            raise ValidationError(
+                f"revocation_epoch {revocation_epoch} does not "
+                f"match kernel revocation epoch "
+                f"{kernel.revocation_epoch}; stale export refused "
+                "(N-09)")
         registered_root = kernel.authorities.get(chain[0].authority_id)
         if registered_root != chain[0]:
             raise ValidationError(

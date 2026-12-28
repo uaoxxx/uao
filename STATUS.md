@@ -16,9 +16,9 @@
   مفتوح، وHF بلا تحديث (R-10). لقطة الإصدار 8 التاريخية:
   الرأس `e4ac68d` كان أحمر بأربعة فشلات من 612 والقفل عندئذٍ
   غير موقّع. التفصيل: `docs/AUDIT_REMEDIATION.md` قسم الإصدار 9.
-- الكود: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة Python، <!-- docnum:src_lines -->15567<!-- /docnum --> سطرًا (`src/uaoxxx/`).
-- الاختبارات: **<!-- docnum:tests -->637<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية).
-- التغطية: **<!-- docnum:coverage_pct -->79<!-- /docnum -->%** (coverage على src+training، <!-- docnum:statements -->9998<!-- /docnum --> عبارة).
+- الكود: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة Python، <!-- docnum:src_lines -->16092<!-- /docnum --> سطرًا (`src/uaoxxx/`).
+- الاختبارات: **<!-- docnum:tests -->674<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية).
+- التغطية: **<!-- docnum:coverage_pct -->80<!-- /docnum -->%** (coverage على src+training، <!-- docnum:statements -->10200<!-- /docnum --> عبارة).
 - **تدقيق F المستقل (2026-12-26، 45 عيبًا على main قبل دمج R6):**
   ما أُصلح أصلًا في R6 وما أُصلح الآن وما بقي قرار مالك موثق
   بأدلة تشغيل في `docs/AUDIT_REMEDIATION.md` قسم F. لا `latest`،

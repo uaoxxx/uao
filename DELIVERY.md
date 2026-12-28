@@ -4,8 +4,8 @@
 - قراءة الحزمتين كاملتين (73 ملفًا)؛ مدقق v2: 50/50 ومدقق v3: 179/179 — كلاهما على حزمته نفسها لا على المستودع (على المستودع تفشل أداة v3 exit 1 لغياب الوثائق الـ18، N-05؛ شرط M0 غير مستوفى، انظر docs/GATES.md).
 - توليف وتصميم: 9 وثائق في docs/ (ROADMAP/GAPS/CONTRADICTIONS/LEARNING_AND_EVOLUTION
   + ARCHITECTURE/DESIGN_KERNEL/DESIGN_SHELL/DESIGN_LEARNING/DESIGN_METRICS).
-- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة، <!-- docnum:src_lines -->14732<!-- /docnum --> سطر Python (`src/uaoxxx/`).
-- الاختبارات: <!-- docnum:tests -->561<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->79<!-- /docnum -->% (src+training، <!-- docnum:statements -->9579<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
+- النواة+الغلاف+التعلّم/التطوّر/التحوّر+الواجهات: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة، <!-- docnum:src_lines -->15028<!-- /docnum --> سطر Python (`src/uaoxxx/`).
+- الاختبارات: <!-- docnum:tests -->604<!-- /docnum --> اختبارًا (unittest discovery)؛ تغطية مقاسة <!-- docnum:coverage_pct -->79<!-- /docnum -->% (src+training، <!-- docnum:statements -->9764<!-- /docnum --> عبارة). هذه الأعداد مولّدة آليًا من الشجرة بـ`scripts/update_doc_numbers.py --run-coverage` لا يدويًا؛ أعداد الملاحق أدناه لقطات تاريخية عند كل خطوة.
 - تدقيق عدائي خارجي: 108 عيوب + قسم 9 (11) + قسم 10 (7، عاليان) + قسم 11 (6) وقسم 12 (6) وقسم 13 (4، منخفضة/معلوماتية: معرّف نشر محفوظ للمسارات الرسمية، محاكاة dry-run لدليل النضوج) عولجت محليًا باختبارات عدائية؛ Q-05/Q-06/R-06 واشتقاق معرّف النشر البرمجي حدود معلنة لا إصلاح. انظر docs/AUDIT_REMEDIATION.md. لا ادعاء مطلق بضمانات مركزية — إعادة فحص مستقلة بعد القسم 13 لم تحدث. أرقام دورات 4–6 ملوثة (T-05) وتحتاج إعادة قياس.
 - وثائق جذر: README/STATUS/SECURITY/METRICS/LEARNING/OWNER_QUESTIONS/PROGRESS/
   MILESTONES/CHANGELOG + pyproject.toml + kernel.lock + release-check.sh
@@ -191,4 +191,22 @@ N-05: أداة v3 مضمّنة وتفشل على المستودع exit 1 (179/0 
 أرقام مرحلة 3 تاريخية وPython غير مستوفٍ بنص v3 (Rust/Go).
 N-13: `docs/COMMIT_MAP.md`. Sybil 100/100 مصحح. التفصيل
 والمواضع في `docs/AUDIT_REMEDIATION.md` قسم 10 و`docs/GATES.md`.
+M0–M8 كلها No-Go؛ لا ادعاء خلو.
+
+## الإصدار 6 القسم 11 — وثائق/قياس (2026-12-28، محلي)
+محلي على `audit-r7-remediation`، بلا دفع/HF/توقيع/دمج وبلا تعديل
+`.github/**` (دفعها بصلاحية مالك، موثق في
+`docs/OWNER_GITHUB_STEPS.md`)، بانتظار إعادة فحص. N-15: مرحلة 3
+في ROADMAP ليست منفّذة بمعنى v3. N-16: أرقام serve مقيدة
+بـ`--skip-kernel-lock` في GATES/TEST_PROGRAM/GAPS. N-14:
+اختبارات مسارات CLI أُضيفت، وبوابة التغطية ما زالت غير موجودة
+في CI. L-01/L-03: نطاق ادعاءَي workflow صُحح (محلي لا منشور؛
+لا `secrets.HF_TOKEN` في الـworkflow الحالي). L-09/L-14: علَم
+تخطٍّ معلن في release-check و`--strict` في مدقق artifacts
+المحلية، وتفعيلهما في CI بانتظار دفع workflow/إعادة توقيع مالك.
+L-15: ملفات infra الثلاثة توسعت بإفصاح عدم التشغيل. M-02/M-03/
+I-05/I-06: إفصاح مفتوح صريح في GAPS/DESIGN_SHELL. I-20:
+`.gitattributes` محلي في شجرتَي artifacts مع تحذير اختلاف
+المنشور على HF. التفصيل بندًا بندًا في
+`docs/AUDIT_REMEDIATION.md` قسم الإصدار 6 القسم 11.
 M0–M8 كلها No-Go؛ لا ادعاء خلو.

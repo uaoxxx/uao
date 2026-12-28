@@ -28,6 +28,12 @@
   مرساة على volume منفصل وخدمات postgres/vault/keycloak مرجعية خلف
   profile، workflow أُعيدت تسميته `ci` (لا يدرب) وأُزيل ترقية pip غير
   المثبتة — بلا docker متاح، محاكاة تخطيط فقط (infra/README).
+  **تصحيح نطاق (L-01/N-04)**: إعادة التسمية وإزالة ترقية pip في
+  الملف المحلي فقط؛ على المنشور `341aa48` ما زال
+  `.github/workflows/training.yml` باسم `training-loop` وفيه
+  `pip install --upgrade pip` لأن دفع `.github/**` يحتاج صلاحية
+  workflows عند المالك ولم يحدث — لا يُقرأ السطر أعلاه وصفًا
+  للمنشور.
 - تصحيح ادعاءات: بوابة 12 خطوة، نواة مقفلة بالتوقيع لا immutable،
   MCP غير موصول (mock)، «إنسان مستقل» سلسلة يوثّقها admin؛ وتوصيل
   SSHSIG بموافقات التعلّم ومسار تفعيل التطوّر وShadow Replay بإعادة

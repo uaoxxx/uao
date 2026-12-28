@@ -19,6 +19,7 @@ contract a configured endpoint must honour (4xx = not executed).
 No adapter ever retries or resends automatically.
 """
 from __future__ import annotations
+import _thread
 import contextlib, http.client, json, os, socket, subprocess, sys, threading
 import time, urllib.error, urllib.parse, urllib.request, uuid
 from dataclasses import dataclass, field
@@ -321,6 +322,67 @@ def _install_egress_guard() -> None:
             if _egress_state() is not None:
                 _egress_deny("subprocess spawn from adapter")
             return orig_popen(self, *a, **kw)
+
+        # Audit ed.7 R-02: Thread.start is not the only way to
+        # start a thread.  _thread.start_new_thread and
+        # threading._start_joinable_thread created threads with
+        # NO guard state, which then connected freely -- the
+        # documented "inherited by threads the adapter starts"
+        # was false for those paths.  Wrap the target so the new
+        # thread carries a copy of the guard state, exactly as
+        # thread_start does.
+        def _wrap_target(fn, state):
+            def run(*a, **kw):
+                _egress_local.state = {
+                    "allowed": set(state["allowed"]),
+                    "resolved": state["resolved"]}
+                try:
+                    return fn(*a, **kw)
+                finally:
+                    _egress_local.state = None
+            return run
+
+        orig_start_new_thread = _thread.start_new_thread
+
+        def start_new_thread(fn, args=(), kwargs=None):
+            state = _egress_state()
+            if state is not None:
+                fn = _wrap_target(fn, state)
+            if kwargs is None:
+                return orig_start_new_thread(fn, args)
+            return orig_start_new_thread(fn, args, kwargs)
+
+        orig_joinable = getattr(
+            threading, "_start_joinable_thread", None)
+
+        def start_joinable_thread(fn, *a, **kw):
+            state = _egress_state()
+            if state is not None:
+                fn = _wrap_target(fn, state)
+            return orig_joinable(fn, *a, **kw)
+
+        _thread.start_new_thread = start_new_thread
+        if orig_joinable is not None:
+            threading._start_joinable_thread = start_joinable_thread
+        # Audit ed.7 R-03: _posixsubprocess.fork_exec (the C
+        # helper under subprocess) spawned a child that connected
+        # freely; no audit event mediates it.  Cut it under guard
+        # like every other process-creation path.
+        try:
+            import _posixsubprocess as _pps
+        except ImportError:
+            _pps = None
+        if _pps is not None and hasattr(_pps, "fork_exec"):
+            orig_fork_exec = _pps.fork_exec
+
+            def fork_exec(*a, **kw):
+                if _egress_state() is not None:
+                    _egress_deny(
+                        "_posixsubprocess.fork_exec process spawn "
+                        "from adapter", " (fork_exec patch)")
+                return orig_fork_exec(*a, **kw)
+
+            _pps.fork_exec = fork_exec
 
         socket.socket.connect = connect
         socket.socket.connect_ex = connect_ex

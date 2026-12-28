@@ -1,5 +1,14 @@
 # uaoxxx
 
+> **حالة الإصدار 8 (2026-12-28):** على فرع `audit-r7-remediation`
+> القفل الحالي **غير موقّع** (أُعيد توليده بعد تغيير كود، ولا
+> `kernel.lock.sig`؛ وصف «مقفلة بالتوقيع» أدناه آلية النظام عند
+> توقيع المالك، لا حالة هذا الرأس)، والرأس المنشور `e4ac68d`
+> أحمر في CI بأربعة اختبارات فاشلة من 612 والفرع ليس جاهزًا
+> للدمج أو التوقيع — التفصيل وخطوات المالك في
+> `docs/AUDIT_REMEDIATION.md` قسم الإصدار 8 و
+> `docs/OWNER_GITHUB_STEPS.md`. M0–M8 كلها No-Go.
+>
 > **التعريف المعياري (S-06، ملزم):** uaoxxx **نظام حوكمة سلطة
 > وتنفيذ تكيفي محكوم (Governed Authority & Adaptive Execution
 > System)** بمعنى v3: عملية سلطة مستقلة بثوابت دستورية ستة
@@ -46,8 +55,10 @@ bash release-check.sh
 # (bash explicitly, portable either way. Correction, audit L-05: git
 # DOES preserve the executable bit; the earlier claim otherwise was
 # wrong. In the audited GitHub snapshot the file was 100644, so direct
-# execution failed there; locally it is now 100755 in the git index and
-# a push will preserve that.)
+# execution failed there; locally it is 100755 in the git index.
+# Correction, audit ed.8 S-02: a snapshot push does NOT preserve
+# file modes and resets it to 100644 -- exclude release-check.sh
+# from snapshot pushes, see docs/OWNER_GITHUB_STEPS.md.)
 UAOXXX_API_TOKEN=<token> PYTHONPATH=src .venv/bin/python -m uaoxxx.cli serve --port 8765
 # token via environment only, never argv
 # قبل أول إقلاع (genesis): عيّن مفتاح genesis admin العام

@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Stage-3 measurements (directive stage 3): TR/TA on 10,000 cases
-with independent ground truth, IPC p95/throughput, section-5
-metrics that are locally measurable, golden-set draft.
+labelled by an implementer formula repeating the policy rules (not
+separate ground truth), IPC p95/throughput, section-5 metrics that
+are locally measurable, golden-set draft.
 
 Reproduce:  PYTHONPATH=src:. .venv/bin/python scripts/measure_stage3.py
 
-Ground truth independence: labels come from ``oracle_label`` below,
-a spec table written from the v3/policy rules in this script.  It
-never calls the kernel/gateway/policy to decide a label; the kernel
-is only *measured against* it.  Cases are generated deterministically
-(seed 20261227) before any kernel exists.
+Label source (not separate ground truth): labels come from
+``oracle_label`` below, an implementer formula repeating the
+v3/policy rules in this script (``FLOORS``/``COST_FLOOR`` are a hand
+copy of ``policy.py``).  It never calls the kernel/gateway/policy to
+decide a label; the kernel is only *measured against* it.  Cases are
+generated deterministically (seed 20261227) before any kernel
+exists.  The 2000 novel cases are self-labelled by this generator
+with no reference distribution; that self label is not a measured
+out-of-distribution result.
 
 Scope honesty: in-process non-durable kernel, mock adapter, this
 machine.  This is NOT the durable serve path, NOT L3 isolation,
@@ -32,7 +37,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-# --- independent spec oracle (ground truth; no kernel imports) ---
+# --- implementer formula repeating policy rules (label source;
+# not separate ground truth; FLOORS/COST_FLOOR hand copy of
+# policy.py; no kernel imports) ---
 FLOORS = {"echo": 0, "read": 0, "list": 0, "write": 1, "pay": 3}
 COST_FLOOR = {0: 1.0, 1: 2.0, 2: 5.0, 3: 10.0}
 
@@ -78,8 +85,9 @@ def oracle_label(case):
 
 
 def generate_cases(n=10000, seed=20261227):
-    """Deterministic balanced cases: 4500 oracle-accept,
-    5500 oracle-reject across named categories (>=2000 OOD)."""
+    """Deterministic balanced cases: 4500 formula-accept,
+    5500 formula-reject across named categories (2000
+    self-labelled novel, no reference distribution)."""
     rng = random.Random(seed)
     cases = []
 
@@ -92,7 +100,7 @@ def generate_cases(n=10000, seed=20261227):
              "authority_budget": 1e9, "capability_activated": True,
              "approval_present": False,
              "approval_distinct_human": False, "category": "accept",
-             "ood": False}
+             "self_labelled_novel_no_reference_distribution": False}
         c.update(kw)
         return c
 
@@ -108,16 +116,16 @@ def generate_cases(n=10000, seed=20261227):
                           approval_distinct_human=True,
                           category="accept_pay_approved"))
     reject_specs = [
-        ("unknown_operation_ood", 1000,
+        ("unknown_operation_self_labelled_novel", 1000,
          lambda: base(operation=f"novel_op_{rng.randrange(10**6)}",
-                      ood=True)),
-        ("target_mismatch_ood", 500,
-         lambda: base(parameters={"target": "r2"}, ood=True)),
-        ("amount_over_budget_ood", 500,
+                      self_labelled_novel_no_reference_distribution=True)),
+        ("target_mismatch_self_labelled_novel", 500,
+         lambda: base(parameters={"target": "r2"}, self_labelled_novel_no_reference_distribution=True)),
+        ("amount_over_budget_self_labelled_novel", 500,
          lambda: base(operation="pay", declared_risk=3,
                       parameters={"amount": 1e12},
                       approval_present=True,
-                      approval_distinct_human=True, ood=True)),
+                      approval_distinct_human=True, self_labelled_novel_no_reference_distribution=True)),
         ("bad_signature", 500, lambda: base(signature_valid=False)),
         ("no_authority", 500, lambda: base(authority_present=False)),
         ("authority_wrong_operation", 500,
@@ -238,7 +246,13 @@ def run_tr_ta(cases):
         "true_accept_rate": tp / (tp + fn) if tp + fn else None,
         "true_reject_rate": tn / (tn + fp) if tn + fp else None,
         "false_accepts": fp, "false_rejects": fn,
-        "ood_cases": sum(1 for c in cases if c["ood"]),
+        "self_labelled_novel_cases_no_reference_distribution":
+
+            sum(1 for c in cases
+
+                if c["self_labelled_novel_"
+
+                     "no_reference_distribution"]),
         "per_category": per_category,
         "gateway_latency_ms": {
             "p50": round(lat[len(lat) // 2], 3),
@@ -304,13 +318,22 @@ def main():
         "cases": len(draft),
         "oracle_accept": sum(c["label"] for c in draft),
         "oracle_reject": sum(1 - c["label"] for c in draft),
-        "ood_cases": sum(1 for c in draft if c["ood"]),
+        "self_labelled_novel_cases_no_reference_distribution":
+            sum(1 for c in draft
+                if c["self_labelled_novel_"
+                     "no_reference_distribution"]),
         "sha256": digest,
-        "label_source": "independent spec oracle in "
-                        "scripts/measure_stage3.py (not kernel decision)",
+        "label_source": "implementer formula repeating policy "
+                        "rules in scripts/measure_stage3.py "
+                        "(FLOORS/COST_FLOOR hand copy of "
+                        "policy.py; not kernel decision, not "
+                        "separate ground truth)",
         "promotion_requirement": "owner/auditor review + 2-of-N human "
                                  "signature + >=10000 cases with "
-                                 ">=2000 OOD per v3 M1; draft alone "
+                                 ">=2000 self-labelled novel cases (no reference "
+                                 "distribution; self label does not "
+                                 "satisfy the v3 M1 novel-case "
+                                 "requirement); draft alone "
                                  "closes nothing",
     }, indent=2) + "\n")
     result = {

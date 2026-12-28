@@ -100,15 +100,15 @@ class TestNR1SingleWriter(unittest.TestCase):
             # operator-configured genesis public key is required.
             admin_key = ActorKey()
             # Stage 2 S-02: official serve attests humans only by
-            # M-of-N ceremony; configure 2-of-3 registrars.
+            # M-of-N ceremony; configure 3-of-5 registrars (N-03 floor).
             registrars = [(f"registrar-{i}", ActorKey())
-                          for i in range(3)]
+                          for i in range(5)]
             env = dict(os.environ, PYTHONPATH="src:.",
                        UAOXXX_IDENTITY_REGISTRARS_JSON=json.dumps([
                            {"human_id": h,
                             "public_key_hex": k.public_key_hex}
                            for h, k in registrars]),
-                       UAOXXX_IDENTITY_THRESHOLD="2",
+                       UAOXXX_IDENTITY_THRESHOLD="3",
                        UAOXXX_GENESIS_PUBLIC_KEY_HEX=
                        admin_key.public_key_hex,
                        UAOXXX_API_TOKEN="test-token-0123456789-abcdefghij-klmnop")
@@ -185,7 +185,7 @@ class TestNR1SingleWriter(unittest.TestCase):
                 code, body = http("/api/enroll", "POST",
                                   build_enroll_payload(
                                       ak, alice, dep,
-                                      identity_signers=registrars[:2]))
+                                      identity_signers=registrars[:3]))
                 self.assertEqual(code, 201, body)
                 code, body = http(
                     "/api/grant", "POST",

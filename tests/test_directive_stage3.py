@@ -159,17 +159,30 @@ class TestDocsStage3(unittest.TestCase):
             read("docs/golden/gs-v1.0-draft.manifest.json"))
         self.assertEqual(golden["cases"], 1000)
         self.assertIn("DRAFT", golden["status"])
+        # N-07/N-08: label source is the implementer formula, and
+        # novel cases are self-labelled with no reference
+        # distribution -- neither may regress to the old claims.
+        self.assertTrue(golden["label_source"].startswith(
+            "implementer formula repeating policy rules"))
+        self.assertNotIn("independent", golden["label_source"])
+        self.assertIn(
+            "self_labelled_novel_cases_"
+            "no_reference_distribution", golden)
+        self.assertNotIn("ood_cases", golden)
 
 
 class TestMeasurementsAndD3(unittest.TestCase):
-    def test_oracle_independent_and_balanced(self):
+    def test_implementer_formula_labels_balanced_self_labelled_novel(self):
         sys.path.insert(0, os.path.join(ROOT, "scripts"))
         import measure_stage3 as ms
         cases = ms.generate_cases()
         self.assertEqual(len(cases), 10000)
         self.assertEqual(sum(c["label"] for c in cases), 4500)
-        self.assertGreaterEqual(sum(c["ood"] for c in cases), 2000)
-        # Oracle rejects a pay case the kernel would also reject,
+        novel = "self_labelled_novel_no_reference_distribution"
+        self.assertGreaterEqual(
+            sum(c[novel] for c in cases), 2000)
+        self.assertTrue(all("ood" not in c for c in cases))
+        # Formula rejects a pay case the kernel would also reject,
         # but the label is computed with no kernel object at all.
         self.assertEqual(ms.oracle_label({
             "operation": "pay", "declared_risk": 0, "resource": "r1",
@@ -185,6 +198,9 @@ class TestMeasurementsAndD3(unittest.TestCase):
         report = json.loads(read("artifacts/stage3/stage3_report.json"))
         self.assertIn("not_activated", report["status"])
         self.assertIn("no kernel decision", report["label_source"])
+        self.assertTrue(report["label_source"].startswith(
+            "implementer formula repeating policy rules"))
+        self.assertNotIn("independent", report["label_source"])
         self.assertFalse(os.path.exists(
             os.path.join(ROOT, "artifacts/stage3/latest")))
         src = read("training/stage3_candidates.py")
@@ -208,6 +224,11 @@ class TestMeasurementsAndD3(unittest.TestCase):
         self.assertEqual(
             hashlib.sha256(blob).hexdigest(), manifest["sha256"])
         self.assertEqual(manifest["sha256"], report["dataset_sha256"])
+        first = json.loads(blob.splitlines()[0])
+        self.assertEqual(
+            first["label_source"],
+            "implementer_formula_repeating_policy_"
+            "rules_not_kernel_decision")
         tampered = bytes([blob[0] ^ 1]) + blob[1:]
         self.assertNotEqual(
             hashlib.sha256(tampered).hexdigest(), manifest["sha256"])

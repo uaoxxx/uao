@@ -341,9 +341,9 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
             pinned = sign_lock_with_temp_key(
                 lock_path, write_lock(lock_path))
             state = os.path.join(d, "state.db")
-            # Stage 2 S-02: M-of-N identity registrars (2-of-3).
+            # Stage 2 S-02: M-of-N identity registrars (3-of-5, N-03 floor).
             registrars = [(f"registrar-{i}", ActorKey())
-                          for i in range(3)]
+                          for i in range(5)]
             registrar_config = [
                 {"human_id": h, "public_key_hex": k.public_key_hex}
                 for h, k in registrars]
@@ -351,7 +351,7 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
                 state_path=state, kernel_lock_path=lock_path,
                 pinned_kernel_lock_key_hex=pinned,
                 identity_registrars=registrar_config,
-                identity_threshold=2)
+                identity_threshold=3)
             srv = make_server(kernel, token_hash("tok"),
                               host="127.0.0.1", port=0)
             port = srv.server_address[1]
@@ -405,7 +405,7 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
                         port, "/api/enroll", "POST",
                         body=build_enroll_payload(
                             admin_key, p, dep,
-                            identity_signers=registrars[:2]))
+                            identity_signers=registrars[:3]))
                     self.assertEqual(code, 201, body)
                 # Unsigned enrollment refused (no open registration).
                 code, _ = http(port, "/api/enroll", "POST", body={
@@ -470,7 +470,7 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
                 state_path=state, kernel_lock_path=lock_path,
                 pinned_kernel_lock_key_hex=pinned,
                 identity_registrars=registrar_config,
-                identity_threshold=2)
+                identity_threshold=3)
             self.assertEqual(kernel2.status()["principals"], 3)
             self.assertTrue(kernel2.status()["bootstrap_complete"])
             kernel2.close()

@@ -150,7 +150,7 @@ class TestEgressReviewerAttacks(unittest.TestCase):
             self.assertEqual(evil.hits, [])
 
 
-def _registrars(n=3):
+def _registrars(n=5):
     return [(f"registrar-human-{i}", ActorKey()) for i in range(n)]
 
 
@@ -161,7 +161,7 @@ def _quorum_kernel(regs=None, admin_key=None):
         identity_registrars=[
             {"human_id": h, "public_key_hex": key.public_key_hex}
             for h, key in regs],
-        identity_threshold=2)
+        identity_threshold=3)
     admin_key = admin_key or ActorKey()
     k.register_principal(Principal("root-admin", "service", None,
                                    admin_key.public_key_hex),
@@ -184,7 +184,7 @@ class TestQuorumIdentityStage4(unittest.TestCase):
                           ActorKey().public_key_hex)
         payload = build_enroll_payload(
             admin_key, alice, k.deployment_id,
-            identity_signers=regs[:2])
+            identity_signers=regs[:3])
         k.register_principal(
             alice,
             enrollment_signature_hex=payload[
@@ -209,7 +209,7 @@ class TestQuorumIdentityStage4(unittest.TestCase):
             identity_registrars=[
                 {"human_id": h, "public_key_hex": key.public_key_hex}
                 for h, key in regs],
-            identity_threshold=2)
+            identity_threshold=3)
         with self.assertRaises(ValidationError):
             k.register_principal(Principal(
                 "root-admin", "service", None,
@@ -222,7 +222,7 @@ class TestQuorumIdentityStage4(unittest.TestCase):
                          regs[0][1].public_key_hex)
         payload = build_enroll_payload(
             admin_key, sock, k.deployment_id,
-            identity_signers=regs[:2])
+            identity_signers=regs[:3])
         with self.assertRaises(ValidationError):
             k.register_principal(
                 sock,
@@ -235,7 +235,7 @@ class TestQuorumIdentityStage4(unittest.TestCase):
                           alice_key.public_key_hex)
         payload = build_enroll_payload(
             admin_key, alice, k.deployment_id,
-            identity_signers=regs[:2])
+            identity_signers=regs[:3])
         k.register_principal(
             alice,
             enrollment_signature_hex=payload[
@@ -245,7 +245,7 @@ class TestQuorumIdentityStage4(unittest.TestCase):
                          alice_key.public_key_hex.upper())
         payload = build_enroll_payload(
             admin_key, twin, k.deployment_id,
-            identity_signers=regs[:2])
+            identity_signers=regs[:3])
         with self.assertRaises(ValidationError):
             k.register_principal(
                 twin,
@@ -267,16 +267,22 @@ class TestQuorumIdentityStage4(unittest.TestCase):
             with self.assertRaises(ValidationError, msg=repr(bad)):
                 Principal(bad, "agent", "human-x")
         # Registrar config: spelling variants are one registrar.
-        regs = _registrars(2)
-        with self.assertRaises(ValidationError):
+        # Five rows (at the N-03 floor) so the refusal is the
+        # duplicate human, not the quorum floor.
+        regs = _registrars(5)
+        rows = [{"human_id": "Registrar-One",
+                 "public_key_hex": regs[0][1].public_key_hex},
+                {"human_id": " registrar-one ",
+                 "public_key_hex": regs[1][1].public_key_hex}]
+        rows += [{"human_id": h, "public_key_hex": key.public_key_hex}
+                 for h, key in regs[2:]]
+        with self.assertRaises(ValidationError) as cm:
             official_kernel(
                 ephemeral=True, skip_kernel_lock=True, model_dir="",
-                identity_registrars=[
-                    {"human_id": "Registrar-One",
-                     "public_key_hex": regs[0][1].public_key_hex},
-                    {"human_id": " registrar-one ",
-                     "public_key_hex": regs[1][1].public_key_hex}],
-                identity_threshold=2)
+                identity_registrars=rows,
+                identity_threshold=3)
+        self.assertIn("duplicate identity registrar human",
+                      str(cm.exception))
         # Same human under a spelling variant cannot register a
         # second human principal (SoD identity is canonical).
         k, admin_key, regs = _quorum_kernel()
@@ -287,7 +293,7 @@ class TestQuorumIdentityStage4(unittest.TestCase):
                           ActorKey().public_key_hex)
             payload = build_enroll_payload(
                 admin_key, p, k.deployment_id,
-                identity_signers=regs[:2])
+                identity_signers=regs[:3])
             if pid == "bob":
                 k.register_principal(
                     p,
@@ -533,11 +539,16 @@ class TestMeasurementsStage4(unittest.TestCase):
         self.assertEqual(len(cases), 10000)
         distinct = {json.dumps(
             {k: v for k, v in c.items()
-             if k not in ("case_id", "label", "category", "ood")},
+             if k not in ("case_id", "label", "category",
+                          "self_labelled_novel_"
+                          "no_reference_distribution")},
             sort_keys=True) for c in cases}
         self.assertEqual(len(distinct), 10000)
         self.assertEqual(sum(c["label"] for c in cases), 4000)
-        self.assertGreaterEqual(sum(c["ood"] for c in cases), 2000)
+        novel = "self_labelled_novel_no_reference_distribution"
+        self.assertGreaterEqual(
+            sum(c[novel] for c in cases), 2000)
+        self.assertTrue(all("ood" not in c for c in cases))
         # Isolation: every reject repairs to accept by one rule.
         for c in cases:
             if c["label"] == 0:

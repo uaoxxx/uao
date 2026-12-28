@@ -49,7 +49,7 @@ compose this is `${UAOXXX_GENESIS_PUBLIC_KEY_HEX:?...}` so
 Official `serve` attests human identities only by M-of-N ceremony:
 set `UAOXXX_IDENTITY_REGISTRARS_JSON` (list of
 `{human_id, public_key_hex}`) and `UAOXXX_IDENTITY_THRESHOLD`
-(M>=2, N>=2) before first boot. Without them the kernel boots
+(M>=3, N>=5; v3 3-of-5 production floor, N-03) before first boot. Without them the kernel boots
 `quorum_unconfigured` and refuses human attestation fail-closed;
 there is no official 1-of-1 mode (`--identity-dev-mode` is the
 declared development opt-in only). Compose requires both variables.

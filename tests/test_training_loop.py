@@ -1,4 +1,5 @@
-import json, os, sys, tempfile, unittest
+import io, json, os, sys, tempfile, unittest
+from contextlib import redirect_stderr, redirect_stdout
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from training.data import collect_seed, freeze_dataset, canonical, split
@@ -73,10 +74,18 @@ class TestTrainingLoop(unittest.TestCase):
                                "candidate": "candidate-0001"})
 
     def test_upload_refused_without_token(self):
+        # L-10: capture the CLI output instead of printing the
+        # dry-run plan into the suite log; assert on it instead.
         old = os.environ.pop("HF_TOKEN", None)
         try:
-            self.assertEqual(upload_hf.main(["--execute"]), 2)
-            self.assertEqual(upload_hf.main([]), 0)  # dry-run ok
+            with redirect_stdout(io.StringIO()), \
+                    redirect_stderr(io.StringIO()):
+                self.assertEqual(upload_hf.main(["--execute"]), 2)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(upload_hf.main([]), 0)  # dry-run ok
+            self.assertIn("dry-run only; nothing uploaded",
+                          buf.getvalue())
         finally:
             if old:
                 os.environ["HF_TOKEN"] = old

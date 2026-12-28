@@ -256,9 +256,18 @@ def _kernel_process(args) -> int:
     (S-01).  Builds the kernel, wires adapters (egress-guarded in
     this process), and serves HMAC-signed RPC on a Unix socket.
     The HTTP proxy process never constructs a Kernel."""
-    secret = os.environ.get("UAOXXX_KERNEL_RPC_SECRET", "")
+    # Audit ed.7 R-11: the RPC secret arrives on stdin (a pipe
+    # only the parent holds), never via the environment, where
+    # any same-uid process could read it from /proc/<pid>/environ
+    # and call the kernel without the HTTP token.
+    import select as _select
+    try:
+        ready, _, _ = _select.select([sys.stdin], [], [], 10)
+    except (OSError, ValueError):
+        ready = True  # non-selectable stdin (tests): read directly
+    secret = sys.stdin.readline().strip() if ready else ""
     if len(secret) < 32:
-        print("error: UAOXXX_KERNEL_RPC_SECRET missing/short; "
+        print("error: RPC secret missing/short on stdin; "
               "kernel-process is internal to serve (S-01)",
               file=sys.stderr)
         return 2
@@ -390,7 +399,8 @@ def _serve(args) -> int:
     tmpdir = tempfile.mkdtemp(prefix="uaoxxx-kernel-")
     os.chmod(tmpdir, 0o700)
     sock = os.path.join(tmpdir, "kernel.sock")
-    child_env = dict(os.environ, UAOXXX_KERNEL_RPC_SECRET=secret)
+    child_env = dict(os.environ)
+    child_env.pop("UAOXXX_KERNEL_RPC_SECRET", None)
     child_env.pop(args.token_env, None)  # token is proxy-only
     # Same code in the child even when run from a source tree.
     pkg_parent = os.path.dirname(os.path.dirname(
@@ -401,7 +411,12 @@ def _serve(args) -> int:
     child = subprocess.Popen(
         [sys.executable, "-m", "uaoxxx.cli", "kernel-process",
          "--socket-path", sock] + _forwarded_state_args(args),
-        env=child_env)
+        env=child_env, stdin=subprocess.PIPE)
+    try:
+        child.stdin.write((secret + "\n").encode())
+        child.stdin.close()
+    except (BrokenPipeError, OSError):
+        pass  # startup poll below reports the dead child
     # Adapter configuration/secrets belong to the kernel process;
     # drop them from the proxy's environment after spawning.
     for name in ("OPENAI_API_KEY", "UAOXXX_HTTP_BASE_URL",

@@ -77,10 +77,118 @@ def _check_finite_tree(obj: Any, name: str) -> None:
         for v in obj:
             _check_finite_tree(v, name)
 
+def _jcs_number(v: float) -> str:
+    """ECMAScript Number::toString, as RFC 8785 section 3.2.2.3
+    requires (audit ed.7 R-04: the contracts declare RFC8785-JCS,
+    so canonical_json must actually be JCS, not json.dumps)."""
+    if v == 0:
+        return "0"  # also -0.0
+    sign = "-" if v < 0 else ""
+    r = repr(abs(v))  # shortest round-trip digits, as in JS engines
+    if "e" in r or "E" in r:
+        mant, exp = r.lower().split("e")
+        exp10 = int(exp)
+    else:
+        mant, exp10 = r, 0
+    if "." in mant:
+        ip, fp = mant.split(".")
+        digits = ip + fp
+        exp10 -= len(fp)
+    else:
+        digits = mant
+    digits = digits.lstrip("0")
+    trimmed = digits.rstrip("0")
+    exp10 += len(digits) - len(trimmed)
+    digits = trimmed
+    k = len(digits)
+    n = k + exp10  # value == digits * 10^(n-k), ES spec variables
+    if k <= n <= 21:
+        out = digits + "0" * (n - k)
+    elif 0 < n <= 21:
+        out = digits[:n] + "." + digits[n:]
+    elif -6 < n <= 0:
+        out = "0." + "0" * (-n) + digits
+    else:
+        mant_out = digits if k == 1 else digits[0] + "." + digits[1:]
+        e = n - 1
+        out = mant_out + "e" + ("+" if e >= 0 else "-") + str(abs(e))
+    return sign + out
+
+
+_JCS_ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f",
+                "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def _jcs_string(s: str) -> str:
+    out = ['"']
+    for ch in s:
+        esc = _JCS_ESCAPES.get(ch)
+        if esc is not None:
+            out.append(esc)
+        elif 0xD800 <= ord(ch) <= 0xDFFF:
+            # Lone surrogate: not valid I-JSON; escaping it is
+            # non-idempotent across reparse (reviewer break).
+            raise ValidationError(
+                "canonical_json: lone surrogate in string")
+        elif ord(ch) < 0x20:
+            out.append("\\u%04x" % ord(ch))
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def _jcs(obj: Any) -> str:
+    if obj is None:
+        return "null"
+    if obj is True:
+        return "true"
+    if obj is False:
+        return "false"
+    if isinstance(obj, int):
+        # JCS numbers are IEEE-754 doubles; ints beyond the exact
+        # integer range serialize as the double they denote.
+        if abs(obj) <= 9007199254740991:
+            return str(obj)
+        try:
+            return _jcs_number(float(obj))
+        except OverflowError:
+            raise ValidationError(
+                "canonical_json: integer beyond IEEE-754 range")
+    if isinstance(obj, float):
+        if not math.isfinite(obj):
+            raise ValidationError(
+                "canonical_json: non-finite number (NaN/Inf rejected)")
+        return _jcs_number(obj)
+    if isinstance(obj, str):
+        return _jcs_string(obj)
+    if isinstance(obj, (list, tuple)):
+        return "[" + ",".join(_jcs(v) for v in obj) + "]"
+    if isinstance(obj, dict):
+        for key in obj:
+            if not isinstance(key, str):
+                raise ValidationError(
+                    "canonical_json: object keys must be strings")
+        # RFC 8785 3.2.3: sort by UTF-16 code units, not code points.
+        keys = sorted(obj, key=lambda s: s.encode(
+            "utf-16-be", "surrogatepass"))
+        return "{" + ",".join(
+            _jcs_string(key) + ":" + _jcs(obj[key]) for key in keys) + "}"
+    raise ValidationError(
+        f"canonical_json: unsupported type {type(obj).__name__}")
+
+
 def canonical_json(obj: Any) -> bytes:
-    # allow_nan=False: a NaN/Inf anywhere is an error, never a fingerprint.
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False, allow_nan=False).encode()
+    """RFC 8785 (JCS) canonical JSON bytes (audit ed.7 R-04).
+
+    Previously json.dumps(sort_keys=True), which differs from JCS
+    for integral floats (1.0 vs 1) and non-BMP keys (code-point vs
+    UTF-16 order) while the exported contracts declared
+    RFC8785-JCS.  Signatures/hashes over payloads containing such
+    values change with this fix; payloads without them are
+    byte-identical.  Training-data digests use training.data's own
+    canonical() and are unaffected."""
+    return _jcs(obj).encode("utf-8")
 
 def fingerprint(obj: Any) -> str:
     return hashlib.sha256(canonical_json(obj)).hexdigest()
@@ -319,3 +427,14 @@ class Evidence:
             raise ValidationError("evidence signature does not verify")
         return candidate
     def to_dict(self) -> dict: return asdict(self)
+
+
+def canonical_json_legacy(obj: Any, *, ensure_ascii: bool = False) -> bytes:
+    """Pre-ed.7 canonical form (json.dumps sort_keys), for VERIFYING
+    artifacts signed/hashed before the JCS fix only: audit-chain
+    entries, anchor/HWM HMACs, grant provenance, and weights
+    manifests (training signer uses ensure_ascii=True).  Never sign
+    new material with this."""
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=ensure_ascii,
+                      allow_nan=False).encode()

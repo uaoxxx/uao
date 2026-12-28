@@ -30,7 +30,8 @@ check, so the anchor is actually used rather than decorative.
 from __future__ import annotations
 import hashlib, hmac, json, math, os, threading, time
 from dataclasses import dataclass, field, asdict
-from .categories import canonical_json, require_finite
+from .categories import (canonical_json, canonical_json_legacy,
+                         require_finite)
 from .errors import AuditError, ValidationError
 
 GENESIS = "0" * 64
@@ -48,6 +49,19 @@ class AuditEntry:
         body = {"index": self.index, "timestamp": self.timestamp, "event": self.event,
                 "actor": self.actor, "detail": self.detail, "prev_hash": self.prev_hash}
         return hashlib.sha256(canonical_json(body)).hexdigest()
+
+    def compute_hash_legacy(self) -> str:
+        body = {"index": self.index, "timestamp": self.timestamp,
+                "event": self.event, "actor": self.actor,
+                "detail": self.detail, "prev_hash": self.prev_hash}
+        return hashlib.sha256(
+            canonical_json_legacy(body)).hexdigest()
+
+    def hash_matches(self) -> bool:
+        # Ed.7 R-04 migration: pre-JCS entries hashed integral
+        # floats as 1.0; accept either hash on verify, write JCS.
+        return self.entry_hash in (self.compute_hash(),
+                                   self.compute_hash_legacy())
 
 def _entry_from_dict(obj) -> AuditEntry:
     if not isinstance(obj, dict):
@@ -126,10 +140,10 @@ class AuditChain:
             if e.index != i: return False, f"index gap at {i} (deletion?)"
             if e.prev_hash != prev: return False, f"prev_hash break at {i}"
             try:
-                digest = e.compute_hash()
+                matched = e.hash_matches()
             except (ValueError, TypeError):
                 return False, f"unhashable entry at {i}"
-            if e.entry_hash != digest: return False, f"hash mismatch at {i} (replacement?)"
+            if not matched: return False, f"hash mismatch at {i} (replacement?)"
             prev = e.entry_hash
         if expected_length is not None and len(entries) != expected_length:
             return False, (f"length {len(entries)} != expected "
@@ -210,7 +224,10 @@ class ExternalAnchor:
                     if k != "hmac_sha256"}
             expected = hmac.new(self.key, canonical_json(body),
                                 hashlib.sha256).hexdigest()
-            if not hmac.compare_digest(mac, expected):
+            legacy = hmac.new(self.key, canonical_json_legacy(body),
+                              hashlib.sha256).hexdigest()
+            if not (hmac.compare_digest(mac, expected)
+                    or hmac.compare_digest(mac, legacy)):
                 raise AuditError(
                     "anchor HMAC verification failed; anchor was "
                     "re-written without the anchor key (R3-1, "
@@ -252,7 +269,7 @@ class ExternalAnchor:
             for i in range(prior["length"], len(entries)):
                 e = entries[i]
                 if e.index != i or e.prev_hash != prev \
-                        or e.entry_hash != e.compute_hash():
+                        or not e.hash_matches():
                     ok, why = False, f"tail break at {i}"
                     break
                 prev = e.entry_hash

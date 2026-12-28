@@ -6,9 +6,9 @@
 التغطية** (`skipped: coverage_pct (not computed this run)`) —
 التغطية مولّدة عند `--run-coverage` محليًا وغير مُتحقق منها في CI. أعداد الاختبارات داخل أقسام الدورات/المعالجات أدناه
 لقطات تاريخية عند كل خطوة، ليست العدد الحالي.
-- الكود: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة Python، <!-- docnum:src_lines -->15028<!-- /docnum --> سطرًا (`src/uaoxxx/`).
-- الاختبارات: **<!-- docnum:tests -->604<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية).
-- التغطية: **<!-- docnum:coverage_pct -->79<!-- /docnum -->%** (coverage على src+training، <!-- docnum:statements -->9764<!-- /docnum --> عبارة).
+- الكود: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة Python، <!-- docnum:src_lines -->15304<!-- /docnum --> سطرًا (`src/uaoxxx/`).
+- الاختبارات: **<!-- docnum:tests -->612<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية).
+- التغطية: **<!-- docnum:coverage_pct -->79<!-- /docnum -->%** (coverage على src+training، <!-- docnum:statements -->9915<!-- /docnum --> عبارة).
 - **تدقيق F المستقل (2026-12-26، 45 عيبًا على main قبل دمج R6):**
   ما أُصلح أصلًا في R6 وما أُصلح الآن وما بقي قرار مالك موثق
   بأدلة تشغيل في `docs/AUDIT_REMEDIATION.md` قسم F. لا `latest`،

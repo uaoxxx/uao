@@ -650,12 +650,17 @@ class OpenAIChatCompletionsAdapter(MockAdapter):
     """
     name = "openai_compatible"
     def __init__(self, base_url: str | None = None, model: str = "mock-model",
-                 api_key: str | None = None, timeout: float = 30.0):
+                 api_key: str | None = None, max_tokens_cap: int = 8192, timeout: float = 30.0):
         super().__init__()
         self.base_url = base_url.rstrip("/") if base_url else None
         self._configured_origin = _origin_of(self.base_url) \
             if self.base_url else None
         self.model = model
+        # M-07: operator cap on requester-chosen max_tokens.
+        if isinstance(max_tokens_cap, bool) or \
+                not isinstance(max_tokens_cap, int) or max_tokens_cap <= 0:
+            raise ValueError("max_tokens_cap must be a positive int")
+        self.max_tokens_cap = max_tokens_cap
         self.api_key = api_key if api_key is not None else os.environ.get("OPENAI_API_KEY")
         self.timeout = timeout
     def egress_allowlist(self) -> frozenset:
@@ -680,19 +685,38 @@ class OpenAIChatCompletionsAdapter(MockAdapter):
                                   "parameters": effect.parameters})
         return [{"role": "user", "content": content}]
     def execute(self, effect: Effect) -> dict:
+        # M-07: the model is the operator's, never the
+        # requester's; max_tokens is bounded by the operator cap.
+        # Refused BEFORE dispatch (AdapterRejectedError), in mock
+        # mode too, so the bound cannot be probed around.
+        req_model = effect.parameters.get("model")
+        if req_model is not None and req_model != self.model:
+            raise AdapterRejectedError(
+                0, f"requester-chosen model {req_model!r} refused; "
+                   f"operator model is {self.model!r} (M-07)")
+        req_tokens = effect.parameters.get("max_tokens")
+        if req_tokens is not None and (
+                isinstance(req_tokens, bool)
+                or not isinstance(req_tokens, int)
+                or req_tokens <= 0
+                or req_tokens > self.max_tokens_cap):
+            raise AdapterRejectedError(
+                0, f"max_tokens {req_tokens!r} refused; operator "
+                   f"cap is {self.max_tokens_cap} (M-07)")
         if not self.base_url:
             super().execute(effect)
             return {"id": effect.effect_id, "model": self.model,
                     "choices": [{"message": {"role": "assistant",
                                   "content": f"mock completion for {effect.operation}"}}],
                     "mock": True}
-        model = effect.parameters.get("model")
-        payload: dict = {"model": model if isinstance(model, str) and model else self.model,
+        payload: dict = {"model": self.model,
                          "messages": self._messages(effect)}
-        for k in ("temperature", "top_p", "max_tokens"):
+        for k in ("temperature", "top_p"):
             v = effect.parameters.get(k)
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 payload[k] = v
+        if req_tokens is not None:
+            payload["max_tokens"] = req_tokens
         headers = {"Idempotency-Key": effect.idempotency_key}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"

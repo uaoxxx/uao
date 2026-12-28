@@ -165,13 +165,22 @@ class TestC01UnsignedApproval(unittest.TestCase):
 class TestH01NonceReplay(unittest.TestCase):
     def test_h01_replay_after_10001_flood_refused(self):
         k, key, alice, bob, _auth = make_kernel()
+        carol_key = ActorKey()
+        carol = enroll_principal(k, k._admin_key, Principal(
+            "carol", "human", "human-carol", carol_key.public_key_hex))
         p = build_shell_mutate_payload(k._bob_key, bob, "company",
-                                       k.deployment_id)
+                                       k.deployment_id,
+                                       co_key=carol_key,
+                                       co_principal=carol)
         k.mutate_shell_signed(p["context"], bob, p["signature_hex"],
-                              p["nonce"], p["issued_at"])
+                              p["nonce"], p["issued_at"],
+                              co_actor=carol,
+                              co_signature_hex=p["co_signature_hex"])
         with self.assertRaises(ValidationError):
             k.mutate_shell_signed(p["context"], bob, p["signature_hex"],
-                                  p["nonce"], p["issued_at"])
+                                  p["nonce"], p["issued_at"],
+                                  co_actor=carol,
+                                  co_signature_hex=p["co_signature_hex"])
         for _i in range(10001):
             n, ia = uuid.uuid4().hex, time.time()
             msg = canonical_json({
@@ -184,7 +193,9 @@ class TestH01NonceReplay(unittest.TestCase):
                                if c.name == "lab")
         with self.assertRaises(ValidationError):
             k.mutate_shell_signed(p["context"], bob, p["signature_hex"],
-                                  p["nonce"], p["issued_at"])
+                                  p["nonce"], p["issued_at"],
+                                  co_actor=carol,
+                                  co_signature_hex=p["co_signature_hex"])
 
     def test_h01_replay_after_restart_refused(self):
         with tempfile.TemporaryDirectory() as d:
@@ -197,10 +208,18 @@ class TestH01NonceReplay(unittest.TestCase):
             bob_key = ActorKey()
             bob = enroll_principal(k, admin_key, Principal(
                 "bob", "human", "human-bob", bob_key.public_key_hex))
+            carol_key = ActorKey()
+            carol = enroll_principal(k, admin_key, Principal(
+                "carol", "human", "human-carol",
+                carol_key.public_key_hex))
             p = build_shell_mutate_payload(bob_key, bob, "company",
-                                           k.deployment_id)
+                                           k.deployment_id,
+                                           co_key=carol_key,
+                                           co_principal=carol)
             k.mutate_shell_signed(p["context"], bob, p["signature_hex"],
-                                  p["nonce"], p["issued_at"])
+                                  p["nonce"], p["issued_at"],
+                                  co_actor=carol,
+                                  co_signature_hex=p["co_signature_hex"])
             k.close()
             k2 = Kernel(state_path=state)
             try:
@@ -208,7 +227,9 @@ class TestH01NonceReplay(unittest.TestCase):
                 with self.assertRaises(ValidationError):
                     k2.mutate_shell_signed(
                         p["context"], bob2, p["signature_hex"],
-                        p["nonce"], p["issued_at"])
+                        p["nonce"], p["issued_at"],
+                        co_actor=k2.principals["carol"],
+                        co_signature_hex=p["co_signature_hex"])
             finally:
                 k2.close()
 

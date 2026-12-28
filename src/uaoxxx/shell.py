@@ -19,8 +19,9 @@ contract a configured endpoint must honour (4xx = not executed).
 No adapter ever retries or resends automatically.
 """
 from __future__ import annotations
-import _thread
-import contextlib, http.client, json, os, socket, subprocess, sys, threading
+import _socket, _thread
+import atexit, contextlib, gc, http.client, json, os, signal, socket
+import subprocess, sys, threading, weakref
 import time, urllib.error, urllib.parse, urllib.request, uuid
 from dataclasses import dataclass, field
 from .categories import Effect, Principal, canonical_json
@@ -42,26 +43,61 @@ class AdapterRejectedError(RuntimeError):
 # socket API -- a retargeted base_url, urllib, socket.socket, the
 # C base class _socket.socket (whose connect/connect_ex/sendto/
 # sendmsg bypass patches on the Python subclass, N-01), DNS for
-# another host/port, a spawned subprocess -- are cut at the guard
-# and surface as UnknownOutcomeError (the dispatch intent is
+# another host/port, a spawned subprocess, opening an inbound
+# listener (bind/listen/accept -- no adapter path needs one,
+# audit ed.9 R-03), wrapping an existing fd
+# (socket.socket(fileno=os.dup(...)) -- peer-checked, review
+# break), or registering a deferred callback that would execute
+# after the guard exits (weakref.finalize, weakref.ref callbacks,
+# gc.callbacks, atexit, signal handlers/timers, os.register_at_fork,
+# sys.addaudithook -- R-04) -- are cut at the guard, or (finalize/
+# ref callbacks, which stdlib facilities register internally) made
+# to inherit the captured guard, and surface as
+# UnknownOutcomeError (the dispatch intent is
 # already durable, so the outcome is unknown, never a clean denial
 # and never a retry).  Two layers, neither claimed absolute (see
 # the residual limit below):
 #   1. A CPython audit hook (sys.addaudithook, installed once)
 #      fired from C, so it sees _socket-level calls the Python
 #      patches cannot: socket.connect (incl. connect_ex),
-#      socket.sendto, socket.sendmsg, socket.getaddrinfo,
+#      socket.sendto, socket.sendmsg, socket.bind (R-03: cuts
+#      _socket-level bind too), socket.getaddrinfo,
 #      socket.gethostbyname, socket.gethostbyaddr,
 #      socket.getnameinfo, and the process-creation events
 #      subprocess.Popen / os.system / os.posix_spawn / os.fork /
 #      os.exec.  Its gate is the same thread-local state: outside
 #      egress_guard() it has no effect at all.
 #   2. Python-level patches (connect/connect_ex/sendto/sendmsg,
-#      create_connection, getaddrinfo -- which also records the
-#      resolved set -- gethostbyname*/gethostbyaddr/getnameinfo,
-#      socket.fromfd, Thread.start, Popen and the os.spawn*/exec*/
-#      fork family) as defence in depth; each deny message names
-#      the layer that fired so tests can prove each layer alone.
+#      bind/listen/accept/create_server, create_connection,
+#      getaddrinfo -- which also records the resolved set --
+#      gethostbyname*/gethostbyaddr/getnameinfo, socket.fromfd,
+#      socket.__init__ fileno wrapping (peer-checked: a connected
+#      or listening fd is denied unless its peer is the captured
+#      allowed origin, which is what ssl.SSLSocket._create wraps
+#      on the official HTTPS path), Thread.start, Popen and the
+#      os.spawn*/exec*/fork family, signal.signal/
+#      signal.setitimer/sys.addaudithook registration denied
+#      whole, weakref.finalize/weakref.ref/os.register_at_fork/
+#      atexit callbacks wrapped to run under the captured guard
+#      -- the denial form broke TemporaryDirectory/
+#      ThreadPoolExecutor/weak containers and first import of
+#      concurrent.futures.thread inside the guard, which register
+#      such callbacks internally, review break) as defence in
+#      depth; each deny message names the layer that fired so
+#      tests can prove each layer alone.
+#      weakref.ref is replaced by a real subclass of the C type
+#      (never a function: that broke WeakValueDictionary,
+#      isinstance and subclassing process-wide), whose metaclass
+#      delegates isinstance/issubclass to the C type so pre-existing
+#      subclasses (WeakMethod, KeyedRef) still test as refs.
+#      gc.callbacks is a plain list no patch can intercept
+#      (reassigning it is ignored by CPython's gc, measured), so
+#      egress_guard snapshots it on entry and restores it on exit:
+#      a callback appended inside the guard may fire during the
+#      guard -- on the guarded thread, where its egress is
+#      denied -- but never after it (R-04).  Collateral: a gc
+#      callback another thread appends during the guard window is
+#      likewise removed at exit; the list is process-global.
 # The gateway wraps every adapter.execute in egress_guard() with
 # the allowlist CAPTURED AT REGISTRATION (AdapterRegistry below),
 # never queried from the adapter at execute time: an adapter that
@@ -81,13 +117,40 @@ class AdapterRejectedError(RuntimeError):
 # modules, undo the patches, or control the process environment /
 # interpreter (the settled in-process limit, SECURITY.md); (c)
 # write with send/sendall on a socket that was already connected
-# before the guard was entered (CPython fires no audit event for
-# send/sendall, listen or accept; sendmsg/sendto with no address
-# ARE peer-checked, and socket.fromfd is cut, but a pre-held
-# connected socket object is not); or (d) act from another
-# process or a pre-existing thread under the same uid, which the
-# thread-local state never reaches.  Closing those needs process
-# separation + an OS-level egress policy, not claimed here.
+# before the guard was entered, or listen/accept on a socket that
+# was already BOUND before the guard was entered via the C base
+# class _socket.socket (CPython fires no audit event for
+# send/sendall, listen or accept, and _socket.socket is immutable
+# so its methods cannot be patched; the Python socket.socket
+# spellings ARE patched -- including socket.__init__(fileno=...)
+# peer-checking -- bind at any level is audit-cut, and
+# sendmsg/sendto with no address ARE peer-checked, but a pre-held
+# connected or pre-bound _socket object, the C spelling
+# _socket.socket(fileno=os.dup(...)), and a socket subclass that
+# calls _socket.socket.__init__ directly are not: the
+# socket.__new__ audit event carries family/type/proto only, no
+# fileno, so it cannot distinguish fd wrapping from plain
+# construction, measured); (d) run deferred code through a
+# channel with no registration point the patches mediate, at
+# FULL size -- this channel is not cut at all: a class defined
+# by the adapter with __del__ that connects/sends to ANY
+# destination, kept alive in a reference cycle or by a reference
+# dropped after the guard exits, executes unguarded whenever
+# refcounting or GC finalizes it, including a gc.collect() or an
+# allocation-triggered collection on a pre-existing/other thread
+# during or after the guard (measured: bytes reached a listener
+# under egress_guard(())); the same holds for a C tp_finalize,
+# a weakref/finalize/signal/atexit callback registered before
+# the guard was entered, one registered through the C spelling
+# _weakref.ref, and registration functions captured before the
+# guard was entered -- those execute whenever they fire, guarded
+# or not; or (e) act from another process or a pre-existing
+# thread under the same uid, which the thread-local state never
+# reaches (including a gc callback appended inside the guard but
+# fired by a collection on such a thread before the guard exits,
+# and __del__ finalization by such a collection).  Closing those
+# needs process separation + an OS-level egress policy, not
+# claimed here.
 _egress_local = threading.local()
 _egress_installed = False
 _egress_install_lock = threading.Lock()
@@ -162,6 +225,67 @@ def _check_socket_destination(sock, address, via: str = ""):
     _check_destination(address, family, via)
 
 
+def _wrap_deferred(fn, state):
+    """Run a deferred callback under the guard captured at
+    registration (R-04 review break), exactly as threads started
+    under the guard inherit it: whenever/wherever it fires --
+    after the guard, on a GC thread -- its egress is checked
+    against the captured allowlist, never unguarded.  Denying
+    registration instead broke stdlib facilities that register
+    finalize/ref callbacks internally (TemporaryDirectory,
+    ThreadPoolExecutor, weak containers)."""
+    allowed = set(state["allowed"])
+    resolved = state["resolved"]
+
+    def run(*a, **kw):
+        outer = _egress_state()
+        _egress_local.state = {"allowed": set(allowed),
+                               "resolved": resolved}
+        try:
+            return fn(*a, **kw)
+        finally:
+            _egress_local.state = outer
+
+    return run
+
+
+def _check_fileno_socket(fileno, via: str = ""):
+    """Peer-check socket.__init__(fileno=...) under the guard.
+
+    Review break: socket.socket(fileno=os.dup(connected_fd))
+    wrapped a pre-connected socket whose send/sendall no audit
+    event or patch mediates, and socket.fromfd being cut did not
+    cover it.  A blanket denial would break the official HTTPS
+    path (ssl.SSLSocket._create wraps the connected socket via
+    super().__init__(fileno=sock.fileno())), so the fd is peeked
+    through a dup: a listening fd is denied whole, a connected
+    fd only if its peer is not the captured allowed/resolved
+    origin, an AF_UNIX connected fd always.  An unconnected fd
+    may be wrapped; its connect/sendto stay destination-checked.
+    Collateral: socket.socketpair() inside the guard constructs
+    connected AF_UNIX sockets this way and is denied."""
+    try:
+        peek = _socket.socket(fileno=os.dup(fileno))
+    except Exception:
+        _egress_deny(f"socket fileno {fileno!r} wrapping", via)
+    try:
+        if peek.getsockopt(socket.SOL_SOCKET,
+                           socket.SO_ACCEPTCONN):
+            _egress_deny("socket fileno wrapping of a listening "
+                         "socket (inbound listener)", via)
+        try:
+            peer = peek.getpeername()
+        except OSError:
+            return  # unconnected: connect/sendto still checked
+        if peek.family == socket.AF_UNIX or \
+                not isinstance(peer, tuple):
+            _egress_deny(f"socket fileno wrapping of a connected "
+                         f"non-IP socket {peer!r}", via)
+        _check_destination(peer, peek.family, via)
+    finally:
+        peek.close()
+
+
 def _dns_bound_port(host, port, state, via: str = "") -> int:
     """Validate a getaddrinfo (host, port) against the guard.
 
@@ -195,15 +319,20 @@ def _dns_bound_port(host, port, state, via: str = "") -> int:
 
 # Audit events the hook mediates (measured on CPython 3.12):
 # socket.connect also fires for connect_ex and for the C base
-# class _socket.socket; socket.gethostbyname also for
-# gethostbyname_ex.  There is no event for send/sendall on an
-# already-connected socket, nor for listen/accept, and
-# fromfd/socketpair surface only as socket.__new__ -- see the
-# residual limit above.  Process creation: subprocess.Popen,
-# os.system and os.posix_spawn fire their own events; the
-# os.spawn* family fires os.fork; os.exec* fires os.exec.
+# class _socket.socket; socket.bind fires for both spellings
+# too (R-03), which is what cuts _socket-level listener creation
+# -- no adapter path binds, so bind is denied whole under guard;
+# socket.gethostbyname also for gethostbyname_ex.  There is no
+# event for send/sendall on an already-connected socket, nor for
+# listen/accept, and fromfd/socketpair/fileno wrapping surface
+# only as socket.__new__ with no fileno argument -- see the
+# residual limit above.  Process
+# creation: subprocess.Popen, os.system and os.posix_spawn fire
+# their own events; the os.spawn* family fires os.fork;
+# os.exec* fires os.exec.
 _EGRESS_AUDIT_EVENTS = frozenset({
     "socket.connect", "socket.sendto", "socket.sendmsg",
+    "socket.bind",
     "socket.getaddrinfo", "socket.gethostbyname",
     "socket.gethostbyaddr", "socket.getnameinfo",
     "subprocess.Popen", "os.system", "os.posix_spawn",
@@ -219,8 +348,12 @@ def _egress_audit_hook(event, args):
     if state is None:
         return
     via = " (audit hook)"
-    if event in ("socket.connect", "socket.sendto",
-                 "socket.sendmsg"):
+    if event == "socket.bind":
+        # R-03: no adapter path binds (outbound-only); a bind is
+        # listener creation, denied whole whatever the allowlist.
+        _egress_deny("socket.bind (inbound listener)", via)
+    elif event in ("socket.connect", "socket.sendto",
+                   "socket.sendmsg"):
         _check_socket_destination(
             args[0], args[1] if len(args) > 1 else None, via)
     elif event == "socket.getaddrinfo":
@@ -244,8 +377,22 @@ def _install_egress_guard() -> None:
         orig_sendto = socket.socket.sendto
         orig_sendmsg = getattr(socket.socket, "sendmsg", None)
         orig_create = socket.create_connection
+        orig_create_server = socket.create_server
+        orig_bind = socket.socket.bind
+        orig_listen = socket.socket.listen
+        orig_accept = socket.socket.accept
         orig_getaddrinfo = socket.getaddrinfo
         orig_fromfd = socket.fromfd
+        orig_socket_init = socket.socket.__init__
+        orig_finalize_init = weakref.finalize.__init__
+        orig_weakref_ref = weakref.ref
+        orig_atexit_register = atexit.register
+        orig_atexit_unregister = atexit.unregister
+        orig_signal_signal = signal.signal
+        orig_setitimer = getattr(signal, "setitimer", None)
+        orig_register_at_fork = getattr(
+            os, "register_at_fork", None)
+        orig_addaudithook = sys.addaudithook
         orig_thread_start = threading.Thread.start
         orig_popen = subprocess.Popen.__init__
 
@@ -274,6 +421,168 @@ def _install_egress_guard() -> None:
         def create_connection(address, *a, **kw):
             _check_destination(address)
             return orig_create(address, *a, **kw)
+
+        # Audit ed.9 R-03: bind/listen/accept under the guard let
+        # an adapter open an inbound listener and sendall to
+        # whoever connected, under a deny-all allowlist.  No
+        # official adapter path binds or accepts (outbound HTTP
+        # only), so all three are denied whole under guard; the
+        # socket.bind audit event above also cuts the _socket
+        # spelling of bind, and socketserver/http.server listener
+        # creation reaches these same methods.
+        def bind(self, address):
+            if _egress_state() is not None:
+                _egress_deny("socket.bind (inbound listener)",
+                             " (bind patch)")
+            return orig_bind(self, address)
+
+        def listen(self, *a, **kw):
+            if _egress_state() is not None:
+                _egress_deny("socket.listen (inbound listener)",
+                             " (listen patch)")
+            return orig_listen(self, *a, **kw)
+
+        def accept(self):
+            if _egress_state() is not None:
+                _egress_deny("socket.accept (inbound listener)",
+                             " (accept patch)")
+            return orig_accept(self)
+
+        def create_server(*a, **kw):
+            if _egress_state() is not None:
+                _egress_deny("socket.create_server (inbound "
+                             "listener)", " (create_server patch)")
+            return orig_create_server(*a, **kw)
+
+        # Audit ed.9 R-04 + review breaks: deferred callbacks
+        # registered inside the guard execute after it.  Where
+        # registration has no legitimate in-guard stdlib use and
+        # process-global side effects (signal handler/timer,
+        # audit hook), deny it whole; collateral: first import
+        # inside the guard of a module that registers one of
+        # those at import time fails.  finalize/ref/at-fork/
+        # atexit callbacks are registered internally by stdlib
+        # facilities an adapter may legitimately use or import
+        # inside the guard (TemporaryDirectory,
+        # ThreadPoolExecutor, weak containers,
+        # concurrent.futures.thread), so those are wrapped to
+        # inherit the captured guard instead of denied.
+        # gc.callbacks cannot be patched (plain list);
+        # egress_guard snapshots/restores it.
+        def finalize_init(self, *a, **kw):
+            state = _egress_state()
+            if state is not None:
+                if len(a) >= 2:
+                    a = (a[0], _wrap_deferred(a[1], state)) + a[2:]
+                elif "func" in kw:
+                    kw = dict(kw, func=_wrap_deferred(
+                        kw["func"], state))
+            return orig_finalize_init(self, *a, **kw)
+
+        # weakref.ref replacement MUST stay a type (review
+        # break): the function form broke WeakValueDictionary
+        # (KeyedRef.__new__ calls ref.__new__), isinstance(x,
+        # weakref.ref) and subclassing, process-wide and outside
+        # the guard.  A subclass of the C type keeps all three;
+        # its metaclass delegates isinstance/issubclass to the C
+        # type so instances of pre-existing subclasses (WeakMethod,
+        # KeyedRef) still test as refs, and internal callers of
+        # ref.__new__(cls, obj, callback) with such a cls work.
+        class _RefMeta(type):
+            def __instancecheck__(cls, inst):
+                return isinstance(inst, orig_weakref_ref)
+
+            def __subclasscheck__(cls, sub):
+                return isinstance(sub, type) and \
+                    issubclass(sub, orig_weakref_ref)
+
+        class ref(orig_weakref_ref, metaclass=_RefMeta):
+            __slots__ = ()
+
+            def __new__(cls, obj, callback=None):
+                state = _egress_state()
+                if callback is not None and state is not None:
+                    callback = _wrap_deferred(callback, state)
+                if callback is None:
+                    return orig_weakref_ref.__new__(cls, obj)
+                return orig_weakref_ref.__new__(
+                    cls, obj, callback)
+
+        # atexit is wrapped, not denied: weakref.finalize itself
+        # registers its exit function through atexit on first use,
+        # so denying broke TemporaryDirectory/finalize first used
+        # inside the guard (measured).  Registration returns the
+        # original callable (decorator form); unregister is
+        # patched to resolve it back to the wrapped registration.
+        atexit_wrapped = []
+
+        def atexit_register(fn, *a, **kw):
+            state = _egress_state()
+            if state is None:
+                return orig_atexit_register(fn, *a, **kw)
+            wrapped = _wrap_deferred(fn, state)
+            atexit_wrapped.append((fn, wrapped))
+            orig_atexit_register(wrapped, *a, **kw)
+            return fn
+
+        def atexit_unregister(fn):
+            matched = [w for orig, w in atexit_wrapped
+                       if orig is fn]
+            if not matched:
+                return orig_atexit_unregister(fn)
+            atexit_wrapped[:] = [(o, w) for o, w in atexit_wrapped
+                                 if o is not fn]
+            for wrapped in matched:
+                orig_atexit_unregister(wrapped)
+
+        def signal_signal(signum, handler):
+            if _egress_state() is not None:
+                _egress_deny("signal.signal handler registration "
+                             "(deferred callback)",
+                             " (signal.signal patch)")
+            return orig_signal_signal(signum, handler)
+
+        def signal_setitimer(which, seconds, interval=0.0):
+            if _egress_state() is not None:
+                _egress_deny("signal.setitimer (deferred "
+                             "callback)",
+                             " (signal.setitimer patch)")
+            return orig_setitimer(which, seconds, interval)
+
+        def register_at_fork(*a, **kw):
+            # Wrapped, not denied: stdlib modules register
+            # at-fork callbacks at import time
+            # (concurrent.futures.thread, logging), so denying
+            # broke first import inside the guard -- measured via
+            # ThreadPoolExecutor.  The callbacks inherit the
+            # captured guard in whichever process they fire.
+            state = _egress_state()
+            if state is not None:
+                kw = {k: (_wrap_deferred(v, state)
+                          if v is not None else v)
+                      for k, v in kw.items()}
+            return orig_register_at_fork(*a, **kw)
+
+        def addaudithook(hook):
+            if _egress_state() is not None:
+                _egress_deny("sys.addaudithook (deferred "
+                             "callback)", " (addaudithook patch)")
+            return orig_addaudithook(hook)
+
+        def socket_init(self, family=-1, type=-1, proto=-1,
+                        fileno=None):
+            # Review break: socket.socket(fileno=os.dup(...))
+            # under the guard; peer-checked in
+            # _check_fileno_socket (ssl wrap of an allowed peer
+            # stays working).  Also covers socket.dup() and
+            # socketpair() construction spellings, which build
+            # through this __init__.
+            if fileno is not None and fileno != -1 and \
+                    _egress_state() is not None:
+                _check_fileno_socket(
+                    fileno, " (socket fileno patch)")
+            return orig_socket_init(
+                self, family, type, proto, fileno)
 
         def getaddrinfo(host, port, *a, **kw):
             state = _egress_state()
@@ -406,8 +715,26 @@ def _install_egress_guard() -> None:
         if orig_sendmsg is not None:
             socket.socket.sendmsg = sendmsg
         socket.create_connection = create_connection
+        socket.create_server = create_server
+        socket.socket.bind = bind
+        socket.socket.listen = listen
+        socket.socket.accept = accept
         socket.getaddrinfo = getaddrinfo
         socket.fromfd = fromfd
+        socket.socket.__init__ = socket_init
+        weakref.finalize.__init__ = finalize_init
+        # Both names point at the guarded subclass, preserving
+        # weakref.ref is weakref.ReferenceType; the C spelling
+        # _weakref.ref remains the declared residual (d).
+        weakref.ref = ref
+        weakref.ReferenceType = ref
+        atexit.register = atexit_register
+        atexit.unregister = atexit_unregister
+        signal.signal = signal_signal
+        if orig_setitimer is not None:
+            signal.setitimer = signal_setitimer
+        if orig_register_at_fork is not None:
+            os.register_at_fork = register_at_fork
         # N-01 defence in depth: the port-unbindable DNS lookups
         # are also patched at module level (the audit hook cuts
         # the _socket-level spellings of the same calls).
@@ -429,8 +756,12 @@ def _install_egress_guard() -> None:
         subprocess.Popen.__init__ = popen_init
         # N-01: the C-level layer, installed exactly once for the
         # process (audit hooks cannot be removed); inert whenever
-        # the calling thread is outside egress_guard().
-        sys.addaudithook(_egress_audit_hook)
+        # the calling thread is outside egress_guard().  Installed
+        # through the captured original, then sys.addaudithook
+        # itself is patched so guarded code cannot register a
+        # deferred hook of its own (R-04 review break).
+        orig_addaudithook(_egress_audit_hook)
+        sys.addaudithook = addaudithook
         # Stage 4 attack 2: every other stdlib process-creation /
         # image-replacement path is cut too -- posix_spawn(p) and
         # spawn* bypassed Popen entirely, and fork/exec would shed
@@ -466,10 +797,20 @@ def egress_guard(allowed_origins=()):
     outer = _egress_state()
     if outer is not None:  # nesting only narrows
         allowed &= outer["allowed"]
+    # R-04: gc.callbacks is a plain process-global list; a
+    # callback appended inside the guard would fire after it,
+    # unguarded.  Snapshot on entry, restore exactly on exit
+    # (nested guards restore to their own entry state, so the
+    # outermost exit removes everything appended under it).
+    gc_list = gc.callbacks
+    gc_snapshot = list(gc_list)
     _egress_local.state = {"allowed": allowed, "resolved": set()}
     try:
         yield
     finally:
+        if gc.callbacks is not gc_list:
+            gc.callbacks = gc_list
+        gc_list[:] = gc_snapshot
         _egress_local.state = outer
 
 

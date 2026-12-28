@@ -6,9 +6,16 @@
 التغطية** (`skipped: coverage_pct (not computed this run)`) —
 التغطية مولّدة عند `--run-coverage` محليًا وغير مُتحقق منها في CI. أعداد الاختبارات داخل أقسام الدورات/المعالجات أدناه
 لقطات تاريخية عند كل خطوة، ليست العدد الحالي.
-- الكود: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة Python، <!-- docnum:src_lines -->15304<!-- /docnum --> سطرًا (`src/uaoxxx/`).
-- الاختبارات: **<!-- docnum:tests -->612<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية).
-- التغطية: **<!-- docnum:coverage_pct -->79<!-- /docnum -->%** (coverage على src+training، <!-- docnum:statements -->9915<!-- /docnum --> عبارة).
+- **الإصدار 8 (2026-12-28):** الرأس المنشور `e4ac68d` أحمر في CI
+  بأربعة اختبارات فاشلة من 612 (3 workflow غير ملصوق على الفرع +
+  1 بت تنفيذ `release-check.sh` ضاع في دفع snapshot)، والفرع ليس
+  جاهزًا للدمج أو التوقيع؛ القفل المحلي الحالي غير موقّع وبلا
+  `kernel.lock.sig`. فقرات «موقّع من المالك» وN-04 أدناه لقطات
+  تاريخية لرؤوس سابقة لا حالة هذا الرأس. التفصيل وخطوات المالك:
+  `docs/AUDIT_REMEDIATION.md` قسم الإصدار 8.
+- الكود: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة Python، <!-- docnum:src_lines -->15567<!-- /docnum --> سطرًا (`src/uaoxxx/`).
+- الاختبارات: **<!-- docnum:tests -->637<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية).
+- التغطية: **<!-- docnum:coverage_pct -->79<!-- /docnum -->%** (coverage على src+training، <!-- docnum:statements -->9998<!-- /docnum --> عبارة).
 - **تدقيق F المستقل (2026-12-26، 45 عيبًا على main قبل دمج R6):**
   ما أُصلح أصلًا في R6 وما أُصلح الآن وما بقي قرار مالك موثق
   بأدلة تشغيل في `docs/AUDIT_REMEDIATION.md` قسم F. لا `latest`،

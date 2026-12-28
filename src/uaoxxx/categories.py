@@ -65,17 +65,22 @@ def require_int(v: Any, name: str, *, minimum: int = 0) -> int:
         raise ValidationError(f"{name} must be >= {minimum}")
     return v
 
-def _check_finite_tree(obj: Any, name: str) -> None:
+def _check_finite_tree(obj: Any, name: str, _depth: int = 0) -> None:
+    # Reviewer break (ed.7 review): unbounded recursion turned a
+    # deeply nested structure into RecursionError, escaping the
+    # ValidationError surface every caller fail-closes on.
+    if _depth > 200:
+        raise ValidationError(f"{name} nested too deeply")
     if isinstance(obj, float) and not math.isfinite(obj):
         raise ValidationError(f"{name} contains a non-finite number")
     if isinstance(obj, dict):
         for k, v in obj.items():
             if not isinstance(k, str):
                 raise ValidationError(f"{name} keys must be strings")
-            _check_finite_tree(v, name)
+            _check_finite_tree(v, name, _depth + 1)
     elif isinstance(obj, (list, tuple)):
         for v in obj:
-            _check_finite_tree(v, name)
+            _check_finite_tree(v, name, _depth + 1)
 
 def _jcs_number(v: float) -> str:
     """ECMAScript Number::toString, as RFC 8785 section 3.2.2.3
@@ -138,7 +143,9 @@ def _jcs_string(s: str) -> str:
     return "".join(out)
 
 
-def _jcs(obj: Any) -> str:
+def _jcs(obj: Any, _depth: int = 0) -> str:
+    if _depth > 200:
+        raise ValidationError("canonical_json: nested too deeply")
     if obj is None:
         return "null"
     if obj is True:
@@ -163,7 +170,7 @@ def _jcs(obj: Any) -> str:
     if isinstance(obj, str):
         return _jcs_string(obj)
     if isinstance(obj, (list, tuple)):
-        return "[" + ",".join(_jcs(v) for v in obj) + "]"
+        return "[" + ",".join(_jcs(v, _depth + 1) for v in obj) + "]"
     if isinstance(obj, dict):
         for key in obj:
             if not isinstance(key, str):
@@ -173,7 +180,7 @@ def _jcs(obj: Any) -> str:
         keys = sorted(obj, key=lambda s: s.encode(
             "utf-16-be", "surrogatepass"))
         return "{" + ",".join(
-            _jcs_string(key) + ":" + _jcs(obj[key]) for key in keys) + "}"
+            _jcs_string(key) + ":" + _jcs(obj[key], _depth + 1) for key in keys) + "}"
     raise ValidationError(
         f"canonical_json: unsupported type {type(obj).__name__}")
 
@@ -304,13 +311,25 @@ class Authority:
         if RISK_LEVELS[risk] > RISK_LEVELS[self.risk_ceiling]: return False, "risk above ceiling"
         if cost > self.budget: return False, "cost exceeds budget"
         return True, "ok"
-    def authority_fingerprint(self) -> str:
-        return fingerprint({
-            "authority_id": self.authority_id, "principal_id": self.principal_id,
-            "operations": sorted(self.operations), "resources": sorted(self.resources),
+    def _fingerprint_obj(self) -> dict:
+        return {
+            "authority_id": self.authority_id,
+            "principal_id": self.principal_id,
+            "operations": sorted(self.operations),
+            "resources": sorted(self.resources),
             "expires_at": self.expires_at, "budget": self.budget,
             "max_depth": self.max_depth, "max_calls": self.max_calls,
-            "risk_ceiling": self.risk_ceiling})
+            "risk_ceiling": self.risk_ceiling}
+
+    def authority_fingerprint(self) -> str:
+        return fingerprint(self._fingerprint_obj())
+
+    def authority_fingerprint_legacy(self) -> str:
+        """Pre-ed.7 fingerprint, for VERIFYING persisted signatures
+        only (ed.7 review: rebuilding it from the JCS message lost
+        the integral-float .0, so legacy signatures never matched)."""
+        return hashlib.sha256(canonical_json_legacy(
+            self._fingerprint_obj())).hexdigest()
 
 @dataclass
 class Effect:
@@ -345,13 +364,24 @@ class Effect:
     def request_fingerprint(self) -> str:
         # Re-validate at fingerprint time: fields are mutable, and a caller
         # could have assigned NaN after construction.
+        return fingerprint(self._fingerprint_obj())
+
+    def _fingerprint_obj(self) -> dict:
         require_finite(self.cost, "cost", minimum=0.0)
         _check_finite_tree(self.parameters, "parameters")
-        return fingerprint({"operation": self.operation, "principal_id": self.principal_id,
-                            "resource": self.resource, "parameters": self.parameters,
-                            "cost": self.cost, "risk": self.risk,
-                            "capability_id": self.capability_id,
-                            "idempotency_key": self.idempotency_key})
+        return {"operation": self.operation,
+                "principal_id": self.principal_id,
+                "resource": self.resource,
+                "parameters": self.parameters,
+                "cost": self.cost, "risk": self.risk,
+                "capability_id": self.capability_id,
+                "idempotency_key": self.idempotency_key}
+
+    def request_fingerprint_legacy(self) -> str:
+        """Pre-ed.7 request fingerprint, verify-only (see
+        Authority.authority_fingerprint_legacy)."""
+        return hashlib.sha256(canonical_json_legacy(
+            self._fingerprint_obj())).hexdigest()
 
 def request_signing_message(effect: "Effect", adapter_name: str = "mock",
                             approval_id: str | None = None,

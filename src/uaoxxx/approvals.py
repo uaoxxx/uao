@@ -36,7 +36,7 @@ Hardening (K-05/K-06/K-20):
 from __future__ import annotations
 import threading, time, uuid
 from dataclasses import dataclass
-from .categories import (Effect, Principal, RISK_LEVELS, canonical_json,
+from .categories import (Effect, Principal, RISK_LEVELS, canonical_json, canonical_json_legacy,
                          require_finite)
 from .crypto import verify_ed25519
 from .errors import ApprovalError, ValidationError
@@ -44,8 +44,18 @@ from .policy import effective_risk_for
 
 def approval_signing_message(effect: Effect, requester_principal_id: str,
                              approver_principal_id: str,
-                             deployment_id: str | None = None) -> bytes:
+                             deployment_id: str | None = None,
+                             legacy: bool = False) -> bytes:
     # R-01: bound to one deployment; cross-deployment replay refused.
+    # legacy=True rebuilds the pre-ed.7 bytes from the typed effect
+    # for VERIFYING persisted approvals only (ed.7 review).
+    if legacy:
+        return canonical_json_legacy({
+            "deployment_id": deployment_id,
+            "approval_for_fingerprint":
+                effect.request_fingerprint_legacy(),
+            "requester_principal_id": requester_principal_id,
+            "approver_principal_id": approver_principal_id})
     return canonical_json({
         "deployment_id": deployment_id,
         "approval_for_fingerprint": effect.request_fingerprint(),
@@ -283,7 +293,9 @@ class ApprovalStore:
             raise ApprovalError("approval already used (single-use)")
         if now >= a.expires_at:
             raise ApprovalError("approval expired")
-        if a.effect_fingerprint != fingerprint:
+        if a.effect_fingerprint != fingerprint and \
+                a.effect_fingerprint != \
+                effect.request_fingerprint_legacy():
             raise ApprovalError("approval fingerprint mismatch")
         if a.requester_principal_id != effect.principal_id:
             raise ApprovalError("approval requester mismatch")
@@ -338,8 +350,13 @@ class ApprovalStore:
         msg = approval_signing_message(
             effect, a.requester_principal_id, a.approver_principal_id,
             deployment_id=self._deployment_id())
+        legacy_msg = approval_signing_message(
+            effect, a.requester_principal_id, a.approver_principal_id,
+            deployment_id=self._deployment_id(), legacy=True)
         if not verify_ed25519(a.approver_public_key_ed25519, msg,
-                              a.signature_hex):
+                              a.signature_hex) and not verify_ed25519(
+                a.approver_public_key_ed25519, legacy_msg,
+                a.signature_hex):
             raise ApprovalError("approval signature does not verify")
         if self.principals is not None:
             registered = self.principals.get(a.approver_principal_id)

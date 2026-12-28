@@ -23,12 +23,14 @@ internal, unrooted check, and label it as such.
 """
 from __future__ import annotations
 import uuid
-from .categories import Authority, Principal, RISK_LEVELS, canonical_json
+from .categories import (Authority, Principal, RISK_LEVELS,
+                         canonical_json, canonical_json_legacy)
 from .crypto import verify_ed25519
 from .errors import DelegationError, ValidationError
 
 def delegation_signing_message(parent: Authority, child: Authority,
-                               deployment_id: str | None = None) -> bytes:
+                               deployment_id: str | None = None,
+                               legacy: bool = False) -> bytes:
     """Bytes the parent authority owner signs to create one link (N-01).
 
     Covers the whole child link: delegate (child principal), operations,
@@ -46,13 +48,16 @@ def delegation_signing_message(parent: Authority, child: Authority,
     authority id); a single-use nonce would contradict
     max_calls>1.  That residual is declared, not hidden, in
     docs/AUDIT_REMEDIATION.md sec.11."""
-    return canonical_json({
+    canon = canonical_json_legacy if legacy else canonical_json
+    parent_fp = (parent.authority_fingerprint_legacy() if legacy
+                 else parent.authority_fingerprint())
+    return canon({
         "deployment_id": deployment_id,
         "delegation_link": {
             "nonce": child.authority_id,
             "parent_authority_id": parent.authority_id,
             "parent_principal_id": parent.principal_id,
-            "parent_fingerprint": parent.authority_fingerprint(),
+            "parent_fingerprint": parent_fp,
             "child_authority_id": child.authority_id,
             "delegate_principal_id": child.principal_id,
             "operations": sorted(child.operations),
@@ -189,11 +194,18 @@ class DelegationAuthority:
             if signer is None or not signer.public_key_ed25519:
                 return False, ("delegation parent has no registered key; "
                                "cannot verify link signature (fail closed)")
-            if not verify_ed25519(signer.public_key_ed25519,
-                                  delegation_signing_message(
-                                      parent, child,
-                                      deployment_id=deployment_id),
-                                  signatures[i]):
+            # Ed.7 review: a pre-ed.7 link signature verifies over
+            # the typed legacy rebuild; new links sign JCS only.
+            if not verify_ed25519(
+                    signer.public_key_ed25519,
+                    delegation_signing_message(
+                        parent, child, deployment_id=deployment_id),
+                    signatures[i]) and not verify_ed25519(
+                    signer.public_key_ed25519,
+                    delegation_signing_message(
+                        parent, child, deployment_id=deployment_id,
+                        legacy=True),
+                    signatures[i]):
                 return False, ("delegation link signature invalid: parent "
                                "owner did not sign this delegation (N-01)")
         return True, "ok"

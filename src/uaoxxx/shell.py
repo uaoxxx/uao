@@ -362,8 +362,24 @@ def _install_egress_guard() -> None:
             return orig_joinable(fn, *a, **kw)
 
         _thread.start_new_thread = start_new_thread
+        # Ed.7 review break: _thread.start_new is an alias spelling
+        # of the same C function and threading._start_new_thread is
+        # the reference the threading module captured at import;
+        # patching only start_new_thread/_start_joinable_thread left
+        # both equivalent spellings unguarded (bytes reached a real
+        # listener under a deny-all guard).
+        if hasattr(_thread, "start_new"):
+            _thread.start_new = start_new_thread
         if orig_joinable is not None:
             threading._start_joinable_thread = start_joinable_thread
+        if hasattr(threading, "_start_new_thread"):
+            threading._start_new_thread = start_new_thread
+        # Declared residual at capability level: a thread or pool
+        # started BEFORE the guard was entered carries no guard
+        # state (thread-local by design); work submitted to it from
+        # inside the guard runs unguarded.  Same class as another
+        # process/thread under the same uid; closure is process
+        # separation + OS egress, not another named patch.
         # Audit ed.7 R-03: _posixsubprocess.fork_exec (the C
         # helper under subprocess) spawned a child that connected
         # freely; no audit event mediates it.  Cut it under guard

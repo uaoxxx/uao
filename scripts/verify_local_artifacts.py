@@ -24,8 +24,14 @@ What this does NOT prove, stated plainly:
     (digest + signature, no file list): its signature verifies, but
     it cannot attest which files it covered (H-08).  That is reported
     as a warning, not hidden and not treated as a pass for the files.
+    L-14 (audit ed.6 sec.11): `--strict` turns that warning into a
+    failure, so a gate that requires file-level attestation can say
+    so; the default stays a labelled warning because closing it
+    needs an owner-authorized re-sign in the current format, which
+    this script must never do itself.
 
-Exit code 1 on any mismatch in what can actually be checked locally.
+Exit code 1 on any mismatch in what can actually be checked locally
+(or, with --strict, on the old-flat-format warning too).
 """
 from __future__ import annotations
 
@@ -110,13 +116,29 @@ def check_bundle_signature(problems: list[str], notes: list[str]) -> None:
             "but which files it covered cannot be checked (H-08)")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    strict = False
+    for arg in argv:
+        if arg == "--strict":
+            strict = True
+        else:
+            print(f"FAIL: unknown argument {arg!r} "
+                  "(only --strict is supported)", file=sys.stderr)
+            return 2
     problems: list[str] = []
     notes: list[str] = []
     check_weights_manifest(problems, notes)
     check_bundle_signature(problems, notes)
     for note in notes:
         print(note)
+    if strict:
+        for note in notes:
+            if note.startswith("WARNING"):
+                problems.append(
+                    f"--strict: {note} -- file-level attestation "
+                    "required; closing needs an owner-authorized "
+                    "re-sign in the current bundle format (L-14)")
     if problems:
         for problem in problems:
             print(f"FAIL: {problem}", file=sys.stderr)

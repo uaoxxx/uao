@@ -33,7 +33,14 @@ else
 fi
 
 echo "== unit tests =="
-if "$PY" -m unittest discover -s tests; then
+# L-09 (audit ed.6 sec.11): CI ran the suite twice (here, then
+# again under coverage). RELEASE_CHECK_SKIP_UNIT_TESTS=1 is an
+# explicit, labelled skip for a caller that runs the full suite
+# itself in the same job (the coverage step); it is never a pass
+# claim for the tests, and the default still runs them.
+if [ "${RELEASE_CHECK_SKIP_UNIT_TESTS:-}" = "1" ]; then
+  echo "unit tests SKIPPED by RELEASE_CHECK_SKIP_UNIT_TESTS=1 (caller must run the full suite itself; not a pass)"
+elif "$PY" -m unittest discover -s tests; then
   echo "unit tests ok"
 else
   echo "unit tests FAILED"

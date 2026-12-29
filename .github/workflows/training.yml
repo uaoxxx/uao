@@ -8,7 +8,10 @@ name: ci
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    # Audit __25 H-02: the remediation branch had no CI coverage
+    # (push trigger was main-only), so a red branch head shipped
+    # as "treated".  Cover it explicitly.
+    branches: [main, audit-r7-remediation]
   pull_request:
 permissions:
   contents: read
@@ -57,15 +60,25 @@ jobs:
       - name: Kernel lock key matches owner variable
         env:
           UAOXXX_PINNED_KERNEL_KEY_HEX: ${{ vars.KERNEL_LOCK_PUBKEY }}
+        # L-08: the variable reaches the step via env only; no
+        # vars/secrets value is interpolated into code text.
         run: |
-          test -n "${{ vars.KERNEL_LOCK_PUBKEY }}"
-          PYTHONPATH=src python -c "import sys,uaoxxx.kernel_lock as k; sys.exit(0 if k.PINNED_KERNEL_LOCK_PUBLIC_KEY_HEX=='${{ vars.KERNEL_LOCK_PUBKEY }}' else 1)"
-      - name: Release check (tests + kernel.lock + demo + benchmark smoke)
+          test -n "$UAOXXX_PINNED_KERNEL_KEY_HEX"
+          PYTHONPATH=src python -c "import os,sys,uaoxxx.kernel_lock as k; sys.exit(0 if k.PINNED_KERNEL_LOCK_PUBLIC_KEY_HEX==os.environ['UAOXXX_PINNED_KERNEL_KEY_HEX'] else 1)"
+      # L-09: the coverage step below runs the full suite once;
+      # release-check skips its own unit-test run (labelled skip,
+      # not a pass) so CI does not run the suite twice.
+      - name: Release check (kernel.lock + demo + benchmark smoke)
         env:
           UAOXXX_PINNED_KERNEL_KEY_HEX: ${{ vars.KERNEL_LOCK_PUBKEY }}
+          RELEASE_CHECK_SKIP_UNIT_TESTS: "1"
         run: bash release-check.sh
-      - name: Coverage (reported, not gated)
+      # Audit __25 M-05: coverage is gated at a floor below the
+      # measured total (~80% local) so a regression fails CI;
+      # weak units named in the audit remain weak -- the floor
+      # is a regression gate, not a quality claim.
+      - name: Coverage (gated at floor, audit __25 M-05)
         run: |
           PYTHONPATH=src:. python -m coverage run \
             --source=src/uaoxxx,training -m unittest discover -s tests
-          python -m coverage report
+          python -m coverage report --fail-under=70

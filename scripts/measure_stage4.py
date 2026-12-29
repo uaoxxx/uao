@@ -44,6 +44,7 @@ import os
 import platform
 import random
 import re
+import secrets
 import statistics
 import subprocess
 import sys
@@ -477,6 +478,14 @@ def _http(port, token, path, method="GET", body=None):
         return e.code, json.loads(e.read().decode())
 
 
+def make_api_token():
+    """Random per-run API token (W-05): a fixed literal was rejected
+    by cli.token_strength_ok, crashing serve startup. 32 random
+    bytes urlsafe passes the strength check (guarded by
+    tests/test_audit_ed11.py)."""
+    return secrets.token_urlsafe(32)
+
+
 def run_serve_ipc(sequential_n=500, concurrent_n=2000, workers=8):
     """Official serve path: separate proxy + kernel processes,
     durable state, quorum identity, signed submit over HTTP.
@@ -486,7 +495,7 @@ def run_serve_ipc(sequential_n=500, concurrent_n=2000, workers=8):
                                build_genesis_payload,
                                build_grant_payload)
     from uaoxxx.ipc import build_signed_request
-    token = "stage4-measure-token-0123456789abcdef"
+    token = make_api_token()
     admin_key, alice_key, bob_key = ActorKey(), ActorKey(), ActorKey()
     registrars = [(f"registrar-human-{i}", ActorKey())
                   for i in range(5)]

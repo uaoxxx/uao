@@ -38,18 +38,18 @@ R-10 باختبار يفشل قبل وينجح بعد؛ عيّنة محسوبة�
 | الملف | sha256 | الوجهة | قرّاء (شيفرة/CI) |
 |---|---|---|---|
 | `CHANGELOG.md` | b64905d6991479417e5724c8021f310ba347cd146efb15876420cc75f0273096 | uao-doc | tests/test_directive_stage1.py,tests/test_docs_measurement_sec11.py |
-| `DELIVERY.md` | 54de7649c82151dad644664d6e6396f5342bd1f6c6a0e582b9cf5cb67212d37c | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed8.py,tests/test_docs_measurement_sec11.py,tests/test_reaudit_r6.py |
+| `DELIVERY.md` | a586e3433b463b5ec567ff12fabec019587fc7951ffa88ac79cd566be7eade9d | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed8.py,tests/test_docs_measurement_sec11.py,tests/test_reaudit_r6.py |
 | `LEARNING.md` | d9b455e1241ac728ae5b45fe200eae14980df66a2cc40157687e2293a8770db5 | uao-doc | - |
-| `METRICS.md` | 61c7469296a1278931466f715f1c23ec5fb0a63f5e2e756f7f9d60607ba4d436 | uao-doc | scripts/benchmark.py,scripts/update_doc_numbers.py,src/uaoxxx/gateway.py,tests/test_docs_measurement_sec11.py |
+| `METRICS.md` | 3486ea3a854e8fdd1a7eae730dc5fa0d4827a44fa88d49e16f1b510b9053f854 | uao-doc | scripts/benchmark.py,scripts/update_doc_numbers.py,src/uaoxxx/gateway.py,tests/test_docs_measurement_sec11.py |
 | `MILESTONES.md` | 47c881aff121b217eee7c5b2a2c10c17d293e9b95b51226abb0a2c776de24ca5 | uao-map | scripts/repo_split_inventory.py |
 | `OWNER_QUESTIONS.md` | 7298094652a156a0a63e0a36b0ca5195547a9447bddf7ba0d9e8b69cc1e83e3f | uao-map | scripts/repo_split_inventory.py,tests/test_directive_stage1.py |
 | `PROGRESS.md` | 1fd929e21d9eb51651bb7da40bc39b9dca0e6f0679a1dea277a3d79ec08f78ac | uao-doc | tests/test_docs_measurement_sec11.py |
-| `README.md` | ea448031e1654466cf6883498bb033da305bf9f810dff0d8408f2b1d5284ece3 | uao (short, rewritten) | scripts/repo_split_inventory.py,tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed8.py,tests/test_audit_section9.py,tests/test_directive_stage3.py,tests/test_reaudit_r6.py |
-| `SECURITY.md` | dd008bbc7ea64f6a472cbd00da55bd1d7d27fe7109c89c59a31cf879f3b9fac0 | uao-doc | src/uaoxxx/kernel_lock.py,src/uaoxxx/shell.py,tests/test_directive_stage1.py,tests/test_reaudit_r6.py |
-| `STATUS.md` | fa83d0671f5c502132336473e5b407770f16b96e76e16cd93dadae34a07b1d4d | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed8.py,tests/test_audit_section10.py,tests/test_audit_section11.py,tests/test_docs_measurement_sec11.py |
+| `README.md` | d3a3f6ba22ba6695f411328bcdb73402f73ced171448c28947732d7db0fe8b41 | uao (short, rewritten) | scripts/repo_split_inventory.py,tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed8.py,tests/test_audit_section9.py,tests/test_directive_stage3.py,tests/test_reaudit_r6.py |
+| `SECURITY.md` | 149aa8fa39f27676063d636a40935f6e9f21f465fe36e5d1554205b64d7093da | uao-doc | src/uaoxxx/kernel_lock.py,src/uaoxxx/shell.py,tests/test_directive_stage1.py,tests/test_reaudit_r6.py |
+| `STATUS.md` | 157eef5c47dffc55a74c1025660fdf35a8e75137603c2cddf8eb6a46977fbd8a | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed8.py,tests/test_audit_section10.py,tests/test_audit_section11.py,tests/test_docs_measurement_sec11.py |
 | `docs/ADVERSARIAL_AUDIT_2026-12-25.md` | eee475e31d6140b5e1aaf0a83d100776eb1fc61857eaeb26805dc4425ba60859 | uao-doc | - |
 | `docs/ARCHITECTURE.md` | 303cf0e4b2795d692c9a9a814efb29be98f0fc79f2ae5d55da004ec2acc7e5d5 | uao-doc | tests/test_audit_section11.py |
-| `docs/AUDIT_REMEDIATION.md` | 9b1f062f868b583eb93aeff99f46bbe76bb18af6e6c4b244331ea6cc73cec13b | uao-doc | scripts/update_doc_numbers.py,src/uaoxxx/approvals.py,src/uaoxxx/delegation.py,src/uaoxxx/ipc.py,src/uaoxxx/kernel.py,src/uaoxxx/learning.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_audit_ed8.py,tests/test_audit_f_remediation.py,tests/test_audit_section11_security.py,tests/test_docs_measurement_sec11.py |
+| `docs/AUDIT_REMEDIATION.md` | 3995b0740ce990b21485fd0ad87452cb53fb2d13c63f8550b24ee02f33684f3e | uao-doc | scripts/update_doc_numbers.py,src/uaoxxx/approvals.py,src/uaoxxx/delegation.py,src/uaoxxx/ipc.py,src/uaoxxx/kernel.py,src/uaoxxx/learning.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_audit_ed8.py,tests/test_audit_f_remediation.py,tests/test_audit_section11_security.py,tests/test_docs_measurement_sec11.py |
 | `docs/COMMIT_MAP.md` | 06bb3d2e4e8802bb7091b0949d67a807dd2db5ae072d1401d493c5a54a219d81 | uao-doc | - |
 | `docs/CONTRADICTIONS.md` | d2bbfc6b0929897744bbafcaaca3574a95579581eaf9b449b05963c7da7f0235 | uao-doc | - |
 | `docs/DESIGN_KERNEL.md` | 5b245a9cb6039fe69a0100fc99dfc5f9e0c376fb6fe694b8b9ac8f5556e6cd12 | uao-doc | - |
@@ -57,11 +57,11 @@ R-10 باختبار يفشل قبل وينجح بعد؛ عيّنة محسوبة�
 | `docs/DESIGN_METRICS.md` | 51c30afdb507980a6bdf1ef829e519caedfe8359b11abc92f86f030a096e3446 | uao-doc | - |
 | `docs/DESIGN_SHELL.md` | b47223f6e58db65b19871d9a4c7e6eacc85c94480b41842a744ef31fc990b810 | uao-doc | tests/test_docs_measurement_sec11.py |
 | `docs/GAPS.md` | 3b0c0475953cfcc21b7848170ae02a4743c5df708e6ae1e54ed35f8a990b8a9f | uao-doc | src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_directive_stage1.py,tests/test_docs_measurement_sec11.py |
-| `docs/GATES.md` | 2b34ec5678a09de601ddc9efbaf3b63491a670a2b654ec405e0b7537272aa3fd | uao-map | .github/workflows/training.yml,scripts/measure_stage3.py,scripts/repo_split_inventory.py,scripts/verify_roadmap.py,scripts/verify_roadmap_v3.py,src/uaoxxx/contracts.py,tests/test_directive_stage3.py,tests/test_directive_stage4.py,tests/test_docs_measurement_sec11.py |
+| `docs/GATES.md` | a8575f3757aa6b21fe2adb30d7975fd34479eca6c838361a227e385c2a70ec1a | uao-map | .github/workflows/training.yml,scripts/measure_stage3.py,scripts/repo_split_inventory.py,scripts/verify_roadmap.py,scripts/verify_roadmap_v3.py,src/uaoxxx/contracts.py,tests/test_directive_stage3.py,tests/test_directive_stage4.py,tests/test_docs_measurement_sec11.py |
 | `docs/LEARNING_AND_EVOLUTION.md` | 550320cb62d05d5a1beefc6ea9fd046bcb62bbba564ebd9fa066e19658d3b06c | uao-doc | - |
 | `docs/M0_OWNER_SIGNOFF.md` | 57f5f1c175025311e9bf7162fa71e39bae4f08a44654d3e1e490ede7204e793d | uao-map | scripts/repo_split_inventory.py,tests/test_directive_stage3.py |
 | `docs/M0_PACKAGE.md` | 7e93d0b860c40877e60a19944241bf94ee8e635f8e30e0ebdd523ff4ef9668ba | uao-map | scripts/repo_split_inventory.py |
-| `docs/OWNER_GITHUB_STEPS.md` | 6a68313714459018870b4e5b572ad173ffd9719b727efdd20a1bcc8963d2b484 | uao-doc | tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed8.py,tests/test_docs_measurement_sec11.py |
+| `docs/OWNER_GITHUB_STEPS.md` | d680cec56d201cfbc2850edb6bf2756a2751967675171c1d67251e14df6f64fb | uao-doc | tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed8.py,tests/test_docs_measurement_sec11.py |
 | `docs/REVIEW_LOG.md` | 1ada0bf5e59057d748597b9538eb7165d9905cb5e2412d3f3218c0754e9bf2a9 | uao-doc | - |
 | `docs/ROADMAP.md` | e056eb33e3acd7c955f470895eae13806525ec67a6f7b860e7eedf98697edf7e | uao-map | scripts/repo_split_inventory.py,tests/test_directive_stage3.py,tests/test_docs_measurement_sec11.py |
 | `docs/TEST_PROGRAM.md` | 9d100c1dbb085304111e226c1752dbb72e9787989aea11bab82a61a309791a39 | uao-doc | tests/test_docs_measurement_sec11.py |
@@ -81,7 +81,7 @@ R-10 باختبار يفشل قبل وينجح بعد؛ عيّنة محسوبة�
 | `docs/cards/model-dataset-card-addendum.md` | 9e54b18548470005369d45616757173a255df875bc091a3c558c42310815c380 | uao-doc | tests/test_directive_stage3.py |
 | `docs/golden/gs-v1.0-draft.manifest.json` | 21890ff109e33623d698866d87660f23fb2a0bef066667e7ebec166e3fd45741 | uao-map | tests/test_directive_stage3.py |
 | `docs/measurements/stage3-measurements.json` | 5a490a43b26893b1381d97d247fc39af3b24c45e2c4846d65d86772f7fafcbba | uao-doc | scripts/measure_stage3.py |
-| `docs/measurements/stage4-measurements.json` | 98b191087980a54ac319a2ebf13ce2f228def23beacbe791e5c1e557037c3ee4 | uao-doc | scripts/measure_stage4.py,tests/test_docs_measurement_sec11.py |
+| `docs/measurements/stage4-measurements.json` | 98b191087980a54ac319a2ebf13ce2f228def23beacbe791e5c1e557037c3ee4 | uao-doc | scripts/measure_stage4.py,tests/test_audit_ed11.py,tests/test_docs_measurement_sec11.py |
 | `infra/README.md` | c75645d8d5d41fb6fc8eb198ec9319992807b2a8622a3c7b9b42143e61a423db | uao-doc | tests/test_reaudit_r6.py |
 | `infra/containers/README.md` | 1c2c3729b975d20bde06a830812c5301f4f3ad118329652da696dd02b1733d28 | uao-doc | - |
 | `infra/ha/README.md` | b29c5500069b9e0c9a179de5d808b625fdba3544ba3b8a4d2546b565f5031830 | uao-doc | tests/test_docs_measurement_sec11.py |

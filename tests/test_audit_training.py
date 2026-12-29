@@ -2,7 +2,7 @@
 
 Covers T-01/T-02 (signed weights bundle + real local promotion), T-04
 (per-cycle preserved manifests), T-05 (operation_known from kernel
-policy + contamination warning), T-06 (externally verifiable anchor),
+policy + contamination warning), T-06 (self-attested anchor, not externally verifiable),
 T-07 (dynamic upload commit message, dry-run default), T-08 (monotonic
 check that can fail, all features perturbed), T-11 (unique ids across
 cycles, duplicate-id-different-content is an error), T-12 (order-
@@ -211,7 +211,10 @@ class TestMonotonicCanFail(unittest.TestCase):
 
 
 class TestBundleManifestsPromotionAnchor(TmpKeyMixin, unittest.TestCase):
-    """T-01/T-02/T-04/T-06 via a real cycle-1 run in tmp."""
+    """T-01/T-02/T-04/T-06 via a real cycle-1 run in tmp.
+
+    T-06/M-03: the anchor proof is self-attestation only.
+    """
 
     @classmethod
     def setUpClass(cls):
@@ -281,8 +284,14 @@ class TestBundleManifestsPromotionAnchor(TmpKeyMixin, unittest.TestCase):
         self.assertTrue(os.path.exists(
             os.path.join(cycle_dir, "training_report.json")))
 
-    def test_anchor_proof_externally_verifiable(self):
+    def test_anchor_proof_self_attested_not_externally_verifiable(self):
         proof = self.result["anchor_proof"]
+        # M-03 values, checked on the emitted proof itself.
+        self.assertIs(proof["externally_verifiable"], False)
+        self.assertEqual(proof["verified_scope"],
+                         "self_attestation_local_anchor_only")
+        self.assertNotIn("external_" + "verification", proof)
+        self.assertNotIn("verified", proof)
         self.assertIn("chain_jsonl", proof)
         check = verify_anchor_proof(proof)
         self.assertTrue(check["passed"], check)

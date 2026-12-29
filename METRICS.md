@@ -14,8 +14,8 @@
 | إنتاجية بوابة | 2029–2076 عملية/ث | نفس العيّنة والتشغيلات الثلاثة، عملية واحدة |
 | تبديل غلاف (تحوّر) | متوسط 2.291–2.335 ms، max 2.678–2.965 ms | n=18 تبديل سياق محلي، نفس التشغيلات الثلاثة |
 | سياقات مدعومة | <!-- docnum:contexts -->6<!-- /docnum --> | الهدف ≥10 **غير محقق** (M-18)؛ الموجود فعلًا في `shell.py:DEFAULT_CONTEXTS`: lab/company/hospital/factory/state/home |
-| اختبارات | <!-- docnum:tests -->637<!-- /docnum --> | unittest discovery؛ العدد مولّد بـ`scripts/update_doc_numbers.py` لا يدوي |
-| تغطية كود | <!-- docnum:coverage_pct -->79<!-- /docnum -->% | coverage src+training، <!-- docnum:statements -->9998<!-- /docnum --> عبارة؛ تُحدَّث بـ`--run-coverage` |
+| اختبارات | <!-- docnum:tests -->715<!-- /docnum --> | unittest discovery؛ العدد مولّد بـ`scripts/update_doc_numbers.py` لا يدوي |
+| تغطية كود | <!-- docnum:coverage_pct -->80<!-- /docnum -->% | coverage src+training، <!-- docnum:statements -->10284<!-- /docnum --> عبارة؛ تُحدَّث بـ`--run-coverage` |
 | سلامة تدقيق بعد الحمل | audit_ok=true، **4004 قيود** (قبل مرحلة 3؛ الآن +قيد قرار حذف لكل تقليم عند سقف 1000 قرار) | benchmark n=2000 أُعيد تشغيله فعليًا 2026-12-27 (3 مرات، `audit_entries: 4004` في كلها) بعد إصلاح M-05: الميزانية الممنوحة = n × تكلفة echo الفعّالة (1.0) ضمن سقف المنح، فلم يعد يفشل عند n>1000 كما في التدقيق R7 |
 
 إعادة القياس: `PYTHONPATH=src .venv/bin/python scripts/benchmark.py 2000`
@@ -131,7 +131,15 @@ p95 ‏46.686ms وإنتاجية 232.5/ث — **دون هدف 1000**،
 balanced held-out منسّق 0.584/داخلي 0.536 مقابل قاعدة يدوية
 مكيفة 0.997 وH-10 قديمة 0.576؛ انحراف التكييف مانع تفعيل.
 الخام: `docs/measurements/stage4-measurements.json` و
-`artifacts/stage3/stage3_report.json`.
+`artifacts/stage3/stage3_report.json`. **قياس مقفول أحدث
+(مدقق __28 ملحق 11 على الفرع المنشور الموقّع `c04a5b7`،
+`measure_stage4.py --locked`، `kernel_lock_skipped: False`):**
+متسلسل n=500 ‏73.0/ث وp95 ‏17.351ms؛ متزامن 8 عمال n=2000
+‏260.4/ث وp95 ‏40.88ms وmax ‏3147ms — مقابل هدف ≥1000/ث غير متحقق،
+وp95 المتزامن فوق 20ms. ملف القياس المنشور أعلاه ما زال
+قياس التخطي 133.7/232.5 (**بـ`--skip-kernel-lock`، N-16**؛
+`kernel_lock_skipped: true`)، فلا
+يُقرأ رقمًا للمسار المقفول.
 
 ## أهداف — غير مُتحققة (لا تُدّعى)
 True Accept/Reject ≥99.9%؛ p95 ≤200ms عند 10 آلاف نشط؛ learning_rate ≥+10%/100؛

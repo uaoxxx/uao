@@ -809,9 +809,12 @@ def _signed_owner_exception_ok(exception, candidate,
     return True, "signed explicit owner exception"
 
 def verify_anchor_proof(proof: dict) -> dict:
-    """External anchor verification (T-06): rebuild the chain from the
-    chain_jsonl embedded in / saved beside the proof and check length,
-    head hash and chain integrity -- no in-process state trusted."""
+    """Self-attestation chain check (T-06/M-03): rebuild the chain
+    from the chain_jsonl embedded in / saved beside the proof and
+    check length, head hash and internal chain integrity.  This is
+    NOT external verification: there is no independent anchor, WORM
+    store or transparency log, so externally_verifiable stays
+    False and a forged-but-consistent chain is not excluded."""
     try:
         chain = AuditChain.from_jsonl(proof["chain_jsonl"])
     except Exception as e:  # tampered/unparseable chain: fail, don't raise
@@ -1205,16 +1208,23 @@ def run_cycle(out_root: str | None = None, cycle: int = 1,
     snap = anchor.anchor(chain)
     ok, why = anchor.verify_against(chain)
     chain_jsonl = chain.to_jsonl() + "\n"
-    # T-06: the full chain is embedded in the proof and saved beside it
-    # (audit_chain.jsonl in the cycle manifest dir, covered by the signed
-    # bundle), so anyone can verify length/head/integrity externally via
-    # verify_anchor_proof -- not just this process trusting itself.
+    # T-06/M-03: the full chain is embedded in the proof and saved
+    # beside it (audit_chain.jsonl in the cycle manifest dir,
+    # covered by the signed bundle) so its internal consistency can
+    # be rechecked via verify_anchor_proof.  That is still
+    # self-attestation, not external verification: the anchor is a
+    # local abstraction with no independent WORM/transparency log,
+    # so the proof emits self_verified (not verified),
+    # externally_verifiable=False, and no external-verification
+    # field.  The published artifact keeps its old fields until an
+    # owner re-sign/HF decision; it is not rewritten here.
     anchor_proof = {"length": snap["length"], "head_hash": snap["head_hash"],
-                    "verified": ok, "verify_detail": why,
+                    "self_verified": ok, "verify_detail": why,
+                    "verified_scope": "self_attestation_local_anchor_only",
+                    "externally_verifiable": False,
                     "chain_jsonl": chain_jsonl,
                     "chain_file": f"manifests/cycle-{cycle:04d}/audit_chain.jsonl",
                     "chain_jsonl_sha256": hashlib.sha256(chain_jsonl.encode()).hexdigest(),
-                    "external_verification": "training.pipeline.verify_anchor_proof(anchor_proof)",
                     "note": "local anchor abstraction; production WORM/transparency log is a documented gap"}
 
     training_report = {

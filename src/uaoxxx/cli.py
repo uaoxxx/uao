@@ -251,6 +251,29 @@ def _forwarded_state_args(args) -> list:
     return out
 
 
+def pop_adapter_env() -> dict:
+    """Capture adapter config/secrets from the environment and
+    REMOVE them from ``os.environ`` (audit __25 M-07 mitigation).
+
+    The adapter objects still hold the OpenAI key inside the
+    kernel process -- INV-01 remains unmet and disclosed (C-01);
+    this only stops the secret lingering in the process
+    environment where any later in-process code, child process
+    or environ dump would find it after startup."""
+    config = {
+        "http_base_url": os.environ.pop(
+            "UAOXXX_HTTP_BASE_URL", None) or None,
+        "webhook_url": os.environ.pop(
+            "UAOXXX_WEBHOOK_URL", None) or None,
+        "openai_base_url": os.environ.pop(
+            "UAOXXX_OPENAI_BASE_URL", None) or None,
+        "openai_model": os.environ.get(
+            "UAOXXX_OPENAI_MODEL", "mock-model"),
+        "openai_api_key": os.environ.pop("OPENAI_API_KEY", None),
+    }
+    return config
+
+
 def _kernel_process(args) -> int:
     """Internal: the separate kernel process behind official serve
     (S-01).  Builds the kernel, wires adapters (egress-guarded in
@@ -275,15 +298,9 @@ def _kernel_process(args) -> int:
     from .ipc import KernelRPCServer
     from .shell import register_shell_adapters
     kernel = _kernel(args)
-    register_shell_adapters(
-        kernel,
-        http_base_url=os.environ.get("UAOXXX_HTTP_BASE_URL") or None,
-        webhook_url=os.environ.get("UAOXXX_WEBHOOK_URL") or None,
-        openai_base_url=os.environ.get("UAOXXX_OPENAI_BASE_URL")
-        or None,
-        openai_model=os.environ.get("UAOXXX_OPENAI_MODEL",
-                                    "mock-model"),
-        openai_api_key=os.environ.get("OPENAI_API_KEY"))
+    # M-07 mitigation: secrets leave os.environ at capture; the
+    # adapters holding them in this process is C-01/INV-01, open.
+    register_shell_adapters(kernel, **pop_adapter_env())
     rpc = KernelRPCServer(args.socket_path, secret,
                           make_dispatch(kernel))
     rpc.start()

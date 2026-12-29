@@ -24,9 +24,13 @@ What changed vs stage 3 (independent-reviewer breaks):
   proxy process + separate kernel process (S-01), durable SQLite
   state, M-of-N identity registrars, signed requests, client
   signing included in the timing, sequential and concurrent
-  clients reported separately.  ``--skip-kernel-lock`` is used and
-  declared: kernel.lock is unsigned pending the owner, so official
-  boot would refuse; the lock check is not part of throughput.
+  clients reported separately.  By default ``--skip-kernel-lock``
+  is used and declared (kernel.lock unsigned pending the owner on
+  this branch, so official boot would refuse); ``--locked``
+  measures the official locked boot path instead and requires an
+  owner-signed lock for the tree (audit __25 M-01).  The recorded
+  transport text is computed from the actual mode and asserted
+  against the server's own ``kernel_lock_skipped`` status.
 
 Label source (not separate ground truth): labels come from
 ``oracle_label`` below, an implementer formula repeating the
@@ -44,6 +48,7 @@ import os
 import platform
 import random
 import re
+import secrets
 import statistics
 import subprocess
 import sys
@@ -477,7 +482,48 @@ def _http(port, token, path, method="GET", body=None):
         return e.code, json.loads(e.read().decode())
 
 
-def run_serve_ipc(sequential_n=500, concurrent_n=2000, workers=8):
+def make_api_token():
+    """Random per-run API token (W-05): a fixed literal was rejected
+    by cli.token_strength_ok, crashing serve startup. 32 random
+    bytes urlsafe passes the strength check (guarded by
+    tests/test_audit_ed11.py)."""
+    return secrets.token_urlsafe(32)
+
+
+def transport_text(skip_kernel_lock: bool) -> str:
+    """Transport description computed from the ACTUAL run mode
+    (audit __25 M-01/L-05): the old static string always claimed
+    --skip-kernel-lock, even for a locked run."""
+    lock_part = (
+        "--skip-kernel-lock declared (lock unsigned pending "
+        "owner; NOT the official locked boot path)"
+        if skip_kernel_lock else
+        "kernel.lock verified at boot (official locked path, "
+        "no skip flag)")
+    return (
+        "official serve: HTTP proxy process + separate "
+        "kernel process (HMAC RPC Unix socket), durable "
+        "SQLite state + anchor/HWM, quorum identity, "
+        "signed request (client signing inside timing), "
+        + lock_part + ", mock adapter, echo R0")
+
+
+def serve_command(skip_kernel_lock: bool, state_path: str,
+                  anchor_key_file: str) -> list:
+    """The serve argv for the requested lock mode (M-01)."""
+    cmd = [sys.executable, "-m", "uaoxxx.cli", "serve",
+           "--host", "127.0.0.1", "--port", "0",
+           "--state-path", state_path,
+           "--anchor-key-file", anchor_key_file,
+           "--deployment-id", "dep-stage4-measure"]
+    if skip_kernel_lock:
+        cmd.append("--skip-kernel-lock")
+    cmd.append("--no-model")
+    return cmd
+
+
+def run_serve_ipc(sequential_n=500, concurrent_n=2000, workers=8,
+                  skip_kernel_lock=True):
     """Official serve path: separate proxy + kernel processes,
     durable state, quorum identity, signed submit over HTTP.
     Client signing is inside the timing (declared)."""
@@ -486,7 +532,7 @@ def run_serve_ipc(sequential_n=500, concurrent_n=2000, workers=8):
                                build_genesis_payload,
                                build_grant_payload)
     from uaoxxx.ipc import build_signed_request
-    token = "stage4-measure-token-0123456789abcdef"
+    token = make_api_token()
     admin_key, alice_key, bob_key = ActorKey(), ActorKey(), ActorKey()
     registrars = [(f"registrar-human-{i}", ActorKey())
                   for i in range(5)]
@@ -507,13 +553,11 @@ def run_serve_ipc(sequential_n=500, concurrent_n=2000, workers=8):
                     "UAOXXX_DEPLOYMENT_ID"):
             env.pop(key, None)
         proc = subprocess.Popen(
-            [sys.executable, "-m", "uaoxxx.cli", "serve",
-             "--host", "127.0.0.1", "--port", "0",
-             "--state-path", os.path.join(d, "state", "state.db"),
-             "--anchor-key-file",
-             os.path.join(d, "config", "anchor.key"),
-             "--deployment-id", "dep-stage4-measure",
-             "--skip-kernel-lock", "--no-model"],
+            serve_command(
+                skip_kernel_lock=skip_kernel_lock,
+                state_path=os.path.join(d, "state", "state.db"),
+                anchor_key_file=os.path.join(
+                    d, "config", "anchor.key")),
             env=env, cwd=str(ROOT), stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True)
         try:
@@ -643,13 +687,12 @@ def run_serve_ipc(sequential_n=500, concurrent_n=2000, workers=8):
                 "kernel_lock_skipped": st.get(
                     "kernel_lock_skipped"),
                 "principals": st.get("principals")}
-            results["transport"] = (
-                "official serve: HTTP proxy process + separate "
-                "kernel process (HMAC RPC Unix socket), durable "
-                "SQLite state + anchor/HWM, quorum identity, "
-                "signed request (client signing inside timing), "
-                "--skip-kernel-lock declared (lock unsigned "
-                "pending owner), mock adapter, echo R0")
+            # Computed from the actual mode AND cross-checked
+            # against the server's own status report (M-01/L-05):
+            # a mismatch fails the measurement, never relabels it.
+            assert st.get("kernel_lock_skipped") is \
+                bool(skip_kernel_lock), st
+            results["transport"] = transport_text(skip_kernel_lock)
             return results
         finally:
             proc.terminate()
@@ -659,7 +702,19 @@ def run_serve_ipc(sequential_n=500, concurrent_n=2000, workers=8):
                 proc.kill()
 
 
-def main():
+def main(argv=None):
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--locked", action="store_true",
+        help="measure the official locked boot path (no "
+             "--skip-kernel-lock); requires an owner-signed "
+             "kernel.lock for this tree (audit __25 M-01). "
+             "Default remains the declared skip while the branch "
+             "lock is unsigned.")
+    args = parser.parse_args(argv)
+    skip_kernel_lock = not args.locked
     cases = generate_cases()
     golden_dir = ROOT / "docs" / "golden"
     golden_dir.mkdir(parents=True, exist_ok=True)
@@ -704,7 +759,8 @@ def main():
         "measured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ",
                                      time.gmtime()),
         "command": "PYTHONPATH=src:. .venv/bin/python "
-                   "scripts/measure_stage4.py",
+                   "scripts/measure_stage4.py"
+                   + (" --locked" if args.locked else ""),
         "machine": f"{platform.system()} {platform.machine()} "
                    f"python {platform.python_version()}",
         "scope": "TR/TA: local in-process non-durable kernel, mock "
@@ -713,7 +769,8 @@ def main():
                  "transport); not L3, not production, no "
                  "statistical-confidence claim",
         "tr_ta_10000": run_tr_ta(cases),
-        "serve_ipc": run_serve_ipc(),
+        "serve_ipc": run_serve_ipc(
+            skip_kernel_lock=skip_kernel_lock),
         "golden_draft_sha256": digest,
     }
     out = ROOT / "docs" / "measurements" / "stage4-measurements.json"

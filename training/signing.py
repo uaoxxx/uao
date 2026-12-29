@@ -23,6 +23,14 @@ KEY_DIR = os.path.expanduser("~/workspace/uaoxxx-signing")
 KEY_PATH = os.path.join(KEY_DIR, "training_ed25519_private.pem")
 ENV_KEY_PATH = "UAOXXX_TRAINING_KEY_PATH"
 ENV_ALLOW_GENERATION = "UAOXXX_ALLOW_KEY_GENERATION"
+# Audit __25 M-06: optional passphrase encryption at rest.  When
+# set at generation time the PEM is BestAvailableEncryption-
+# encrypted; loading an encrypted key requires the same env var
+# and fails closed without/with a wrong one.  The EXISTING key
+# stays unencrypted (mode 600 only) until the owner re-encrypts
+# or rotates it -- that is an owner step, never done silently
+# here, and TPM/HSM (v3) remains unmet.
+ENV_KEY_PASSPHRASE = "UAOXXX_TRAINING_KEY_PASSPHRASE"
 
 
 class SigningKeyMissing(RuntimeError):
@@ -39,8 +47,13 @@ def _generation_allowed(allow_generation: bool) -> bool:
         os.environ.get(ENV_ALLOW_GENERATION) == "1"
 
 
-def generate_key(key_path: str | None = None) -> str:
-    """Explicitly generate a new key. Refuses to overwrite an existing one."""
+def generate_key(key_path: str | None = None,
+                 passphrase: str | None = None) -> str:
+    """Explicitly generate a new key. Refuses to overwrite an existing one.
+
+    ``passphrase`` (or UAOXXX_TRAINING_KEY_PASSPHRASE) encrypts
+    the PEM at rest (M-06); without one the key is unencrypted
+    and protected by mode 600 only, as declared."""
     path = resolve_key_path(key_path)
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -54,9 +67,13 @@ def generate_key(key_path: str | None = None) -> str:
             f"signing key already exists at {path}; refusing to overwrite")
     os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
     key = Ed25519PrivateKey.generate()
+    secret = passphrase or os.environ.get(ENV_KEY_PASSPHRASE)
+    encryption = (serialization.BestAvailableEncryption(
+                      secret.encode())
+                  if secret else serialization.NoEncryption())
     pem = key.private_bytes(serialization.Encoding.PEM,
                             serialization.PrivateFormat.PKCS8,
-                            serialization.NoEncryption())
+                            encryption)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(pem)
@@ -81,7 +98,19 @@ def _load_key(key_path: str | None = None, allow_generation: bool = False):
                 "`python -m training.signing --generate-key`.")
         generate_key(path)
     with open(path, "rb") as f:
-        return serialization.load_pem_private_key(f.read(), password=None)
+        raw = f.read()
+    secret = os.environ.get(ENV_KEY_PASSPHRASE)
+    try:
+        return serialization.load_pem_private_key(
+            raw, password=secret.encode() if secret else None)
+    except (ValueError, TypeError) as e:
+        # Encrypted key + missing/wrong passphrase, or a corrupt
+        # key: fail closed with the cause named, never sign.
+        raise RuntimeError(
+            f"training signing key at {path} could not be loaded "
+            f"(encrypted key needs {ENV_KEY_PASSPHRASE}; wrong or "
+            "missing passphrase, or corrupt key); refusing to "
+            "sign (fail closed, M-06)") from e
 
 
 def sign(message: bytes, key_path: str | None = None,

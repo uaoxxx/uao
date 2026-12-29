@@ -341,20 +341,23 @@ class TestMeasurementHonesty(unittest.TestCase):
 
 
     def test_coverage_gate_absent_and_negated(self):
-        # N-14: computed absence (no --fail-under in workflow or
-        # release-check) AND the docs negate the gate next to
-        # the N-14 tag; either alone is not the disclosure.
-        self.assertNotIn("--fail-under",
-                         read(".github/workflows/training.yml"))
+        # N-14, updated audit __25 M-05: the LOCAL workflow now
+        # gates coverage at a floor (--fail-under=70, below the
+        # measured ~80% total; a regression gate, not a quality
+        # claim, weak units stay weak).  The published workflow
+        # still has no gate until the owner pushes .github, and
+        # the docs must say exactly that next to the N-14 tag.
+        self.assertIn("--fail-under=70",
+                      read(".github/workflows/training.yml"))
         self.assertNotIn("--fail-under", read("release-check.sh"))
         self.assertTrue(
-            near(read("docs/GATES.md"), "N-14", "لا",
-                 "عتبة تغطية", "غير موجودة"),
-            "GATES N-14 detached from gate-absence negation")
+            near(read("docs/GATES.md"), "N-14", "محليًا",
+                 "fail-under=70", "المنشور"),
+            "GATES N-14 detached from local-gate disclosure")
         self.assertTrue(
             near(read("docs/TEST_PROGRAM.md"), "N-14",
-                 "لا بوابة تغطية"),
-            "TEST_PROGRAM N-14 detached from negation")
+                 "fail-under=70"),
+            "TEST_PROGRAM N-14 detached from local-gate disclosure")
 
     def test_n13_row_and_98_historical(self):
         # Reviewer break: sec.11 docs table skipped N-13, and

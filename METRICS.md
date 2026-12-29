@@ -131,7 +131,15 @@ p95 ‏46.686ms وإنتاجية 232.5/ث — **دون هدف 1000**،
 balanced held-out منسّق 0.584/داخلي 0.536 مقابل قاعدة يدوية
 مكيفة 0.997 وH-10 قديمة 0.576؛ انحراف التكييف مانع تفعيل.
 الخام: `docs/measurements/stage4-measurements.json` و
-`artifacts/stage3/stage3_report.json`.
+`artifacts/stage3/stage3_report.json`. **قياس مقفول أحدث
+(مدقق __28 ملحق 11 على الفرع المنشور الموقّع `c04a5b7`،
+`measure_stage4.py --locked`، `kernel_lock_skipped: False`):**
+متسلسل n=500 ‏73.0/ث وp95 ‏17.351ms؛ متزامن 8 عمال n=2000
+‏260.4/ث وp95 ‏40.88ms وmax ‏3147ms — مقابل هدف ≥1000/ث غير متحقق،
+وp95 المتزامن فوق 20ms. ملف القياس المنشور أعلاه ما زال
+قياس التخطي 133.7/232.5 (**بـ`--skip-kernel-lock`، N-16**؛
+`kernel_lock_skipped: true`)، فلا
+يُقرأ رقمًا للمسار المقفول.
 
 ## أهداف — غير مُتحققة (لا تُدّعى)
 True Accept/Reject ≥99.9%؛ p95 ≤200ms عند 10 آلاف نشط؛ learning_rate ≥+10%/100؛

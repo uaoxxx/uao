@@ -38,18 +38,18 @@ R-10 باختبار يفشل قبل وينجح بعد؛ عيّنة محسوبة�
 | الملف | sha256 | الوجهة | قرّاء (شيفرة/CI) |
 |---|---|---|---|
 | `CHANGELOG.md` | b64905d6991479417e5724c8021f310ba347cd146efb15876420cc75f0273096 | uao-doc | tests/test_directive_stage1.py,tests/test_docs_measurement_sec11.py |
-| `DELIVERY.md` | debb5e3c13072de4a44fd4926f62ad954aa1f88e0ac76771cf5e9afe90aaae76 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed8.py,tests/test_docs_measurement_sec11.py,tests/test_reaudit_r6.py |
+| `DELIVERY.md` | 2f3ebfec20f95adb68f3af4a5b61d22b4088ba3e2c9f1c569167ec688a8a0b24 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed8.py,tests/test_docs_measurement_sec11.py,tests/test_reaudit_r6.py |
 | `LEARNING.md` | d9b455e1241ac728ae5b45fe200eae14980df66a2cc40157687e2293a8770db5 | uao-doc | - |
-| `METRICS.md` | a47fafc6b9c134dc250f879938a1337836634fd815c5267bbe19a5c58590bab5 | uao-doc | scripts/benchmark.py,scripts/update_doc_numbers.py,src/uaoxxx/gateway.py,tests/test_docs_measurement_sec11.py |
+| `METRICS.md` | 3cf897e61f7e5b1c5d48d23d5c5099dd3170354613b994506fd85191d001e256 | uao-doc | scripts/benchmark.py,scripts/update_doc_numbers.py,src/uaoxxx/gateway.py,tests/test_docs_measurement_sec11.py |
 | `MILESTONES.md` | 47c881aff121b217eee7c5b2a2c10c17d293e9b95b51226abb0a2c776de24ca5 | uao-map | scripts/repo_split_inventory.py |
 | `OWNER_QUESTIONS.md` | 7298094652a156a0a63e0a36b0ca5195547a9447bddf7ba0d9e8b69cc1e83e3f | uao-map | scripts/repo_split_inventory.py,tests/test_directive_stage1.py |
 | `PROGRESS.md` | d7a1b5a04015b13c50b607695a398ae03ec3d7cd09c6541ae670107d7b5c44fa | uao-doc | tests/test_audit25.py,tests/test_docs_measurement_sec11.py |
 | `README.md` | 28cd6dffdb75ffec724df9b6f1a412273f8723095e6d9a5bd89bef4a2db14e66 | uao (short, rewritten) | scripts/repo_split_inventory.py,tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed8.py,tests/test_audit_section9.py,tests/test_directive_stage3.py,tests/test_reaudit_r6.py |
 | `SECURITY.md` | aafbd1eba624c790f23388c01fd0f9dbe4b5032f69507f7c10c3907cbacefe3f | uao-doc | src/uaoxxx/kernel_lock.py,src/uaoxxx/shell.py,tests/test_directive_stage1.py,tests/test_reaudit_r6.py |
-| `STATUS.md` | 97e185975f398eecb8fde34065b9510a9f224f77eeffe0fc0d34777690945187 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed8.py,tests/test_audit_section10.py,tests/test_audit_section11.py,tests/test_docs_measurement_sec11.py |
+| `STATUS.md` | cd572019050e969775e6e3e2b9beefa1b3f37af10c65aaac754d8c1b92e83ef7 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed8.py,tests/test_audit_section10.py,tests/test_audit_section11.py,tests/test_docs_measurement_sec11.py |
 | `docs/ADVERSARIAL_AUDIT_2026-12-25.md` | eee475e31d6140b5e1aaf0a83d100776eb1fc61857eaeb26805dc4425ba60859 | uao-doc | - |
 | `docs/ARCHITECTURE.md` | 303cf0e4b2795d692c9a9a814efb29be98f0fc79f2ae5d55da004ec2acc7e5d5 | uao-doc | tests/test_audit_section11.py |
-| `docs/AUDIT_REMEDIATION.md` | f00b69d893cabbf59562a40a566be84d5d6cef64bdf21774ae4aed54c1f2af01 | uao-doc | scripts/update_doc_numbers.py,src/uaoxxx/approvals.py,src/uaoxxx/delegation.py,src/uaoxxx/ipc.py,src/uaoxxx/kernel.py,src/uaoxxx/learning.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_audit_ed8.py,tests/test_audit_f_remediation.py,tests/test_audit_section11_security.py,tests/test_docs_measurement_sec11.py |
+| `docs/AUDIT_REMEDIATION.md` | dd1e05747983814fe5b7672c84c35a749e07d39f6a6efc359c000d09f9ce03ca | uao-doc | scripts/update_doc_numbers.py,src/uaoxxx/approvals.py,src/uaoxxx/delegation.py,src/uaoxxx/ipc.py,src/uaoxxx/kernel.py,src/uaoxxx/learning.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_audit_ed8.py,tests/test_audit_f_remediation.py,tests/test_audit_section11_security.py,tests/test_docs_measurement_sec11.py |
 | `docs/COMMIT_MAP.md` | 06bb3d2e4e8802bb7091b0949d67a807dd2db5ae072d1401d493c5a54a219d81 | uao-doc | - |
 | `docs/CONTRADICTIONS.md` | d2bbfc6b0929897744bbafcaaca3574a95579581eaf9b449b05963c7da7f0235 | uao-doc | - |
 | `docs/DESIGN_KERNEL.md` | 5b245a9cb6039fe69a0100fc99dfc5f9e0c376fb6fe694b8b9ac8f5556e6cd12 | uao-doc | - |

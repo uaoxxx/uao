@@ -77,7 +77,14 @@ class AdapterRejectedError(RuntimeError):
 #      socket.__init__ fileno wrapping (peer-checked: a connected
 #      or listening fd is denied unless its peer is the captured
 #      allowed origin, which is what ssl.SSLSocket._create wraps
-#      on the official HTTPS path), Thread.start, Popen and the
+#      on the official HTTPS path; the sole exception is the
+#      one-time thread-local registration the patched
+#      socket.socketpair makes for the two AF_UNIX ends it has
+#      just created inside the guard -- both peers internal, so
+#      an asyncio loop's self-pipe works, audit __26 N25-01 --
+#      while wrapping any pre-existing fd, including a later
+#      dup() of a pair end, stays peer-checked/denied),
+#      Thread.start, Popen and the
 #      os.spawn*/exec*/fork family, signal.signal/
 #      signal.setitimer/sys.addaudithook registration denied
 #      whole, weakref.finalize/weakref.ref/os.register_at_fork/
@@ -353,9 +360,26 @@ def _check_fileno_socket(fileno, via: str = ""):
     fd only if its peer is not the captured allowed/resolved
     origin, an AF_UNIX connected fd always.  An unconnected fd
     may be wrapped; its connect/sendto stay destination-checked.
-    Collateral: socket.socketpair() inside the guard constructs
-    connected AF_UNIX sockets this way and is denied."""
+    Audit __26 N25-01: socket.socketpair() inside the guard
+    constructs its two connected AF_UNIX ends this way, which
+    denied every asyncio event loop created under the guard
+    (its self-pipe), even with an allowed destination.  The
+    patched socketpair() below therefore registers the two fds
+    it has just created -- both ends born inside the guard, each
+    peer being the other end -- in a thread-local one-time set
+    before wrapping them; this check consumes an fd from that
+    set and allows exactly that construction.  No other fd is
+    in the set: wrapping a pre-existing AF_UNIX fd whose peer
+    is outside, a dup of a connected or listening socket, and
+    even a later dup() of an internal pair end (which carries
+    no proof its peer is internal) all stay denied here, and a
+    socketpair reference captured before installation reaches
+    this check unregistered and is denied (fail closed)."""
     _egress_check_stale(_egress_state(), via)
+    pending = getattr(_egress_local, "pending_pair_fds", None)
+    if pending is not None and fileno in pending:
+        pending.discard(fileno)
+        return
     try:
         peek = _socket.socket(fileno=os.dup(fileno))
     except Exception:
@@ -504,6 +528,7 @@ def _install_egress_guard() -> None:
         orig_accept = socket.socket.accept
         orig_getaddrinfo = socket.getaddrinfo
         orig_fromfd = socket.fromfd
+        orig_socketpair = getattr(socket, "socketpair", None)
         orig_socket_init = socket.socket.__init__
         orig_finalize_init = weakref.finalize.__init__
         orig_weakref_ref = weakref.ref
@@ -729,6 +754,55 @@ def _install_egress_guard() -> None:
                 _egress_deny("socket.fromfd", " (fromfd patch)")
             return orig_fromfd(*a, **kw)
 
+        def socketpair(family=None, type=socket.SOCK_STREAM,
+                       proto=0):
+            # Audit __26 N25-01: an AF_UNIX pair created inside
+            # the guard is local IPC (asyncio's self-pipe), not
+            # egress -- both ends are born here and each peer is
+            # the other end.  Create the raw pair at C level,
+            # register exactly those two fds thread-locally, and
+            # let _check_fileno_socket consume each registration
+            # once while wrapping.  No user code runs between
+            # registration and wrapping on this thread, and the
+            # set is thread-local, so no other fd -- a dup of an
+            # external connected/listening/AF_UNIX socket, or of
+            # a pair end afterwards -- can ride the allowance.
+            # The resulting sockets' connect/sendto/sendmsg stay
+            # destination-checked (AF_UNIX destinations denied),
+            # so the pair cannot be retargeted outside.  A
+            # non-AF_UNIX request falls through to the original,
+            # whose construction the fileno peer check judges.
+            state = _egress_state()
+            if state is None:
+                return orig_socketpair(family, type, proto)
+            _egress_check_stale(state, " (socketpair patch)")
+            if family is None:
+                family = getattr(socket, "AF_UNIX",
+                                 socket.AF_INET)
+            if family != getattr(socket, "AF_UNIX", None):
+                return orig_socketpair(family, type, proto)
+            raw_a, raw_b = _socket.socketpair(family, type, proto)
+            pending = getattr(
+                _egress_local, "pending_pair_fds", None)
+            if pending is None:
+                pending = _egress_local.pending_pair_fds = set()
+            fds = (raw_a.fileno(), raw_b.fileno())
+            pending.update(fds)
+            made = []
+            try:
+                for raw in (raw_a, raw_b):
+                    made.append(socket.socket(
+                        family, type, proto, raw.detach()))
+            except BaseException:
+                for sock in made:
+                    sock.close()
+                for raw in (raw_a, raw_b):
+                    raw.close()
+                raise
+            finally:
+                pending.difference_update(fds)
+            return made[0], made[1]
+
         def thread_start(self):
             state = _egress_state()
             if state is not None and not getattr(
@@ -870,6 +944,8 @@ def _install_egress_guard() -> None:
         socket.socket.accept = accept
         socket.getaddrinfo = getaddrinfo
         socket.fromfd = fromfd
+        if orig_socketpair is not None:
+            socket.socketpair = socketpair
         socket.socket.__init__ = socket_init
         weakref.finalize.__init__ = finalize_init
         # Both names point at the guarded subclass, preserving

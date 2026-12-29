@@ -1,0 +1,23 @@
+# Paste-ready for uaoxxx/uao-doc (audit __31 SP-06).
+# Owner step: copy this file to .github/workflows/docs-ci.yml in
+# uao-doc and docs/repo-split-ci/check_docs.py (from uao) to
+# tools/check_docs.py there.  Needs the owner's workflows
+# permission in that repo; the implementer does not push it.
+# No continue-on-error: a red check must block, or it is decoration.
+name: docs-ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Document consistency (links, empty docs, sha table)
+        run: python3 tools/check_docs.py

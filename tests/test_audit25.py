@@ -61,6 +61,25 @@ class _Listener:
         self.thread.start()
         return self
 
+    def wait_for(self, expected, timeout=5.0):
+        # Audit __31 T-01 (flaky): got is appended by the
+        # acceptor thread after recv, so asserting it the
+        # instant the client closes races that thread -- under
+        # full-suite load the payload had not been appended yet
+        # ([] != [b'asyncio-allowed'] on CI 3.13 attempt 1 and
+        # on Python 3.14 locally for the auditor).  Poll with a
+        # deadline instead; a payload that never arrives still
+        # fails, with the actual list in the message.
+        deadline = time.time() + timeout
+        while list(self.got) != list(expected) \
+                and time.time() < deadline:
+            time.sleep(0.01)
+        if list(self.got) != list(expected):
+            raise AssertionError(
+                f"listener got {list(self.got)!r}, expected "
+                f"{list(expected)!r} within {timeout}s")
+        return list(self.got)
+
     def __exit__(self, *exc):
         time.sleep(0.3)
         self._stop = True
@@ -130,8 +149,9 @@ class TestH01PreboundThreadEgress(unittest.TestCase):
                 time.sleep(0.2)
                 self.assertEqual(listener.got, [])
             release.set()
-            time.sleep(0.6)
-            self.assertEqual(listener.got, [b"deferred-after-guard"])
+            self.assertEqual(
+                listener.wait_for([b"deferred-after-guard"]),
+                [b"deferred-after-guard"])
 
 
 class TestH01StaleGuardStateReviewerBreak(unittest.TestCase):
@@ -274,8 +294,9 @@ class TestH01StaleGuardStateReviewerBreak(unittest.TestCase):
             release.set()
             self.assertTrue(done.wait(5))
             thread.join(5)
-            time.sleep(0.3)
-            self.assertEqual(allowed_listener.got, [b"captured-ok"])
+            self.assertEqual(
+                allowed_listener.wait_for([b"captured-ok"]),
+                [b"captured-ok"])
             self.assertEqual(other_listener.got, [])
             self.assertTrue(
                 any("egress denied" in e for e in errors), errors)
@@ -535,7 +556,9 @@ class TestN2501AsyncioSocketpairUnderGuard(unittest.TestCase):
                         chain)
                 finally:
                     loop.close()
-            self.assertEqual(listener.got, [b"asyncio-allowed"])
+            self.assertEqual(
+                listener.wait_for([b"asyncio-allowed"]),
+                [b"asyncio-allowed"])
 
     def test_socketpair_inside_guard_local_only(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -685,9 +708,9 @@ class TestWorkflowAndDocs(unittest.TestCase):
             line)
 
     def test_readme_auditor_claim_attributed_not_in_repo_evidence(self):
-        # Dynamic name: this file must not become an inventory
-        # reader of the root readme (R-10 full-path readers).
-        readme = Path(ROOT, "README" + ".md").read_text()
+        # Literal path (audit __31 DP-03): this file reads the
+        # root readme and the inventory must list it.
+        readme = Path(ROOT, "README.md").read_text()
         self.assertNotIn("تحقق المدقق المستقل من كل ذلك", readme)
 
 

@@ -39,7 +39,7 @@ class TestW06GatesTail(unittest.TestCase):
     def test_gates_shows_max_beside_p95_from_measurement_file(self):
         meas = json.loads((ROOT / "docs" / "measurements" /
                            "stage4-measurements.json").read_text())
-        gates = (ROOT / "docs" / ("GATES" + ".md")).read_text()
+        gates = (ROOT / "docs/GATES.md").read_text()
         for section in ("sequential", "concurrent"):
             lat = meas["serve_ipc"][section]["latency_ms"]
             self.assertIn(f"max {lat['max']}ms", gates, section)
@@ -51,7 +51,7 @@ class TestW06GatesTail(unittest.TestCase):
 
 class TestW01WorkflowPushed(unittest.TestCase):
     def test_owner_steps_say_workflow_pushed_as_ci(self):
-        doc = (ROOT / "docs" / ("OWNER_GITHUB_STEPS" + ".md")).read_text()
+        doc = (ROOT / "docs/OWNER_GITHUB_STEPS.md").read_text()
         self.assertNotIn("معلّق الآن: دفع `.github/workflows/training.yml`", doc)
         self.assertIn("411b8c9", doc)
         self.assertIn("مدفوع باسم `ci`", doc)
@@ -61,11 +61,11 @@ class TestW01WorkflowPushed(unittest.TestCase):
 
 class TestW04PublishedHead(unittest.TestCase):
     def test_status_delivery_name_main_99dc340_not_ec23b66(self):
-        # Path literals built dynamically so this file does not
-        # become a "reader" in the repo-split inventory (R-10).
-        md = ".md"
-        for name in ("STATUS" + md, "DELIVERY" + md, "README" + md,
-                     "docs/OWNER_GITHUB_STEPS" + md):
+        # Literal paths (audit __31 DP-03): this file is a
+        # reader of these docs and the repo-split inventory
+        # must say so.
+        for name in ("STATUS.md", "DELIVERY.md", "README.md",
+                     "docs/OWNER_GITHUB_STEPS.md"):
             doc = (ROOT / name).read_text()
             self.assertIn("99dc340", doc, name)
             self.assertNotIn("الرأس المنشور `ec23b66`", doc, name)
@@ -88,8 +88,8 @@ class TestW04PublishedHead(unittest.TestCase):
             "**موقّع من المالك** في `kernel.lock.sig` " + "منذ",
         )
         sig_present = (ROOT / "kernel.lock.sig").exists()
-        for name in ("STATUS" + md, "DELIVERY" + md,
-                     "SECURITY" + md):
+        for name in ("STATUS.md", "DELIVERY.md",
+                     "SECURITY.md"):
             doc = (ROOT / name).read_text()
             flat = re.sub(r"\s+", " ", doc)
             for phrase in stale:
@@ -110,7 +110,7 @@ class TestW02LockCoverageLimit(unittest.TestCase):
             self.assertNotIn(name, lock["files"])
         self.assertFalse(any(f.startswith("training")
                              for f in lock["files"]))
-        sec = (ROOT / ("SECURITY" + ".md")).read_text()
+        sec = (ROOT / "SECURITY.md").read_text()
         for phrase in ("W-02", "requirements.txt", "pyproject.toml",
                        "training/", "verify-lock"):
             self.assertIn(phrase, sec, phrase)

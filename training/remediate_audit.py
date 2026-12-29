@@ -41,8 +41,12 @@ import os
 import time
 from datetime import datetime, timezone
 
-from .data import (CONTAMINATION_WARNING, canonical, id_collision_report,
-                   published_dataset_digest,
+from .data import (CONTAMINATION_WARNING,
+                   HISTORICAL_DECLARATION_STATEMENT,
+                   HISTORICAL_DIGEST_LOCATION,
+                   HISTORICAL_VERIFICATION_ABSENT,
+                   HISTORICAL_VERIFICATION_PRESENT, canonical,
+                   id_collision_report, published_dataset_digest,
                    historical_dataset_digest_reproduction)
 from .evaluate import (balanced_accuracy, accuracy, feature_coverage,
                        hand_rule_metrics, monotonic_violations,
@@ -117,14 +121,10 @@ def historical_signature_evidence(historical_obj: dict,
             "signature": None,
             "signed_message_canonical_json": None,
             "pinned_public_key_hex": pinned,
-            "verification": (
-                "computed: no signature for the historical digest "
-                "exists in the published files (the pointer that "
-                "replaced it carries none), so validity cannot be "
-                "recomputed from published files and is not "
-                "asserted; signature_valid=false means "
-                "unverifiable-from-published, measured, not a "
-                "hard-coded claim in either direction")}
+            # Single source in training.data: the verifier
+            # strict-compares this text against the same
+            # constant (HF-02 full-digest recomputation).
+            "verification": HISTORICAL_VERIFICATION_ABSENT}
     body = {k: v for k, v in historical_obj.items()
             if k != "signature"}
     message = canonical(body)
@@ -135,22 +135,15 @@ def historical_signature_evidence(historical_obj: dict,
         "signature": sig,
         "signed_message_canonical_json": message.decode(),
         "pinned_public_key_hex": pinned,
-        "verification": (
-            "computed: verify_signature(signature, canonical JSON "
-            "of the historical object without its signature field, "
-            "pinned key); recomputable from the signature and "
-            "signed_message_canonical_json published here")}
+        "verification": HISTORICAL_VERIFICATION_PRESENT}
 
 
 # L-20: measured HF history.  The 3320-record digest lived in the
 # MODEL repo at manifests/dataset_digest.json; the dataset repo
 # never contained it in any revision.  The old location text
 # claimed the opposite and is corrected wherever generated.
-HISTORICAL_DIGEST_LOCATION = (
-    "model/manifests/dataset_digest.json in uaoxxx/model on HF "
-    "(the dataset repo uaoxxx/dataset never contained the "
-    "3320-record digest in any revision, measured from HF history; "
-    "L-20 correction)")
+# HISTORICAL_DIGEST_LOCATION itself lives in training.data (the
+# verifier strict-compares it) and is imported above.
 
 
 def correct_historical_declaration(hf_root: str | None = None,
@@ -177,20 +170,8 @@ def correct_historical_declaration(hf_root: str | None = None,
         "previous_signed_digest"]
     prev["location"] = HISTORICAL_DIGEST_LOCATION
     prev.update(evidence)
-    digest["historical_declaration"]["statement"] = (
-        "CORRECTION (audit v3 M-12): the previous 3320-record "
-        "digest DOES reproduce from the published dataset files "
-        "with the original sort-by-id algorithm (measured in "
-        "reproduction above); the earlier declaration that it "
-        "could not was wrong. It covers only that 3320-record "
-        "subset; this 6320-record digest remains the single "
-        "source of truth for the whole published dataset. "
-        "CORRECTION (L-19/L-20): signature_valid is computed, "
-        "not asserted -- the original signature is not in any "
-        "published file, so it is unverifiable from published "
-        "files (signature_present=false); and the digest lived "
-        "in the model repo, never in the dataset repo. History "
-        "was not silently rewritten.")
+    digest["historical_declaration"]["statement"] = \
+        HISTORICAL_DECLARATION_STATEMENT
     digest.pop("signature", None)
     digest = _signed(digest, key_path)
     _write(digest_path, digest)
@@ -333,17 +314,7 @@ def remediate(hf_root: str | None = None,
                     historical_repro[
                         "reproducible_from_published_files"],
                 "reproduction": historical_repro},
-            "statement": ("CORRECTION (audit v3 M-12): the previous "
-                          "3320-record digest DOES reproduce from "
-                          "the published dataset files with the "
-                          "original sort-by-id algorithm (measured "
-                          "in reproduction above); the earlier "
-                          "declaration that it could not was wrong. "
-                          "It covers only that 3320-record subset; "
-                          "this 6320-record digest remains the "
-                          "single source of truth for the whole "
-                          "published dataset. History was not "
-                          "silently rewritten.")},
+            "statement": HISTORICAL_DECLARATION_STATEMENT},
         "id_collisions": collisions,
         "contamination_warning": CONTAMINATION_WARNING,
     }, key_path)

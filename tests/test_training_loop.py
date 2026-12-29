@@ -64,7 +64,11 @@ class TestTrainingLoop(unittest.TestCase):
         self.assertGreater(ev["held_out"]["orchestrator"]["n"], 50)
 
     def test_anchor_proof_verified(self):
-        self.assertTrue(self.result["anchor_proof"]["verified"])
+        # M-03 rename: self-attestation, not external verification.
+        proof = self.result["anchor_proof"]
+        self.assertTrue(proof["self_verified"])
+        self.assertNotIn("verified", proof)
+        self.assertFalse(proof["externally_verifiable"])
 
     def test_promotion_refused_without_svvvuy(self):
         with self.assertRaises(PromotionRefused):

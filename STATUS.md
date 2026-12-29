@@ -45,7 +45,7 @@
   الرأس `e4ac68d` كان أحمر بأربعة فشلات من 612 والقفل عندئذٍ
   غير موقّع. التفصيل: `docs/AUDIT_REMEDIATION.md` قسم الإصدار 9.
 - الكود: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة Python، <!-- docnum:src_lines -->16347<!-- /docnum --> سطرًا (`src/uaoxxx/`).
-- الاختبارات: **<!-- docnum:tests -->709<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية).
+- الاختبارات: **<!-- docnum:tests -->715<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية).
 - التغطية: **<!-- docnum:coverage_pct -->80<!-- /docnum -->%** (coverage على src+training، <!-- docnum:statements -->10284<!-- /docnum --> عبارة).
 - **تدقيق F المستقل (2026-12-26، 45 عيبًا على main قبل دمج R6):**
   ما أُصلح أصلًا في R6 وما أُصلح الآن وما بقي قرار مالك موثق

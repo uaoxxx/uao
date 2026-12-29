@@ -92,6 +92,8 @@ class TestN01AuditHookLayer(unittest.TestCase):
     audit hook can cut them, and the message must say so."""
 
     def test_c_base_class_connect_cut_nothing_arrives(self):
+        udp_port = _udp_port()  # setup bind: outside the guard
+        # (bind under guard is itself denied since ed.9 R-03)
         with _Listener() as lis:
             with egress_guard(()):
                 # The three N-01 spellings.
@@ -108,7 +110,7 @@ class TestN01AuditHookLayer(unittest.TestCase):
                 with self.assertRaises(UnknownOutcomeError) as cm:
                     u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                     u.sendmsg([b"udp sendmsg exfil"], [], 0,
-                              ("127.0.0.1", _udp_port()))
+                              ("127.0.0.1", udp_port))
                 # Module-level sendmsg is the patched spelling.
                 self.assertIn("(sendmsg patch)", str(cm.exception))
         self.assertEqual(lis.got, [])

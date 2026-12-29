@@ -251,6 +251,29 @@ def _forwarded_state_args(args) -> list:
     return out
 
 
+def pop_adapter_env() -> dict:
+    """Capture adapter config/secrets from the environment and
+    REMOVE them from ``os.environ`` (audit __25 M-07 mitigation).
+
+    The adapter objects still hold the OpenAI key inside the
+    kernel process -- INV-01 remains unmet and disclosed (C-01);
+    this only stops the secret lingering in the process
+    environment where any later in-process code, child process
+    or environ dump would find it after startup."""
+    config = {
+        "http_base_url": os.environ.pop(
+            "UAOXXX_HTTP_BASE_URL", None) or None,
+        "webhook_url": os.environ.pop(
+            "UAOXXX_WEBHOOK_URL", None) or None,
+        "openai_base_url": os.environ.pop(
+            "UAOXXX_OPENAI_BASE_URL", None) or None,
+        "openai_model": os.environ.get(
+            "UAOXXX_OPENAI_MODEL", "mock-model"),
+        "openai_api_key": os.environ.pop("OPENAI_API_KEY", None),
+    }
+    return config
+
+
 def _kernel_process(args) -> int:
     """Internal: the separate kernel process behind official serve
     (S-01).  Builds the kernel, wires adapters (egress-guarded in
@@ -275,15 +298,9 @@ def _kernel_process(args) -> int:
     from .ipc import KernelRPCServer
     from .shell import register_shell_adapters
     kernel = _kernel(args)
-    register_shell_adapters(
-        kernel,
-        http_base_url=os.environ.get("UAOXXX_HTTP_BASE_URL") or None,
-        webhook_url=os.environ.get("UAOXXX_WEBHOOK_URL") or None,
-        openai_base_url=os.environ.get("UAOXXX_OPENAI_BASE_URL")
-        or None,
-        openai_model=os.environ.get("UAOXXX_OPENAI_MODEL",
-                                    "mock-model"),
-        openai_api_key=os.environ.get("OPENAI_API_KEY"))
+    # M-07 mitigation: secrets leave os.environ at capture; the
+    # adapters holding them in this process is C-01/INV-01, open.
+    register_shell_adapters(kernel, **pop_adapter_env())
     rpc = KernelRPCServer(args.socket_path, secret,
                           make_dispatch(kernel))
     rpc.start()
@@ -310,15 +327,29 @@ def token_strength_ok(token) -> bool:
     period of ANY unit length (token is not a repetition, full
     or truncated, of a unit that repeats at least twice -- a
     <=16 cap let a 17/20-char unit through, reviewer break), no
-    alphabetical/numeric sequence run (ascending or descending,
-    wrapping within a-z/A-Z/0-9, >=8 long: the alphabet itself
-    has high Shannon entropy and passed), and >=128 bits of
-    Shannon entropy over the character distribution
+    alphabetical/numeric sequence run (constant step, wrapping
+    within a-z/A-Z/0-9, >=8 long: the alphabet itself has high
+    Shannon entropy and passed; also on the case-folded
+    letter-only and digit-only subsequences at strides 1-3, so
+    interleaved and dual-case alphabets -- ``aAbBcC...``,
+    ``anbocp...``, ``a1b2c3...`` -- are refused, review break),
+    no keyboard walk (audit ed.9 R-08: >=half of adjacent pairs
+    are QWERTY neighbours -- ``1qaz2wsx...`` column walks and
+    row walks passed every earlier check; scored on the whole
+    token and on its alphanumeric-only and letter-only views, so
+    separators between walk groups -- ``1q-az-2w-sx...`` -- do
+    not dilute the score, review break), no project name, no
+    simple dictionary pattern (common/password/project words,
+    leetspeak-folded,
+    covering most of the alphabetic content, a weak-core word
+    anywhere, or a dictionary word beside a year -- a
+    project-name-plus-year phrase passed before), and >=128
+    bits of Shannon entropy over the character distribution
     (``len * H``).  ``secrets.token_urlsafe(32)`` and
     ``secrets.token_hex(32)`` pass with wide margin; periodic,
-    sequential or low-alphabet strings do not.  This is a
-    structural floor, not proof the operator generated the
-    token randomly."""
+    sequential, keyboard, dictionary or low-alphabet strings
+    do not.  This is a structural floor, not proof the
+    operator generated the token randomly."""
     if not isinstance(token, str) or len(token) < 32:
         return False
     if len(set(token)) < 12:
@@ -327,8 +358,9 @@ def token_strength_ok(token) -> bool:
         unit = token[:period]
         if token == (unit * (len(token) // period + 1))[:len(token)]:
             return False
-    # Sequence runs: same class (lower/upper/digit), step +1 or
-    # -1 modulo the class size, >=8 in a row.
+    # Sequence runs: same class (lower/upper/digit), constant
+    # nonzero step modulo the class size (R-08: +-1 only let
+    # 13579.../02468... through), >=8 in a row.
     def _class_index(c):
         for base, size in (("a", 26), ("A", 26), ("0", 10)):
             if base <= c < chr(ord(base) + size):
@@ -340,10 +372,8 @@ def token_strength_ok(token) -> bool:
         step = None
         if a and b and a[0] == b[0]:
             delta = (b[1] - a[1]) % a[2]
-            if delta == 1:
-                step = 1
-            elif delta == a[2] - 1:
-                step = -1
+            if delta:
+                step = delta
         if step is not None and step == direction:
             run += 1
         elif step is not None:
@@ -351,6 +381,176 @@ def token_strength_ok(token) -> bool:
         else:
             run, direction = 1, None
         if run >= 8:
+            return False
+    # R-08 review break: the run check above is class- and
+    # adjacency-bound, so interleaved / dual-case alphabets
+    # passed (aAbBcC..., AbCdEf..., anbocp..., a1b2c3...).
+    # Re-run it on the case-folded letter-only and digit-only
+    # subsequences at strides 1-3: each interleaved strand is a
+    # constant-step run there.  A random token's strands have no
+    # 8-long constant-step run (measured on urlsafe/hex tokens).
+    _seqs = (
+        ([ord(c) - 97 for c in token.lower()
+          if "a" <= c <= "z"], 26),
+        ([ord(c) - 48 for c in token if "0" <= c <= "9"], 10),
+    )
+    for _seq, _size in _seqs:
+        for _stride in (1, 2, 3):
+            for _off in range(_stride):
+                _sub = _seq[_off::_stride]
+                run, direction = 1, None
+                for prev, cur in zip(_sub, _sub[1:]):
+                    delta = (cur - prev) % _size
+                    if delta and delta == direction:
+                        run += 1
+                    elif delta:
+                        run, direction = 2, delta
+                    else:
+                        run, direction = 1, None
+                    if run >= 8:
+                        return False
+    # R-08 keyboard walk: fraction of adjacent pairs that are
+    # neighbouring QWERTY keys (shifted symbols folded to their
+    # base key).  Column walks (1qaz2wsx...) score ~0.75, row
+    # walks ~0.9, zigzags (1q2w3e...) ~1.0; a random token
+    # scores ~0.1.  Half is far from both.  Review break:
+    # separators between walk groups (1q-az-2w-sx...) diluted
+    # the whole-token fraction below half, so the walk is also
+    # scored on the alphanumeric-only view (separators removed)
+    # and the letter-only view (digit-interleaved walks such as
+    # 1a2s3d4f...), each only when long enough to score.
+    _rows = ("`1234567890-=", "qwertyuiop[]\\",
+             "asdfghjkl;'", "zxcvbnm,./")
+    _shifted = dict(zip('~!@#$%^&*()_+{}|:"<>?',
+                        "`1234567890-=[]\\;',./"))
+    _key_xy = {}
+    for _y, _row in enumerate(_rows):
+        for _x, _ch in enumerate(_row):
+            _key_xy[_ch] = (_x + 0.25 * _y, _y)
+
+    def _key(c):
+        return _key_xy.get(_shifted.get(c, c.lower()))
+
+    # The letter-only view uses a 2/3 threshold, not half: hex
+    # tokens' letters are confined to a-f, whose keys cluster, so
+    # half false-rejected ~1% of token_hex(32) (measured);
+    # digit-interleaved walks score ~0.9 there.
+    _views = (
+        (token, 2),
+        ("".join(c for c in token if c.isalnum()), 2),
+        ("".join(c for c in token if c.isalpha()), 3),
+    )
+    for _view, _denom in _views:
+        if len(_view) < 12:
+            continue
+        _neighbours = 0
+        for prev, cur in zip(_view, _view[1:]):
+            a, b = _key(prev), _key(cur)
+            if a and b and a != b and abs(a[0] - b[0]) <= 1.0 \
+                    and abs(a[1] - b[1]) <= 1:
+                _neighbours += 1
+        if _neighbours * _denom >= (_denom - 1) * (len(_view) - 1):
+            return False
+    # R-08 dictionary/phrase patterns.  Fold leetspeak, split
+    # camelCase, take alphabetic runs, and segment them against
+    # common English / password / project vocabulary (words of
+    # >=3 letters; coverage counted only for >=4 to keep random
+    # tokens clear).  Reject: the project name anywhere; a
+    # weak-core password word anywhere; >=3 dictionary words
+    # covering >=65% of the alphabetic content; or a year beside
+    # a dictionary word covering >=35%.
+    import re as _re
+    _leet = str.maketrans("013457@$", "oieast as".replace(" ", ""))
+    _folded = token.lower().translate(_leet)
+    _alpha = "".join(c for c in _folded if c.isalpha())
+    if "uaoxxx" in _alpha:
+        return False
+    _weak_core = (
+        "password", "letmein", "welcome", "secret", "qwerty",
+        "sunshine", "monkey", "dragon", "football", "superman",
+        "iloveyou", "princess", "shadow", "master", "killer",
+        "charlie", "thomas", "jordan", "michael", "hunter",
+        "soccer", "hockey", "baseball", "batman", "trustno",
+        "admin", "login", "passwd", "changeme", "default",
+    )
+    if any(w in _alpha for w in _weak_core):
+        return False
+    _words = frozenset((
+        "the and for you are this that with from your yours mine "
+        "ours have been will would could should there their what "
+        "when where which while about after before under over "
+        "again once here very just like make take know think "
+        "feel want give find tell work call try ask need become "
+        "leave mean keep begin seem help talk turn start show "
+        "hear play move live bring happen write provide stand "
+        "lose meet include continue learn change lead watch "
+        "follow stop create speak read allow spend grow open "
+        "walk teach offer remember consider appear wait serve "
+        "send expect build stay fall reach kill remain suggest "
+        "raise pass sell require report decide return explain "
+        "hope develop carry break receive agree support produce "
+        "cover catch draw choose cause point listen realize "
+        "place close love time year people way thing woman life "
+        "child world school state family student group country "
+        "problem hand part case week company system program "
+        "question government number night home water room mother "
+        "area money story fact month different right study book "
+        "job word business issue side kind head house service "
+        "friend father power hour game line member city "
+        "community name team minute idea body information parent "
+        "face level office door health person heart light voice "
+        "police mind price report view town road drive true "
+        "difference value building action full model season "
+        "society director early position player record paper "
+        "space ground form event official matter center couple "
+        "site project kernel shell gateway secure security "
+        "token access private public control server network "
+        "computer internet launch launched please correct horse "
+        "battery staple monday tuesday wednesday thursday "
+        "friday saturday sunday january february march april "
+        "june july august september october november december "
+        "summer winter spring autumn orange banana apple "
+        "strawberry chocolate coffee sunshine monkey dragon "
+        "football password welcome secret admin master shadow "
+        "princess superman batman killer hunter soccer hockey "
+        "baseball charlie thomas jordan michael george ranger "
+        "buster hello world door open close free happy smile "
+        "green blue black white silver golden diamond crystal "
+        "thunder lightning rainbow ocean river mountain forest "
+        "garden flower summer winter morning evening night "
+        "today tomorrow yesterday forever always never "
+        "together strong brave quiet gentle rapid solar lunar "
+        "stellar cosmic atomic digital cyber virtual "
+        "alpha bravo delta echo foxtrot golf hotel india "
+        "juliet kilo lima november oscar papa quebec romeo "
+        "sierra tango uniform victor whiskey xray yankee zulu"
+    ).split())
+    _camel = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", token)
+    _runs = _re.findall(r"[a-z]+", _camel.lower().translate(_leet))
+    _alpha_len = sum(len(r) for r in _runs)
+    if _alpha_len >= 12:
+        _matched_chars = 0
+        _matched_words = 0
+        for _run_text in _runs:
+            # DP: max covered chars / word count for this run.
+            _best = [(0, 0)] * (len(_run_text) + 1)
+            for _i in range(len(_run_text)):
+                if _best[_i + 1] < _best[_i]:
+                    _best[_i + 1] = _best[_i]
+                for _j in range(_i + 4, len(_run_text) + 1):
+                    if _run_text[_i:_j] in _words:
+                        _cand = (_best[_i][0] + (_j - _i),
+                                 _best[_i][1] + 1)
+                        if _cand > _best[_j]:
+                            _best[_j] = _cand
+            _matched_chars += _best[-1][0]
+            _matched_words += _best[-1][1]
+        if _matched_words >= 3 and \
+                _matched_chars >= 0.65 * _alpha_len:
+            return False
+        if _matched_words >= 1 and \
+                _matched_chars >= 0.35 * _alpha_len and \
+                _re.search(r"(?:19|20)\d\d", token):
             return False
     import collections, math
     counts = collections.Counter(token)
@@ -376,8 +576,9 @@ def _serve(args) -> int:
         return 2
     if not token_strength_ok(token):
         print("error: API token is structurally weak (need >=32 "
-              "characters, >=12 distinct, non-periodic, >=128 "
-              "bits Shannon entropy; M-04); refusing to "
+              "characters, >=12 distinct, non-periodic, no "
+              "sequence/keyboard/dictionary pattern, >=128 "
+              "bits Shannon entropy; M-04/R-08); refusing to "
               "serve with a guessable transport token (F-08). "
               "Generate one: python3 -c \"import secrets; "
               "print(secrets.token_urlsafe(32))\"",

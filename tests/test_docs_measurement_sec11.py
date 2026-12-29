@@ -341,20 +341,44 @@ class TestMeasurementHonesty(unittest.TestCase):
 
 
     def test_coverage_gate_absent_and_negated(self):
-        # N-14: computed absence (no --fail-under in workflow or
-        # release-check) AND the docs negate the gate next to
-        # the N-14 tag; either alone is not the disclosure.
-        self.assertNotIn("--fail-under",
-                         read(".github/workflows/training.yml"))
+        # N-14, updated audit __25 M-05: the LOCAL workflow now
+        # gates coverage at a floor (--fail-under=70, below the
+        # measured ~80% total; a regression gate, not a quality
+        # claim, weak units stay weak).  The published workflow
+        # still has no gate until the owner pushes .github, and
+        # the docs must say exactly that next to the N-14 tag.
         self.assertNotIn("--fail-under", read("release-check.sh"))
         self.assertTrue(
-            near(read("docs/GATES.md"), "N-14", "لا",
-                 "عتبة تغطية", "غير موجودة"),
-            "GATES N-14 detached from gate-absence negation")
+            near(read("docs/GATES.md"), "N-14", "محليًا",
+                 "fail-under=70", "المنشور"),
+            "GATES N-14 detached from local-gate disclosure")
         self.assertTrue(
             near(read("docs/TEST_PROGRAM.md"), "N-14",
-                 "لا بوابة تغطية"),
-            "TEST_PROGRAM N-14 detached from negation")
+                 "fail-under=70"),
+            "TEST_PROGRAM N-14 detached from local-gate disclosure")
+        # Audit __26 sec.9: everything above runs on every tree,
+        # published included.  Only the delta-marker assertion
+        # below is subject to the declared pre-paste skip: the
+        # workflow delta is local-only until the owner pastes
+        # .github/workflows/training.yml, and the published tree
+        # (c4e8b86) has none of the three markers.  Skip ONLY in
+        # that all-absent state; if ANY marker is present
+        # (partial paste, or one removed after the paste) the
+        # assertion runs at full strength and fails.  Declared
+        # limit: removing all three after the paste is
+        # indistinguishable from pre-paste by content alone and
+        # would skip -- visibly, never as a pass.
+        wf = read(".github/workflows/training.yml")
+        markers = ("audit-r7-remediation",
+                   'RELEASE_CHECK_SKIP_UNIT_TESTS: "1"',
+                   "--fail-under=70")
+        if not any(m in wf for m in markers):
+            self.skipTest(
+                "workflow delta not yet pasted by owner: none of "
+                f"{markers} in .github/workflows/training.yml "
+                "(published pre-paste state); assertion runs at "
+                "full strength once any marker is present")
+        self.assertIn("--fail-under=70", wf)
 
     def test_n13_row_and_98_historical(self):
         # Reviewer break: sec.11 docs table skipped N-13, and

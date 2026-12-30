@@ -42,7 +42,11 @@
 (حدّ مفصح في سكربت الجرد). CI المستودعين الخاصين
 (SP-06) جاهز للصق المالك في `docs/repo-split-ci/`؛ حماية
 فروع الخاصين غير متاحة على الخطة المجانية (قرار مالك:
-ترقية/علنية/قبول بلا حماية).
+ترقية/علنية/قبول بلا حماية). **دورة حياة العُدّة (تدقيق
+__32 P11-04):** عُدّة انتقالية لا كود تشغيلي في `uao`؛
+تُحذف من `uao` فور لصق المالك لها في المستودعين الخاصين
+وتفعيل CI فيهما، وملفاتها الثلاثة واختبارها على قائمة
+الحذف المغلقة في قسم «الحذف» أدناه.
 
 ## توجيه المالك الحاكم (المرحلة 0، 2026-12-29)
 
@@ -107,18 +111,18 @@ R-10 باختبار يفشل قبل وينجح بعد؛ عيّنة محسوبة�
 | الملف | sha256 | الوجهة | قرّاء (شيفرة/CI) |
 |---|---|---|---|
 | `CHANGELOG.md` | 8c92a6aa722312c8746059c7e9bfe89f0f9a93f7d2c3eca8f278914ebffd867e | uao-doc | tests/test_directive_stage1.py,tests/test_docs_measurement_sec11.py,tests/test_repo_split_inventory.py |
-| `DELIVERY.md` | b41304b0f5a3584227f5861fe2768c0a0f40267525c172a9f907ad10f9eea12c | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_docs_measurement_sec11.py,tests/test_reaudit_r6.py |
+| `DELIVERY.md` | 6ce48acb1cb91cf81f5635f6aa7b2227d2c8eb72d6a3e870d4ea4db199f62e09 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_docs_measurement_sec11.py,tests/test_reaudit_r6.py |
 | `LEARNING.md` | d9b455e1241ac728ae5b45fe200eae14980df66a2cc40157687e2293a8770db5 | uao-doc | - |
-| `METRICS.md` | acc33dc31bacca40060b0e34e6ca6c231e2d05ab3713fc48d394a72a24b51bd1 | uao-doc | scripts/benchmark.py,scripts/update_doc_numbers.py,src/uaoxxx/gateway.py,tests/test_docs_measurement_sec11.py |
+| `METRICS.md` | 26fdf4bd4cea994c2510da91b99bde994c10892972dfb54e5a4eaf4f10df219e | uao-doc | scripts/benchmark.py,scripts/update_doc_numbers.py,src/uaoxxx/gateway.py,tests/test_docs_measurement_sec11.py |
 | `MILESTONES.md` | 47c881aff121b217eee7c5b2a2c10c17d293e9b95b51226abb0a2c776de24ca5 | uao-map | scripts/repo_split_inventory.py |
 | `OWNER_QUESTIONS.md` | 7298094652a156a0a63e0a36b0ca5195547a9447bddf7ba0d9e8b69cc1e83e3f | uao-map | scripts/repo_split_inventory.py,tests/test_directive_stage1.py |
 | `PROGRESS.md` | 98246abf8849fa705fd673d1e3abbf744bc8589cb7fc7e98c16b7c35297d4eb8 | uao-doc | tests/test_audit25.py,tests/test_docs_measurement_sec11.py |
-| `README.md` | a8bc552968e687e516376a86791c1b31fe80c25a42245a5f75f90b2f8eb949d5 | uao (short, rewritten) | scripts/repo_split_inventory.py,tests/test_audit25.py,tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section9.py,tests/test_check_docs.py,tests/test_directive_stage3.py,tests/test_reaudit_r6.py,tests/test_repo_split_inventory.py |
-| `SECURITY.md` | cc704c2319816b9975e9a550ce9770a85ab54a576c2f915fdc74f63cef93e662 | uao-doc | src/uaoxxx/kernel_lock.py,src/uaoxxx/shell.py,tests/test_audit_ed11.py,tests/test_directive_stage1.py,tests/test_reaudit_r6.py |
-| `STATUS.md` | 6ea69a4f2a8fb8454c216898a749a02da8786e9ee30f594de9aaa9bb6f319ea5 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section10.py,tests/test_audit_section11.py,tests/test_docs_measurement_sec11.py |
+| `README.md` | e111445194c8e178f0e1e32cbf7c4100252b5b8e17b59b6cf390b5a5fb02d121 | uao (short, rewritten) | scripts/repo_split_inventory.py,tests/test_audit25.py,tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section9.py,tests/test_check_docs.py,tests/test_directive_stage3.py,tests/test_reaudit_r6.py,tests/test_repo_split_inventory.py |
+| `SECURITY.md` | 9bf1f883cd750c146cf4ddf4d9ffc780520979cae69a52f01d5b2e9a4e3ab2c1 | uao-doc | src/uaoxxx/kernel_lock.py,src/uaoxxx/shell.py,tests/test_audit_ed11.py,tests/test_directive_stage1.py,tests/test_reaudit_r6.py |
+| `STATUS.md` | 7175befd3f840a1de8f699f598557f52b3a6d713235a6ca0bb100a737436b1e4 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section10.py,tests/test_audit_section11.py,tests/test_docs_measurement_sec11.py |
 | `docs/ADVERSARIAL_AUDIT_2026-12-25.md` | eee475e31d6140b5e1aaf0a83d100776eb1fc61857eaeb26805dc4425ba60859 | uao-doc | - |
 | `docs/ARCHITECTURE.md` | 303cf0e4b2795d692c9a9a814efb29be98f0fc79f2ae5d55da004ec2acc7e5d5 | uao-doc | tests/test_audit_section11.py |
-| `docs/AUDIT_REMEDIATION.md` | 8e33e23408d34571aa20cca661d8370fe323db4c285355813a89bdebc185bc3a | uao-doc | scripts/update_doc_numbers.py,src/uaoxxx/approvals.py,src/uaoxxx/delegation.py,src/uaoxxx/ipc.py,src/uaoxxx/kernel.py,src/uaoxxx/learning.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_audit_ed8.py,tests/test_audit_f_remediation.py,tests/test_audit_section11_security.py,tests/test_docs_measurement_sec11.py |
+| `docs/AUDIT_REMEDIATION.md` | 8770ff7fd65674143b78c3ce1020cde26788ce5b856a8d74b529ae2408faa523 | uao-doc | scripts/update_doc_numbers.py,src/uaoxxx/approvals.py,src/uaoxxx/delegation.py,src/uaoxxx/ipc.py,src/uaoxxx/kernel.py,src/uaoxxx/learning.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_audit_ed8.py,tests/test_audit_f_remediation.py,tests/test_audit_section11_security.py,tests/test_docs_measurement_sec11.py |
 | `docs/COMMIT_MAP.md` | 06bb3d2e4e8802bb7091b0949d67a807dd2db5ae072d1401d493c5a54a219d81 | uao-doc | - |
 | `docs/CONTRADICTIONS.md` | d2bbfc6b0929897744bbafcaaca3574a95579581eaf9b449b05963c7da7f0235 | uao-doc | - |
 | `docs/DESIGN_KERNEL.md` | 5b245a9cb6039fe69a0100fc99dfc5f9e0c376fb6fe694b8b9ac8f5556e6cd12 | uao-doc | - |
@@ -126,14 +130,14 @@ R-10 باختبار يفشل قبل وينجح بعد؛ عيّنة محسوبة�
 | `docs/DESIGN_METRICS.md` | 51c30afdb507980a6bdf1ef829e519caedfe8359b11abc92f86f030a096e3446 | uao-doc | - |
 | `docs/DESIGN_SHELL.md` | b47223f6e58db65b19871d9a4c7e6eacc85c94480b41842a744ef31fc990b810 | uao-doc | tests/test_docs_measurement_sec11.py |
 | `docs/GAPS.md` | 288255e0d6bb8b3a38e1e545b536f22206e4f8eca13ce573b93a6584f7dc2c48 | uao-map | scripts/repo_split_inventory.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_directive_stage1.py,tests/test_docs_measurement_sec11.py |
-| `docs/GATES.md` | d00b85fafe565b3bcc4b098df2986f29471f76d4d5d734a2bbedbc8f57246e8b | uao-map | .github/workflows/training.yml,scripts/measure_stage3.py,scripts/repo_split_inventory.py,scripts/verify_roadmap.py,scripts/verify_roadmap_v3.py,src/uaoxxx/contracts.py,tests/test_audit_ed11.py,tests/test_directive_stage3.py,tests/test_directive_stage4.py,tests/test_docs_measurement_sec11.py,tests/test_repo_split_inventory.py |
+| `docs/GATES.md` | a5ebbf5c4a6beca7e24faad5ca681b9e60e9c973194b0203697468a1577b958a | uao-map | .github/workflows/training.yml,scripts/measure_stage3.py,scripts/repo_split_inventory.py,scripts/verify_roadmap.py,scripts/verify_roadmap_v3.py,src/uaoxxx/contracts.py,tests/test_audit_ed11.py,tests/test_directive_stage3.py,tests/test_directive_stage4.py,tests/test_docs_measurement_sec11.py,tests/test_repo_split_inventory.py |
 | `docs/LEARNING_AND_EVOLUTION.md` | 550320cb62d05d5a1beefc6ea9fd046bcb62bbba564ebd9fa066e19658d3b06c | uao-doc | - |
 | `docs/M0_OWNER_SIGNOFF.md` | 57f5f1c175025311e9bf7162fa71e39bae4f08a44654d3e1e490ede7204e793d | uao-map | scripts/repo_split_inventory.py,tests/test_directive_stage3.py |
 | `docs/M0_PACKAGE.md` | 7e93d0b860c40877e60a19944241bf94ee8e635f8e30e0ebdd523ff4ef9668ba | uao-map | scripts/repo_split_inventory.py |
-| `docs/OWNER_GITHUB_STEPS.md` | a1ed1587f29bc8ce7e118f3ef6007b854d0279a7669e2c8fc18175b968ac830d | uao-doc | tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_docs_measurement_sec11.py |
+| `docs/OWNER_GITHUB_STEPS.md` | d7b4ee826d61b2a1f6f47de10cdf8d2e0d9555f852b432651e8078b144ea245c | uao-doc | tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_docs_measurement_sec11.py |
 | `docs/REVIEW_LOG.md` | 53ad9c9226a3fa08fec3443c5b956d77acff90efe8258bbb122551e4e0c6a3ec | uao-doc | - |
 | `docs/ROADMAP.md` | e056eb33e3acd7c955f470895eae13806525ec67a6f7b860e7eedf98697edf7e | uao-map | scripts/repo_split_inventory.py,tests/test_directive_stage3.py,tests/test_docs_measurement_sec11.py |
-| `docs/TEST_PROGRAM.md` | fe5a2df1726332ab0a836986b3e46d239318f6fb3725e19c36430cff84651850 | uao-doc | tests/test_docs_measurement_sec11.py |
+| `docs/TEST_PROGRAM.md` | d5494d03b665e5b298db10ca661523e5fef4210a90d79c1a26b4ce91fe13d818 | uao-doc | tests/test_docs_measurement_sec11.py |
 | `docs/V3_CONFLICTS.md` | 9aa9b544026c524cee6f6c3754abcdea0524ba906e18a733a3910246c1a2dd10 | uao-map | scripts/repo_split_inventory.py,scripts/verify_roadmap.py,src/uaoxxx/contracts.py,tests/test_directive_stage2.py,tests/test_directive_stage3.py |
 | `docs/adr/ADR-001.md` | 68b564b63d098b4b7ae3e2ef2dc65cf53d92a0597b9022ad13aa4983f3727d70 | uao-map | tests/test_directive_stage3.py,tests/test_docs_measurement_sec11.py |
 | `docs/adr/ADR-002.md` | e903b8d279810b806e8a83d027a8f99dd862dd3f558a0f4d47697ac563c52196 | uao-map | tests/test_directive_stage3.py |
@@ -148,7 +152,7 @@ R-10 باختبار يفشل قبل وينجح بعد؛ عيّنة محسوبة�
 | `docs/adr/ADR-011.md` | 70dae640f653e62e64974733a171ca27c39bce15d3a8e840e543a747dc510f26 | uao-map | tests/test_directive_stage3.py |
 | `docs/adr/ADR-012.md` | 6bf7a8141c55dbfcd34f128f7cbee4db18f8eb1fa91086ad4eb54eadfb72d063 | uao-map | tests/test_directive_stage3.py |
 | `docs/cards/model-dataset-card-addendum.md` | b603acf4b9c70182e4d64bc508198db1379328e8cbf956db9fd5a965a148b6d1 | uao-doc | tests/test_directive_stage3.py |
-| `docs/golden/gs-v1.0-draft.manifest.json` | 21890ff109e33623d698866d87660f23fb2a0bef066667e7ebec166e3fd45741 | uao-map | tests/test_directive_stage3.py |
+| `docs/golden/gs-v1.0-draft.manifest.json` | 21890ff109e33623d698866d87660f23fb2a0bef066667e7ebec166e3fd45741 | uao-map | scripts/measure_stage3.py,scripts/measure_stage4.py,scripts/repo_split_inventory.py,tests/test_directive_stage3.py |
 | `docs/measurements/stage3-measurements.json` | 5a490a43b26893b1381d97d247fc39af3b24c45e2c4846d65d86772f7fafcbba | uao-doc | scripts/measure_stage3.py |
 | `docs/measurements/stage4-measurements.json` | 98b191087980a54ac319a2ebf13ce2f228def23beacbe791e5c1e557037c3ee4 | uao-doc | scripts/measure_stage4.py,tests/test_audit_ed11.py,tests/test_docs_measurement_sec11.py |
 | `infra/README.md` | c75645d8d5d41fb6fc8eb198ec9319992807b2a8622a3c7b9b42143e61a423db | uao-doc | tests/test_reaudit_r6.py,tests/test_repo_split_inventory.py |
@@ -242,6 +246,18 @@ PR واحد `split: remove docs moved to uao-doc/uao-map` يحذف فقط
 عدد اختبارات مبرَّر الفرق بالأسماء المنقولة،
 `RELEASE CHECK PASSED`، verify-lock صالح بلا إعادة توقيع،
 CI أخضر. تاريخ git في uao لا يُعاد كتابته.
+
+**قائمة الحذف المغلقة — عُدّة CI الانتقالية (P11-04):**
+فور لصق المالك عُدّة `docs/repo-split-ci/` في `uao-doc`
+و`uao-map` وتفعيل CI فيهما، تُحذف من `uao` في PR الحذف
+نفسه (أو PR فوري مستقل إن سبق اللصقُ مراحلَ الفصل):
+`docs/repo-split-ci/check_docs.py`،
+`docs/repo-split-ci/uao-doc/.github/workflows/docs-ci.yml`،
+`docs/repo-split-ci/uao-map/.github/workflows/docs-ci.yml`،
+و`tests/test_check_docs.py` (اختبارها؛ حذفه مبرَّر الفرق
+بالاسم، إذ الفاحص نفسه انتقل إلى المستودعين). لا تبقى
+العُدّة في `uao` بعد اللصق ولا تُطوَّر هنا؛ أي إصلاح لاحق
+للفاحص يكون في موضعه الجديد في المستودعين الخاصين.
 
 ## قرار مالك معلّق (قسم 2.5) — حسمه توجيه 2026-12-29
 

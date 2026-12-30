@@ -124,7 +124,7 @@
   الرأس `e4ac68d` كان أحمر بأربعة فشلات من 612 والقفل عندئذٍ
   غير موقّع. التفصيل: `docs/AUDIT_REMEDIATION.md` قسم الإصدار 9.
 - الكود: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة Python، <!-- docnum:src_lines -->16347<!-- /docnum --> سطرًا (`src/uaoxxx/`).
-- الاختبارات: **<!-- docnum:tests -->771<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية؛
+- الاختبارات: **<!-- docnum:tests -->814<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية؛
   فرق التخطي مقاس محليًا `.venv` Python 3.12.3: الشجرة
   العاملة `skipped=1` وهو
   `test_start_joinable_thread_spelling_cut_under_guard`

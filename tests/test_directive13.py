@@ -56,7 +56,7 @@ class TestU1M0StepExactFailure(unittest.TestCase):
                 setup(tree)
             bindir = tree / "bin"
             bindir.mkdir()
-            (bindir / "python").symlink_to(sys.executable)
+            self.write_python_wrapper(bindir)
             env = dict(os.environ)
             env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
             proc = subprocess.run(
@@ -65,6 +65,37 @@ class TestU1M0StepExactFailure(unittest.TestCase):
                 cwd=tree, env=env, capture_output=True, text=True,
                 timeout=120)
             return proc
+
+    @staticmethod
+    def write_python_wrapper(bindir):
+        """A `python` on PATH that keeps this interpreter's
+        environment (V-5, R14-05): a symlink to a venv
+        interpreter loses the venv (sys.prefix falls back to
+        the system prefix, so venv-only packages such as
+        jsonschema vanish); an exec wrapper naming the
+        interpreter by its real path preserves it."""
+        wrapper = bindir / "python"
+        wrapper.write_text(
+            "#!/bin/sh\nexec " + repr(sys.executable) + ' "$@"\n',
+            encoding="utf-8")
+        wrapper.chmod(0o755)
+        return wrapper
+
+    def test_python_wrapper_preserves_interpreter_env(self):
+        # V-5 guard: the M0 step's `python` must be this
+        # interpreter with its packages, venv or not.  The
+        # old symlink reported the system prefix here.
+        with tempfile.TemporaryDirectory() as td:
+            bindir = Path(td) / "bin"
+            bindir.mkdir()
+            self.write_python_wrapper(bindir)
+            proc = subprocess.run(
+                [str(bindir / "python"), "-c",
+                 "import jsonschema, sys; print(sys.prefix)"],
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(proc.returncode, 0,
+                             proc.stdout + proc.stderr)
+            self.assertEqual(proc.stdout.strip(), sys.prefix)
 
     def repin(self, tool_bytes):
         """Step script with the tool-hash pin updated to a
@@ -777,8 +808,11 @@ class TestU4PostOwnerStepProcedure(unittest.TestCase):
             captures = {"uao-doc": mod.capture_mirror(doc),
                         "uao-map": mod.capture_mirror(mapr)}
             reference = mod.build_reference(captures, "2026-12-30")
+            # V-2 (directive 14): the root README.md is
+            # mirror-own by design, not a copied file, so
+            # it is not in the captured reference list.
             self.assertEqual(reference["uao-doc"],
-                             ["README.md", "docs/A.md", "docs/B.md",
+                             ["docs/A.md", "docs/B.md",
                               "docs/C.md"])
             self.assertEqual(reference["uao-map"], ["docs/A.md"])
             self.assertRegex(reference["heads"]["uao-doc"],
@@ -788,7 +822,9 @@ class TestU4PostOwnerStepProcedure(unittest.TestCase):
             self.assertEqual(result["identical"], ["docs/A.md"])
             self.assertEqual(result["differ"], ["docs/B.md"])
             self.assertEqual(result["missing_in_main"],
-                             ["README.md", "docs/C.md"])
+                             ["docs/C.md"])
+            self.assertEqual(result["by_design"], ["README.md"])
+            self.assertTrue(result["drift"])
             # CLI capture writes the reference file literally.
             out = td / "mirror_reference.json"
             proc = subprocess.run(
@@ -831,14 +867,23 @@ class TestU4PostOwnerStepProcedure(unittest.TestCase):
                 deleted, "docs/mirror-kits/uao-doc/README.md.txt")
 
     def test_capture_collision_and_nongit_refuse(self):
+        # V-2 (directive 14, R14-02): root README.md and
+        # project/README.md coexist in the real uao-doc;
+        # that is the declared shape, not a collision.
+        # A flat repo with no project/ files refuses.
         mod = self.load()
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
-            clash = self.make_repo(td / "clash", {
+            both = self.make_repo(td / "both", {
                 "README.md": "root\n",
                 "project/README.md": "nested\n"})
+            cap = mod.capture_mirror(both)
+            self.assertEqual(sorted(cap["files"]), ["README.md"])
+            self.assertEqual(cap["own_files"], ["README.md"])
+            flat = self.make_repo(td / "flat", {
+                "README.md": "root\n", "docs/A.md": "x\n"})
             with self.assertRaises(RuntimeError):
-                mod.capture_mirror(clash)
+                mod.capture_mirror(flat)
             plain = td / "plain"
             plain.mkdir()
             with self.assertRaises(RuntimeError):
@@ -860,7 +905,10 @@ class TestU5Round13Classification(unittest.TestCase):
 
     def test_s_items_not_live_complete_and_t_no_go(self):
         audit = read("docs/AUDIT_REMEDIATION.md")
-        section = audit.split("## توجيه المنفذ 13", 1)[1]
+        # Round-13 section only: later rounds repeat the
+        # S/T classification rows (directive 14 V-6).
+        section = audit.split("## توجيه المنفذ 13", 1)[1] \
+            .split("## توجيه المنفذ 14", 1)[0]
         for item in ("S-1", "S-2", "S-5", "S-6", "S-8"):
             row = [ln for ln in section.splitlines()
                    if ln.startswith(f"| {item} ")]

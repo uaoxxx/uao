@@ -9,6 +9,13 @@ Run literally, immediately after the owner pushes a kit
   #    recording each mirror head:
   python scripts/post_owner_step.py capture \\
       --uao-doc /path/to/uao-doc --uao-map /path/to/uao-map
+  # Capture diffs the new declaration against the previous
+  # reference file and prints it with a warning; if the
+  # declaration changed it refuses to overwrite without
+  # --i-confirm-resync (the operator's explicit ack that
+  # this is a legitimate resync, not drift being hidden).
+  # An unchanged declaration, or a first capture to a new
+  # file, needs no flag.
 
   # 2. Measure each mirror against uao main by sha256 and
   #    record the command + output in the next PR:
@@ -24,11 +31,49 @@ Run literally, immediately after the owner pushes a kit
       --kit docs/mirror-kits/uao-doc/README.md.txt \\
       --i-confirm-owner-pushed
 
-Mirror files live under project/ in the mirrors (audit
-__35/__36); capture strips that prefix so lists stay
-project-relative like scripts/mirror_reference.json, and a
-root README.md stays README.md.  A strip collision (both
-README.md and project/README.md) refuses loudly.
+Mirror layout (audit __35/__36, directive 14 V-2/V-3):
+copied-from-uao files live under project/ in the mirrors;
+capture strips that prefix so lists stay project-relative
+like scripts/mirror_reference.json (uao-doc 38, uao-map
+21).  Mirror-own files outside project/ are declared by
+name in that reference (its "own" section: exact names
+such as the root README.md front page -- which coexists
+with the copied project/README.md in uao-doc, no
+collision -- plus allowed prefixes roadmap/ in uao-map
+and a future mirror CI under .github/, and an expected
+own count, 1 for uao-doc and 74 for uao-map, counted
+excluding .github/ so adding mirror CI is not drift).
+Measure compares the copied project/ files against uao
+main AND against the declared expected set: an expected
+copied file deleted from the mirror is named drift, not
+invisible; an outside-project/ file that is not declared
+own by name (a stale root STATUS.md, say) is named drift,
+never reported as by design; a declared own file missing
+or an own count differing from the declared count is
+drift until a legitimate sync re-captures the reference
+(capture regenerates the own declaration from the live
+clone, so the count is declared data, not a blind hard
+number in this tool).  Adjacent forms (V-3 final
+recheck): .github/ accepts only legitimate CI shapes
+(workflows/*.yml|yaml and the declared companions in
+_GITHUB_LEGIT), so a stale copy disguised under .github/
+is unexpected_own; where the reference declares a
+complete own name list (capture regenerates it) names
+decide, so a count-preserving roadmap/ swap is named
+drift, and where the list is still incomplete a
+roadmap/ file shadowing a uao name (roadmap/STATUS.md)
+is unexpected_own rather than by design; an extra copied
+project/ file absent from the declared reference is
+unexpected_copied drift even when identical to main.
+Declared mirror-own files are
+reported in their own section, never as differ or
+missing, and never described as absent from uao (the root
+README.md name exists in uao too; it is a different file).
+Measure exits nonzero on any of that drift, zero only
+when every expected copied file is present and identical
+and the own set matches its declaration.  A mirror with
+no project/ files at all is not the declared shape and
+refuses, rather than measuring as zero drift.
 
 This script measures only the local clones it is pointed
 at; pointing it at synthetic fixtures proves the procedure,
@@ -56,6 +101,7 @@ and other branches are not a declared main).
 """
 import argparse
 import datetime
+import fnmatch
 import hashlib
 import json
 import os
@@ -107,16 +153,80 @@ def capture_mirror(path, prefix="project"):
     head = _git(path, "rev-parse", "HEAD").decode().strip()
     tree = _git(path, "rev-parse", "HEAD^{tree}").decode().strip()
     files = {}
+    own_files = []
     for rel in _tree_files(path, "HEAD"):
-        stripped = rel[len(prefix) + 1:] \
-            if prefix and rel.startswith(prefix + "/") else rel
-        if stripped in files:
-            raise RuntimeError(
-                f"prefix-strip collision in {path}: {files[stripped]}"
-                f" and {rel} both map to {stripped}")
-        files[stripped] = rel
+        if prefix and rel.startswith(prefix + "/"):
+            stripped = rel[len(prefix) + 1:]
+            if stripped in files:
+                raise RuntimeError(
+                    f"prefix-strip collision in {path}: "
+                    f"{files[stripped]} and {rel} both map "
+                    f"to {stripped}")
+            files[stripped] = rel
+        elif prefix:
+            # Mirror-own, by design (root README.md,
+            # roadmap/, .github/): not a copy of a uao
+            # file, never compared against uao main.
+            own_files.append(rel)
+        else:
+            files[rel] = rel
+    if prefix and not files:
+        raise RuntimeError(
+            f"{path} has no {prefix}/ files at HEAD {head}; "
+            "that is not the declared mirror shape (copied "
+            f"files under {prefix}/, mirror-own files "
+            "outside it), refusing to capture or measure "
+            "it as zero drift")
     return {"head": head, "tree": tree, "files": files,
+            "own_files": sorted(own_files),
             "toplevel": os.path.realpath(toplevel)}
+
+
+OWN_PREFIXES = ("roadmap/", ".github/")
+
+
+def own_declaration(own_files):
+    """Declared mirror-own spec from a captured own list:
+    exact names for files outside the allowed prefixes,
+    the prefixes actually present (plus .github/, declared
+    in advance for future mirror CI), the expected own
+    count excluding .github/ (so adding CI later is not
+    drift, while a roadmap/ addition or deletion changes
+    the count and is drift until re-capture), and the full
+    own name list excluding .github/ with names_complete,
+    so a count-preserving swap (one roadmap/ file deleted,
+    another added) is named drift by name, not invisible
+    behind an unchanged count (V-3 final recheck)."""
+    prefixes = [pfx for pfx in OWN_PREFIXES
+                if pfx == ".github/" or any(
+                    rel.startswith(pfx) for rel in own_files)]
+    exact = sorted(rel for rel in own_files
+                   if not any(rel.startswith(pfx)
+                              for pfx in OWN_PREFIXES))
+    names = sorted(rel for rel in own_files
+                   if not rel.startswith(".github/"))
+    return {"exact": exact, "prefixes": prefixes,
+            "names": names, "names_complete": True,
+            "patterns": [],
+            "expected_count": len(names)}
+
+
+# Legitimate mirror CI shapes under .github/ (V-3 final
+# recheck): .github/ is not a blanket own exemption -- a
+# stale copy disguised as .github/STATUS.md or
+# .github/docs/GATES.md is unexpected_own drift.  Only
+# declared CI shapes are accepted there.
+_GITHUB_LEGIT = re.compile(
+    r"^\.github/(workflows/[^/]+\.(yml|yaml)"
+    r"|actions/[^/]+/action\.(yml|yaml)"
+    r"|dependabot\.(yml|yaml)|CODEOWNERS|FUNDING\.yml"
+    r"|ISSUE_TEMPLATE/.+"
+    r"|PULL_REQUEST_TEMPLATE(\.md)?"
+    r"|pull_request_template(\.md)?)$")
+
+
+def _github_legit(rel):
+    return bool(_GITHUB_LEGIT.match(rel))
 
 
 def build_reference(captures, source_date):
@@ -124,14 +234,78 @@ def build_reference(captures, source_date):
         "provenance": (
             "Live capture by scripts/post_owner_step.py capture "
             f"on {source_date}: git ls-tree HEAD from local mirror "
-            "clones, project/ prefix stripped, mirror heads "
-            "recorded below. Replaces the reconstructed "
+            "clones, copied project/ files only (mirror-own "
+            "root README.md/roadmap/ declared separately in "
+            "the own section), mirror heads recorded below. "
+            "Replaces the reconstructed "
             "reference; re-capture after every owner sync."),
         "source_date": source_date,
         "heads": {name: cap["head"] for name, cap in captures.items()},
         **{name: sorted(cap["files"])
            for name, cap in captures.items()},
+        "own": {name: own_declaration(cap["own_files"])
+                for name, cap in captures.items()},
     }
+
+
+def reference_declaration_diff(old, new):
+    """Diff of the declared reference (copied lists + own
+    declaration per mirror) between the previous reference
+    file and a fresh capture; heads/provenance/date are
+    metadata, reported but not declaration changes.
+
+    Capture must not be blind (V-3 final recheck): silently
+    rewriting the declaration hides exactly the drift
+    measure exists to name, so the CLI prints this diff
+    with an explicit warning and refuses to overwrite a
+    changed declaration unless the operator acknowledges
+    the resync with --i-confirm-resync.  A capture whose
+    declaration is unchanged (the legitimate re-sync case)
+    needs no flag; a first capture to a new file has no
+    previous declaration to diff against."""
+    lines = []
+    changed = False
+    mirrors = sorted(
+        {k for k in list(old) + list(new)
+         if k not in ("provenance", "source_date", "heads",
+                      "own", "own_provenance")})
+    for name in mirrors:
+        old_copied = set(old.get(name, []))
+        new_copied = set(new.get(name, []))
+        for rel in sorted(new_copied - old_copied):
+            lines.append(f"{name}: copied added: {rel}")
+            changed = True
+        for rel in sorted(old_copied - new_copied):
+            lines.append(f"{name}: copied removed: {rel}")
+            changed = True
+        old_own = old.get("own", {}).get(name, {})
+        new_own = new.get("own", {}).get(name, {})
+        for field in ("exact", "names", "patterns",
+                      "prefixes"):
+            old_set = set(old_own.get(field, []))
+            new_set = set(new_own.get(field, []))
+            for rel in sorted(new_set - old_set):
+                lines.append(
+                    f"{name}: own {field} added: {rel}")
+                changed = True
+            for rel in sorted(old_set - new_set):
+                lines.append(
+                    f"{name}: own {field} removed: {rel}")
+                changed = True
+        for field in ("expected_count", "names_complete"):
+            if old_own.get(field) != new_own.get(field):
+                lines.append(
+                    f"{name}: own {field} changed: "
+                    f"{old_own.get(field)!r} -> "
+                    f"{new_own.get(field)!r}")
+                changed = True
+        old_head = old.get("heads", {}).get(name)
+        new_head = new.get("heads", {}).get(name)
+        if old_head != new_head:
+            lines.append(
+                f"{name}: head changed (metadata): "
+                f"{old_head} -> {new_head}")
+    return lines, changed
 
 
 _MAIN_REF = re.compile(
@@ -172,7 +346,47 @@ def _validate_uao(uao_path, main_ref):
     return os.path.realpath(toplevel), resolved
 
 
-def measure_mirror(mirror_path, uao_path, main_ref, prefix="project"):
+# Default own spec for direct callers that pass no declared
+# reference: the declared shape by name (root README.md,
+# roadmap/, .github/), but nothing required and no count --
+# required names and counts come only from the reference
+# the CLI loads, never from a hard number here.
+GENERIC_OWN = {"exact": ["README.md"],
+               "prefixes": ["roadmap/", ".github/"]}
+
+
+def _own_expected(rel, spec, shadow_names=()):
+    """Declared-own check by name (V-3 + final recheck).
+
+    .github/ accepts only legitimate CI shapes, never a
+    blanket prefix exemption.  When the reference declares
+    a complete own name list (capture regenerates it),
+    names decide and patterns/prefixes do not widen it, so
+    a count-preserving swap is drift.  When the declared
+    list is incomplete (the reconstructed reference knows
+    the roadmap/ count but not its 73 names), declared
+    patterns apply -- except a roadmap/ file whose inner
+    path shadows a uao main/copied name (roadmap/STATUS.md
+    for STATUS.md): that is a stale copy in disguise, not
+    mirror-own, unless a complete name list declares it."""
+    if rel.startswith(".github/"):
+        return _github_legit(rel)
+    if spec.get("names_complete"):
+        return rel in spec.get("names", [])
+    if rel.startswith("roadmap/") and \
+            rel[len("roadmap/"):] in shadow_names:
+        return False
+    return rel in spec.get("exact", []) or \
+        rel in spec.get("names", []) or \
+        any(rel.startswith(pfx)
+            for pfx in spec.get("prefixes", [])
+            if pfx != ".github/") or \
+        any(fnmatch.fnmatch(rel, pat)
+            for pat in spec.get("patterns", []))
+
+
+def measure_mirror(mirror_path, uao_path, main_ref, prefix="project",
+                   expected_copied=None, expected_own=None):
     """sha256 of each mirror HEAD file vs the same path on
     uao main.  Mirror bytes come from git show HEAD:<path>,
     never the working tree, so a dirty clone measures exactly
@@ -205,9 +419,59 @@ def measure_mirror(mirror_path, uao_path, main_ref, prefix="project"):
             identical.append(stripped)
         else:
             differ.append(stripped)
+    # Expected-set check (V-3 recheck): a copied file
+    # deleted from the mirror must not be invisible, and
+    # own files are matched by declared name, not by
+    # position outside project/.
+    missing_expected = []
+    unexpected_copied = []
+    if expected_copied is not None:
+        missing_expected = sorted(
+            set(expected_copied) - set(cap["files"]))
+        # An extra copied file is drift even when its bytes
+        # match main (V-3 final recheck: project/docs/
+        # GATES.md in uao-doc measured identical=39 exit 0);
+        # matching main does not make it declared.
+        unexpected_copied = sorted(
+            set(cap["files"]) - set(expected_copied))
+    spec = expected_own if expected_own is not None \
+        else GENERIC_OWN
+    shadow_names = set(expected_copied or ()) | \
+        set(_tree_files(uao_path, resolved))
+    by_design = [rel for rel in cap["own_files"]
+                 if _own_expected(rel, spec, shadow_names)]
+    unexpected_own = [rel for rel in cap["own_files"]
+                      if not _own_expected(rel, spec,
+                                           shadow_names)]
+    missing_own = []
+    own_count = None
+    if expected_own is not None:
+        declared_names = spec.get("names", []) \
+            if spec.get("names_complete") \
+            else spec.get("exact", [])
+        missing_own = sorted(
+            set(declared_names) - set(cap["own_files"]))
+        if "expected_count" in spec:
+            actual = sum(1 for rel in by_design
+                         if not rel.startswith(".github/"))
+            own_count = {"expected": spec["expected_count"],
+                         "actual": actual}
+    count_drift = bool(own_count and own_count["expected"]
+                       != own_count["actual"])
     return {"head": cap["head"], "main_head": resolved,
             "identical": identical, "differ": differ,
-            "missing_in_main": missing_in_main}
+            "missing_in_main": missing_in_main,
+            "missing_expected": missing_expected,
+            "unexpected_copied": unexpected_copied,
+            "by_design": by_design,
+            "unexpected_own": unexpected_own,
+            "missing_own": missing_own,
+            "own_count": own_count,
+            "drift": bool(differ or missing_in_main
+                          or missing_expected
+                          or unexpected_copied
+                          or unexpected_own
+                          or missing_own or count_drift)}
 
 
 def delete_kit(root, kit_rel, confirmed):
@@ -269,6 +533,11 @@ def main(argv=None):
     cap.add_argument("--out", default=os.path.join(
         ROOT, "scripts", "mirror_reference.json"))
     cap.add_argument("--date", default=datetime.date.today().isoformat())
+    cap.add_argument(
+        "--i-confirm-resync", action="store_true",
+        help="acknowledge that capture changes the declared "
+             "reference (diff printed); without it capture "
+             "refuses to overwrite a changed declaration")
     mea = sub.add_parser("measure")
     mea.add_argument("--mirror", action="append", required=True,
                      help="NAME=PATH, repeatable")
@@ -279,6 +548,12 @@ def main(argv=None):
              "refs/remotes/<remote>/main, or full 40-hex "
              "commit (HEAD/other branches refuse)")
     mea.add_argument("--prefix", default="project")
+    mea.add_argument(
+        "--reference", default=os.path.join(
+            ROOT, "scripts", "mirror_reference.json"),
+        help="declared expected set: copied lists and the "
+             "own declaration per mirror name; a mirror "
+             "name absent from it refuses")
     dele = sub.add_parser("delete-kit")
     dele.add_argument("--kit", required=True)
     dele.add_argument("--root", default=ROOT)
@@ -309,29 +584,129 @@ def main(argv=None):
                     "to capture two copies of the same mirror "
                     "as both")
             reference = build_reference(captures, args.date)
+            if os.path.exists(args.out):
+                try:
+                    with open(args.out, encoding="utf-8") as fh:
+                        previous = json.load(fh)
+                    if not isinstance(previous, dict):
+                        raise ValueError("not a JSON object")
+                except (OSError, ValueError) as exc:
+                    print(f"warning: previous reference "
+                          f"{args.out} is unreadable ({exc}); "
+                          "capture would overwrite it blind",
+                          file=sys.stderr)
+                    if not args.i_confirm_resync:
+                        print("refusing to overwrite without "
+                              "--i-confirm-resync",
+                              file=sys.stderr)
+                        return 2
+                else:
+                    diff_lines, declaration_changed = \
+                        reference_declaration_diff(
+                            previous, reference)
+                    for line in diff_lines:
+                        print(f"capture diff: {line}")
+                    if declaration_changed:
+                        print("warning: capture changes the "
+                              "declared reference above; "
+                              "overwriting it redefines what "
+                              "measure calls drift -- confirm "
+                              "this is a legitimate resync, "
+                              "not drift being hidden",
+                              file=sys.stderr)
+                        if not args.i_confirm_resync:
+                            print("refusing to overwrite the "
+                                  "changed declaration without "
+                                  "--i-confirm-resync; "
+                                  f"{args.out} unchanged",
+                                  file=sys.stderr)
+                            return 2
+                        print("resync confirmed by "
+                              "--i-confirm-resync")
+                    else:
+                        print("capture diff: declaration "
+                              "unchanged")
             with open(args.out, "w", encoding="utf-8") as fh:
                 json.dump(reference, fh, ensure_ascii=False, indent=1)
                 fh.write("\n")
             for name, capture in captures.items():
                 print(f"{name}: head {capture['head']} "
-                      f"{len(capture['files'])} files (live capture)")
+                      f"{len(capture['files'])} copied files, "
+                      f"{len(capture['own_files'])} mirror-own "
+                      f"by design (live capture)")
             print(f"wrote {args.out}")
         elif args.command == "measure":
+            with open(args.reference, encoding="utf-8") as fh:
+                reference = json.load(fh)
+            drift = False
             for spec in args.mirror:
                 name, _, path = spec.partition("=")
+                if name not in reference or \
+                        name not in reference.get("own", {}):
+                    raise RuntimeError(
+                        f"mirror {name!r} has no declared "
+                        f"expected set in {args.reference}; "
+                        "refusing to measure without one "
+                        "(a deletion would be invisible)")
                 result = measure_mirror(
-                    path, args.uao, args.main_ref, args.prefix)
+                    path, args.uao, args.main_ref, args.prefix,
+                    expected_copied=reference[name],
+                    expected_own=reference["own"][name])
+                drift = drift or result["drift"]
                 print(f"{name}: head {result['head']} "
                       f"identical={len(result['identical'])} "
                       f"differ={len(result['differ'])} "
                       f"missing_in_main="
                       f"{len(result['missing_in_main'])} "
+                      f"missing_expected="
+                      f"{len(result['missing_expected'])} "
+                      f"unexpected_copied="
+                      f"{len(result['unexpected_copied'])} "
+                      f"unexpected_own="
+                      f"{len(result['unexpected_own'])} "
+                      f"by_design={len(result['by_design'])} "
                       f"(vs {args.main_ref} "
                       f"{result['main_head']} sha256)")
                 for rel in result["differ"]:
                     print(f"{name}: differ: {rel}")
                 for rel in result["missing_in_main"]:
-                    print(f"{name}: missing in main: {rel}")
+                    print(f"{name}: copied file missing in "
+                          f"main (drift): {rel}")
+                for rel in result["missing_expected"]:
+                    print(f"{name}: expected copied file "
+                          f"missing from mirror (drift): {rel}")
+                for rel in result["unexpected_copied"]:
+                    print(f"{name}: unexpected copied file "
+                          f"not in declared reference "
+                          f"(drift): {rel}")
+                for rel in result["unexpected_own"]:
+                    print(f"{name}: unexpected file outside "
+                          f"{args.prefix}/ (drift): {rel}")
+                for rel in result["missing_own"]:
+                    print(f"{name}: declared mirror-own file "
+                          f"missing (drift): {rel}")
+                if result["own_count"] and \
+                        result["own_count"]["expected"] != \
+                        result["own_count"]["actual"]:
+                    print(f"{name}: own_count drift: declared "
+                          f"{result['own_count']['expected']} "
+                          f"mirror-own files (excluding "
+                          f".github/), found "
+                          f"{result['own_count']['actual']}; "
+                          "re-capture the reference after a "
+                          "legitimate sync")
+                for rel in result["by_design"]:
+                    print(f"{name}: mirror-own by design "
+                          f"(declared): {rel}")
+            if drift:
+                print("undeclared drift: copied files differ "
+                      "from or are absent in main, expected "
+                      "copied/own files are missing, or "
+                      "undeclared files sit outside "
+                      "project/ (above); declared "
+                      "mirror-own files are not drift",
+                      file=sys.stderr)
+                return 1
         elif args.command == "delete-kit":
             deleted = delete_kit(
                 args.root, args.kit, args.i_confirm_owner_pushed)

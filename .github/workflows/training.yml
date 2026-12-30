@@ -1,8 +1,19 @@
-# OWNER-PASTE KIT (audit __32 M-02) -- NOT the live workflow.
-# Owner step: copy this file over .github/workflows/training.yml
-# in uaoxxx/uao (needs the owner's workflows permission; the
-# implementer does not push workflow files).  Differences
-# from the live workflow at preparation time, exactly:
+# OWNER-PASTE KIT / LIVE WORKFLOW (audit __32 M-02,
+# directive 14 V-4).  This text is prepared at
+# docs/owner-paste/training.yml for the owner to copy over
+# .github/workflows/training.yml in uaoxxx/uao (needs the
+# owner's workflows permission; the implementer does not
+# push workflow files).  Where this text sits decides what
+# it is: at docs/owner-paste/ it is the prepared kit copy;
+# at .github/workflows/training.yml it IS the live
+# workflow on whichever branch carries it there, and the
+# M0 step below is that branch's live step.  A branch
+# whose workflow file lacks this header runs whatever its
+# own workflow says -- read that branch's file for its
+# state, not this text; this header makes no claim about
+# any other branch or about merge timing.  Differences
+# from the
+# pre-paste workflow at preparation time, exactly:
 # this header, the push trigger branches [main] only
 # (dropping the stale audit-r7-remediation branch;
 # remediation branches are covered by the pull_request
@@ -34,10 +45,12 @@
 # because it would abort the job before the release-check
 # and coverage/test steps below it ever run.
 # After the paste,
-# delete this kit file from uao in the next docs PR; its
-# sha256 at preparation is recorded in
-# docs/AUDIT_REMEDIATION.md (P11 appendix, M-02 row) so the
-# owner can verify the pasted bytes are the prepared bytes.
+# delete the kit copy at docs/owner-paste/training.yml
+# from uao in the next docs PR (never the live
+# .github/workflows/ copy); the kit sha256 at preparation
+# is recorded in docs/AUDIT_REMEDIATION.md (P11 appendix,
+# M-02 row) so the owner can verify the pasted bytes are
+# the prepared bytes.
 # CI only: this workflow does NOT train anything (L-21). Training
 # cycles ran manually outside CI; the file keeps its historical name
 # training.yml, the workflow itself is named ci.

@@ -6,8 +6,21 @@
 # this header, the push trigger branches [main] only
 # (dropping the stale audit-r7-remediation branch;
 # remediation branches are covered by the pull_request
-# trigger), and the H-02 comment above that branches line
-# replaced by the M-02 comment below it.  Nothing else.
+# trigger), the H-02 comment above that branches line
+# replaced by the M-02 comment below it, and the S-6
+# (directive 12, G-06) rewrite of the verify_roadmap_v3
+# step: no continue-on-error; the step asserts the
+# EXPECTED FAILURE explicitly (see its comment).  Effect
+# of pasting on CI, stated plainly: CI does NOT go red
+# while M0 is unmet -- the step succeeds only by
+# confirming the tool still fails, under a name that says
+# M0 UNMET / expected failure, and its log prints that.
+# The day the tool passes on this repo the step goes RED
+# until the kit/workflow is updated to a plain blocking
+# pass step; that red is the forcing signal, not a
+# regression.  A plain blocking step today was rejected
+# because it would abort the job before the release-check
+# and coverage/test steps below it ever run.
 # After the paste,
 # delete this kit file from uao in the next docs PR; its
 # sha256 at preparation is recorded in
@@ -66,12 +79,22 @@ jobs:
       # not this repo; the 18 docs are absent here, so it FAILS on
       # this tree (exit 1, recorded in docs/GATES.md) and the M0
       # condition "verify_roadmap_v3.py exit 0 in CI" is UNMET.
-      # Non-blocking (continue-on-error) ONLY so the failure stays
-      # visible in CI without masking other steps; it is not a
-      # pass and must become blocking when M0 is actually met.
-      - name: Verify roadmap v3 package tool (N-05, non-blocking, M0 unmet)
-        continue-on-error: true
-        run: python scripts/verify_roadmap_v3.py
+      # S-6 (directive 12, G-06): no continue-on-error -- a
+      # failing tool must not render as a successful step.
+      # This step asserts the expected failure explicitly:
+      # it succeeds ONLY if the tool fails (confirming M0
+      # unmet, named in the step name and log), and it
+      # FAILS the job if the tool ever passes here, forcing
+      # replacement with a plain blocking pass step before
+      # any M0-met claim.  Step success here is never an
+      # M0 pass.
+      - name: "M0 UNMET - expected failure: verify_roadmap_v3.py must fail on this repo (G-06)"
+        run: |
+          set +e
+          python scripts/verify_roadmap_v3.py
+          rc=$?
+          echo "verify_roadmap_v3.py exit=$rc on this repo: M0 condition (exit 0 in CI) UNMET (G-06); this step asserts that expected failure only and is not an M0 pass."
+          test "$rc" -ne 0
       - name: Verify local weights manifest and bundle signature
         run: PYTHONPATH=src:. python scripts/verify_local_artifacts.py
       - name: Kernel lock key matches owner variable

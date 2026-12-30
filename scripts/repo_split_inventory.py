@@ -1963,30 +1963,147 @@ def verify(plan):
                 or entries[0][2].strip() != readers(rel)):
             bad.add(rel)
     return sorted(bad)
-def verify_mirrors(plan, reference):
-    """Plan rows vs the DECLARED mirror file lists (S-3, SP-07/SP-08).
+_DECIDED = re.compile(
+    r"^- decided-mirror-discrepancy: (.+?) \| "
+    r"(owner-request|plan-correction) \| (\S.*)$", re.MULTILINE)
+def verify_mirrors_report(plan, reference):
+    """Plan rows vs the DECLARED mirror file lists (S-3,
+    SP-07/SP-08; U-2 directive 13 decided discrepancies).
 
     ``reference`` maps "uao-doc"/"uao-map" to the project-relative
     paths declared present in that mirror (scripts/
     mirror_reference.json, provenance and date inside it).  This
     compares the plan against that declaration only -- it is NOT a
     live measurement of the mirrors, and must never be reported as
-    one.  Returns sorted problem strings: a plan row whose file is
-    absent from its destination mirror, and a declared mirror file
-    with no plan row for that mirror."""
+    one.  Returns (undecided, decided): undecided problem strings
+    (a plan row whose file is absent from its destination mirror,
+    a declared mirror file with no plan row for that mirror, and
+    stale/duplicate/malformed decided entries), and decided
+    entries the plan records verbatim as
+    "- decided-mirror-discrepancy: <problem> | <owner-request|
+    plan-correction> | <reason>".  A decided entry waives exactly
+    the one named discrepancy, only while that discrepancy still
+    exists; a new discrepancy is undecided and reddens the check,
+    and a decided entry left behind after its discrepancy is
+    resolved is itself a problem, so waivers cannot accumulate
+    silently.  owner-request entries are requests to the owner
+    (add/remove in the mirror), never implementer decisions
+    executed on the mirror.  Limit, disclosed at full size:
+    the tool matches the decision TEXT (exact problem string,
+    category, non-trivial reason), never its meaning -- a
+    well-formed entry with a wrong or empty-headed reason
+    still waives its named discrepancy; judging reasons is
+    the auditor's/owner's reading, not this check.  Decided
+    entries inside fenced code blocks or HTML comments are
+    refused, so an example or quoted entry cannot waive
+    anything.  Fence tracking follows Markdown: a fence is
+    3+ backticks or tildes (backtick-fence info strings hold
+    no backtick), and only a line of the same character, at
+    least as long, with no info string closes it -- a
+    3-backtick line inside a 4-backtick fence and a tilde
+    line inside a backtick fence are content, not closers.
+    Inline code spans and indented code blocks are not
+    tracked: an entry there does not match the line-anchored
+    entry form and is malformed, never a waiver."""
     rows = {}
     for m in _ROW.finditer(plan):
         rows.setdefault(m.group(1), []).append(m.group(3).strip())
-    problems = []
+    discrepancies = []
     for mirror in ("uao-doc", "uao-map"):
         declared = set(reference.get(mirror) or [])
         planned = {rel for rel, dests in rows.items()
                    if dests == [mirror]}
         for rel in sorted(planned - declared):
-            problems.append(f"{mirror}: planned but absent: {rel}")
+            discrepancies.append(f"{mirror}: planned but absent: {rel}")
         for rel in sorted(declared - planned):
-            problems.append(f"{mirror}: present but unplanned: {rel}")
-    return sorted(problems)
+            discrepancies.append(
+                f"{mirror}: present but unplanned: {rel}")
+    decided = []
+    undecided = []
+    seen = set()
+    fence = None  # (char, length) of the open fence
+    in_comment = False
+    fence_open = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+    for line in plan.splitlines():
+        marker_at = line.find("decided-mirror-discrepancy:")
+        if fence is not None:
+            char, length = fence
+            close = re.match(
+                r"^ {0,3}(" + re.escape(char) + r"{"
+                + str(length) + r",})[ \t]*$", line)
+            if close:
+                fence = None
+                continue
+            if marker_at >= 0:
+                undecided.append(
+                    "decided entry inside fenced block: "
+                    f"{line.strip()}")
+            continue
+        if in_comment:
+            if marker_at >= 0:
+                undecided.append(
+                    "decided entry inside HTML comment: "
+                    f"{line.strip()}")
+                if "-->" in line:
+                    in_comment = False
+                continue
+            if "-->" in line:
+                in_comment = False
+            continue
+        opening = fence_open.match(line)
+        if opening and not (opening.group(1)[0] == "`"
+                            and "`" in opening.group(2)):
+            fence = (opening.group(1)[0], len(opening.group(1)))
+            if marker_at >= 0:
+                undecided.append(
+                    "decided entry inside fenced block: "
+                    f"{line.strip()}")
+            continue
+        # HTML comments outside a fence: a marker inside a
+        # comment span (or after an unclosed <!--) is refused;
+        # an unclosed comment carries to the following lines.
+        pos = 0
+        marker_in_comment = False
+        while True:
+            comment_at = line.find("<!--", pos)
+            if comment_at < 0:
+                break
+            comment_end = line.find("-->", comment_at + 4)
+            if marker_at > comment_at and (
+                    comment_end < 0 or marker_at < comment_end):
+                marker_in_comment = True
+            if comment_end < 0:
+                in_comment = True
+                break
+            pos = comment_end + 3
+        if marker_in_comment:
+            undecided.append(
+                "decided entry inside HTML comment: "
+                f"{line.strip()}")
+            continue
+        if marker_at < 0:
+            continue
+        m = _DECIDED.match(line)
+        if not m or len(m.group(3).strip()) < 10:
+            undecided.append(f"malformed decided entry: {line.strip()}")
+            continue
+        problem, category, reason = m.groups()
+        if problem in seen:
+            undecided.append(f"duplicate decided entry: {problem}")
+            continue
+        seen.add(problem)
+        if problem not in discrepancies:
+            undecided.append(f"stale decided entry: {problem}")
+            continue
+        decided.append(f"{problem} | {category} | {reason.strip()}")
+    for problem in discrepancies:
+        if problem not in seen:
+            undecided.append(problem)
+    return sorted(undecided), sorted(decided)
+def verify_mirrors(plan, reference):
+    """Undecided mirror-plan discrepancies only (U-2); see
+    verify_mirrors_report for the decided list."""
+    return verify_mirrors_report(plan, reference)[0]
 def main(argv):
     try:
         if "--verify-mirrors" in argv:
@@ -1997,13 +2114,17 @@ def main(argv):
                     ROOT, "scripts", "mirror_reference.json"),
                     encoding="utf-8") as fh:
                 reference = json.load(fh)
-            problems = verify_mirrors(plan, reference)
-            print(f"{len(problems)} mirror-plan discrepancies "
+            undecided, decided = verify_mirrors_report(
+                plan, reference)
+            print(f"{len(undecided)} undecided mirror-plan "
+                  f"discrepancies; {len(decided)} decided "
                   f"(declared reference, not a live mirror "
                   f"measurement)")
-            for problem in problems:
+            for problem in undecided:
                 print(problem)
-            return 1 if problems else 0
+            for entry in decided:
+                print(f"decided: {entry}")
+            return 1 if undecided else 0
         if "--verify" in argv:
             with open(os.path.join(ROOT, "docs/REPO_SPLIT_PLAN.md"),
                       encoding="utf-8") as fh:

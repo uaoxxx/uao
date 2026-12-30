@@ -42,6 +42,7 @@ class RepoSplitInventoryTest(unittest.TestCase):
     def test_root_readme_readers_exclude_same_basename(self):
         self.assertEqual(
             self.inv.readers(README),
+            "scripts/post_owner_step.py,"
             "scripts/repo_split_inventory.py,"
             "tests/test_audit25.py,"
             "tests/test_audit_comprehensive_runtime.py,"
@@ -50,6 +51,7 @@ class RepoSplitInventoryTest(unittest.TestCase):
             "tests/test_audit_section9.py,"
             "tests/test_check_docs.py,"
             "tests/test_directive12.py,"
+            "tests/test_directive13.py,"
             "tests/test_directive_stage3.py,"
             "tests/test_reaudit_r6.py,"
             "tests/test_repo_split_inventory.py")

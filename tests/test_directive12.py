@@ -695,24 +695,29 @@ class TestMirrorKits(unittest.TestCase):
 
 class TestMirrorReference(unittest.TestCase):
     def test_verify_mirrors_names_exactly_the_12(self):
+        # U-2 (directive 13) superseded the undecided-12
+        # state: all 12 are decided in the plan with reasons,
+        # so undecided is empty and decided names exactly 12.
         inv = load_inventory()
         reference = json.loads(read("scripts/mirror_reference.json"))
         self.assertEqual(len(reference["uao-doc"]), 38)
         self.assertEqual(len(reference["uao-map"]), 21)
         self.assertIn("NOT a live mirror measurement",
                       reference["provenance"])
-        problems = inv.verify_mirrors(
+        undecided, decided = inv.verify_mirrors_report(
             read("docs/REPO_SPLIT_PLAN.md"), reference)
-        self.assertEqual(len(problems), 12, problems)
+        self.assertEqual(undecided, [])
+        self.assertEqual(len(decided), 12, decided)
+        joined = "\n".join(decided)
         self.assertIn(
             "uao-doc: planned but absent: training/README.md",
-            problems)
+            joined)
         self.assertIn(
             "uao-map: planned but absent: docs/M0_PACKAGE.md",
-            problems)
+            joined)
         self.assertIn(
             "uao-map: present but unplanned: "
-            "docs/golden/gs-v1.0-draft.jsonl", problems)
+            "docs/golden/gs-v1.0-draft.jsonl", joined)
 
     def test_verify_mirrors_synthetic_pass_and_fail(self):
         inv = load_inventory()
@@ -733,7 +738,11 @@ class TestOwnerPasteS6(unittest.TestCase):
         kit = read("docs/owner-paste/training.yml")
         self.assertEqual(continue_on_error_keys(kit), [])
         self.assertIn("M0 UNMET - expected failure", kit)
-        self.assertIn('test "$rc" -ne 0', kit)
+        # U-1 (directive 13) superseded the any-nonzero
+        # assertion: exact declared failure only.
+        self.assertNotIn('test "$rc" -ne 0', kit)
+        self.assertIn("UNEXPECTED verify_roadmap_v3.py result", kit)
+        self.assertIn("schemas/metrics-manifest.json", kit)
         self.assertIn("branches: [main]", kit)
         self.assertNotIn("audit-r7-remediation]", kit)
         # Break 5: every fingerprint reference names the

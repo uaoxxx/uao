@@ -52,6 +52,7 @@ class RepoSplitInventoryTest(unittest.TestCase):
             "tests/test_check_docs.py,"
             "tests/test_directive12.py,"
             "tests/test_directive13.py,"
+            "tests/test_directive14.py,"
             "tests/test_directive_stage3.py,"
             "tests/test_reaudit_r6.py,"
             "tests/test_repo_split_inventory.py")
@@ -71,6 +72,7 @@ class RepoSplitInventoryTest(unittest.TestCase):
     def test_prefixed_name_is_not_a_reader(self):
         self.assertEqual(
             self.inv.readers("CHANGELOG" + MD),
+            "tests/test_directive14.py,"
             "tests/test_directive_stage1.py,"
             "tests/test_docs_measurement_sec11.py,"
             "tests/test_repo_split_inventory.py")

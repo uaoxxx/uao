@@ -1963,8 +1963,47 @@ def verify(plan):
                 or entries[0][2].strip() != readers(rel)):
             bad.add(rel)
     return sorted(bad)
+def verify_mirrors(plan, reference):
+    """Plan rows vs the DECLARED mirror file lists (S-3, SP-07/SP-08).
+
+    ``reference`` maps "uao-doc"/"uao-map" to the project-relative
+    paths declared present in that mirror (scripts/
+    mirror_reference.json, provenance and date inside it).  This
+    compares the plan against that declaration only -- it is NOT a
+    live measurement of the mirrors, and must never be reported as
+    one.  Returns sorted problem strings: a plan row whose file is
+    absent from its destination mirror, and a declared mirror file
+    with no plan row for that mirror."""
+    rows = {}
+    for m in _ROW.finditer(plan):
+        rows.setdefault(m.group(1), []).append(m.group(3).strip())
+    problems = []
+    for mirror in ("uao-doc", "uao-map"):
+        declared = set(reference.get(mirror) or [])
+        planned = {rel for rel, dests in rows.items()
+                   if dests == [mirror]}
+        for rel in sorted(planned - declared):
+            problems.append(f"{mirror}: planned but absent: {rel}")
+        for rel in sorted(declared - planned):
+            problems.append(f"{mirror}: present but unplanned: {rel}")
+    return sorted(problems)
 def main(argv):
     try:
+        if "--verify-mirrors" in argv:
+            with open(os.path.join(ROOT, "docs/REPO_SPLIT_PLAN.md"),
+                      encoding="utf-8") as fh:
+                plan = fh.read()
+            with open(os.path.join(
+                    ROOT, "scripts", "mirror_reference.json"),
+                    encoding="utf-8") as fh:
+                reference = json.load(fh)
+            problems = verify_mirrors(plan, reference)
+            print(f"{len(problems)} mirror-plan discrepancies "
+                  f"(declared reference, not a live mirror "
+                  f"measurement)")
+            for problem in problems:
+                print(problem)
+            return 1 if problems else 0
         if "--verify" in argv:
             with open(os.path.join(ROOT, "docs/REPO_SPLIT_PLAN.md"),
                       encoding="utf-8") as fh:

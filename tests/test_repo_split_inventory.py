@@ -49,6 +49,7 @@ class RepoSplitInventoryTest(unittest.TestCase):
             "tests/test_audit_ed8.py,"
             "tests/test_audit_section9.py,"
             "tests/test_check_docs.py,"
+            "tests/test_directive12.py,"
             "tests/test_directive_stage3.py,"
             "tests/test_reaudit_r6.py,"
             "tests/test_repo_split_inventory.py")
@@ -62,6 +63,7 @@ class RepoSplitInventoryTest(unittest.TestCase):
             "tests/test_docs_measurement_sec11.py,"
             "tests/test_repo_split_inventory.py")
         self.assertEqual(self.inv.readers("training/" + README),
+                         "tests/test_directive12.py,"
                          "tests/test_repo_split_inventory.py")
 
     def test_prefixed_name_is_not_a_reader(self):

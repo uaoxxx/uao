@@ -16,8 +16,14 @@
 > ملف من `uao` (SP-01/SP-02). HF بلا تحديث بالتصحيحات
 > (HF-01 مفتوح، قرار مالك منفصل). M0–M8 كلها No-Go.
 >
-- **HF الحي يفشل في متحقق المشروع نفسه (تدقيق __32
-  P11-05، بعد إصلاح HF-02):** منشور `uaoxxx/model`
+- **HF الحي يفشل في متحقق الفرع المحلي بعد HF-02 (تدقيق
+  __32 P11-05؛ النطاق كسر مراجع 4):** الفشل صفة متحقق
+  الفرع المحلي `audit-31-remediation` غير المدموج بعد؛
+  على `main` المنشور `e8ca4a0` النسختان تمرّان بحسب
+  تدقيق __35 لأن متحقق `main` أقدم من HF-02، وبطاقتا
+  `docs/mirror-kits/hf/` لا تُلصقان ولا تُرفعان قبل دمج
+  الفرع إلى `main` أو تُعاد صياغتهما بدقة هذا النطاق.
+  منشور `uaoxxx/model`
   الحالي على Hugging Face يعيد `verify_bundle` عليه
   `passed: False` (قاسه المدقق على نسخة HF المعاد
   بناؤها: `digest_matches_recomputed: false` ومخالفات
@@ -55,6 +61,23 @@
      التشغيل نفسه هي أول قياس لها بهذا الإجراء، فلا
      تُقرأ متوقعة سلفًا. أي نتيجة أخرى تعني أن حالة HF
      تغيّرت وتستحق إعادة فحص مدقق، لا احتفالًا صامتًا.
+>
+- **فرق HF بالتفصيل (S-8، HF-01/HF-02، تدقيق __35
+  2026-12-30):** ملفان على HF يختلفان عن نسخة المستودع
+  الموقّعة: `dataset/dataset_digest.json` على
+  `uaoxxx/dataset` و`model/manifests/
+  published_bundle_signature.json` على `uaoxxx/model`؛
+  يقولان على HF ‏`signature_valid: true` عن بصمة تاريخية،
+  ونسخة المستودع المصححة تقول `false`. **المعتمدة نسخة
+  المستودع** (`artifacts/hf/`)، وHF متأخر ويفشل في
+  `verify_bundle` بصيغة الفرع المحلي بعد HF-02 كما
+  أعلاه بنطاقه (على `main` المنشور `e8ca4a0` النسختان
+  تمرّان بحسب __35)، حتى رفع مصحح بقرار
+  مالك (لا رفع من المنفّذ). سر `HF_TOKEN` في GitHub غير
+  مستخدم في أي workflow (`rg HF_TOKEN .github` بلا نتيجة
+  بحسب التدقيق) ومصيره قرار مالك وحده. بطاقتا نموذج/بيانات
+  جاهزتان لإضافة المالك في `docs/mirror-kits/hf/`
+  الانتقالية.
 >
 الأعداد في الأسطر الثلاثة التالية مولّدة آليًا من الشجرة
 (`scripts/update_doc_numbers.py --run-coverage`)، لا تُحرَّر يدويًا.
@@ -101,8 +124,20 @@
   الرأس `e4ac68d` كان أحمر بأربعة فشلات من 612 والقفل عندئذٍ
   غير موقّع. التفصيل: `docs/AUDIT_REMEDIATION.md` قسم الإصدار 9.
 - الكود: <!-- docnum:src_modules -->24<!-- /docnum --> وحدة Python، <!-- docnum:src_lines -->16347<!-- /docnum --> سطرًا (`src/uaoxxx/`).
-- الاختبارات: **<!-- docnum:tests -->756<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية).
-- التغطية: **<!-- docnum:coverage_pct -->80<!-- /docnum -->%** (coverage على src+training، <!-- docnum:statements -->10443<!-- /docnum --> عبارة).
+- الاختبارات: **<!-- docnum:tests -->771<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية؛
+  فرق التخطي مقاس محليًا `.venv` Python 3.12.3: الشجرة
+  العاملة `skipped=1` وهو
+  `test_start_joinable_thread_spelling_cut_under_guard`
+  لغياب `_thread.start_joinable_thread` قبل 3.13، ونسخة
+  أرشيف `git archive` بلا `.git` وبلا `kernel.lock.sig`
+  ‏`skipped=4` بزيادة ثلاثة اختبارات جرد تشترط checkout
+  حقيقيًا (`test_candidates_tracked_only` و
+  `test_inventory_matches_tree` و
+  `test_untracked_probe_preserves_existing_file` عبر
+  الأول)؛ غياب التوقيع نفسه لا يخطّي اختبارًا).
+- التغطية: **<!-- docnum:coverage_pct -->80<!-- /docnum -->%** (coverage على src+training، <!-- docnum:statements -->10443<!-- /docnum --> عبارة؛
+  الرقم من قياس 2026-12-29 على 756 اختبارًا، لا من
+  شجرة 766 التي قاسها المراجع ولا من الشجرة الحالية).
 - **تدقيق F المستقل (2026-12-26، 45 عيبًا على main قبل دمج R6):**
   ما أُصلح أصلًا في R6 وما أُصلح الآن وما بقي قرار مالك موثق
   بأدلة تشغيل في `docs/AUDIT_REMEDIATION.md` قسم F. لا `latest`،

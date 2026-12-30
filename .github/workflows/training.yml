@@ -1,3 +1,43 @@
+# OWNER-PASTE KIT (audit __32 M-02) -- NOT the live workflow.
+# Owner step: copy this file over .github/workflows/training.yml
+# in uaoxxx/uao (needs the owner's workflows permission; the
+# implementer does not push workflow files).  Differences
+# from the live workflow at preparation time, exactly:
+# this header, the push trigger branches [main] only
+# (dropping the stale audit-r7-remediation branch;
+# remediation branches are covered by the pull_request
+# trigger), the H-02 comment above that branches line
+# replaced by the M-02 comment below it, and the S-6
+# (directive 12, G-06) rewrite of the verify_roadmap_v3
+# step: no continue-on-error; the step asserts the
+# EXPECTED FAILURE explicitly and exactly (U-1, directive
+# 13: exit 1, the pinned tool bytes, the exact 25 FAIL
+# lines, and the FileNotFoundError for the absent v3
+# package file schemas/metrics-manifest.json (absent, not
+# even a dangling symlink; the 18 docs and 6 schemas absent
+# too) and a clean traceback with no extra exception line:
+# exactly one traceback, frames only from the tool itself
+# (plus stdlib pathlib read_text/open frames), and exactly
+# one exception line, the declared FileNotFoundError last
+# (structural stderr check in the step; an extra exception
+# line of any class, a foreign frame, or a chained
+# "During handling" traceback is RED) -- any other
+# failure, or a pass, is RED).  Effect
+# of pasting on CI, stated plainly: CI does NOT go red
+# while M0 is unmet -- the step succeeds only by
+# confirming the tool still fails, under a name that says
+# M0 UNMET / expected failure, and its log prints that.
+# The day the tool passes on this repo the step goes RED
+# until the kit/workflow is updated to a plain blocking
+# pass step; that red is the forcing signal, not a
+# regression.  A plain blocking step today was rejected
+# because it would abort the job before the release-check
+# and coverage/test steps below it ever run.
+# After the paste,
+# delete this kit file from uao in the next docs PR; its
+# sha256 at preparation is recorded in
+# docs/AUDIT_REMEDIATION.md (P11 appendix, M-02 row) so the
+# owner can verify the pasted bytes are the prepared bytes.
 # CI only: this workflow does NOT train anything (L-21). Training
 # cycles ran manually outside CI; the file keeps its historical name
 # training.yml, the workflow itself is named ci.
@@ -8,10 +48,12 @@ name: ci
 on:
   workflow_dispatch:
   push:
-    # Audit __25 H-02: the remediation branch had no CI coverage
-    # (push trigger was main-only), so a red branch head shipped
-    # as "treated".  Cover it explicitly.
-    branches: [main, audit-r7-remediation]
+    # Audit __32 M-02: push trigger is main only.  The stale
+    # audit-r7-remediation branch name (audit __25 H-02 era) is
+    # dropped; remediation branches get CI through the
+    # pull_request trigger below, so a red branch head still
+    # cannot ship as "treated" once a PR is open.
+    branches: [main]
   pull_request:
 permissions:
   contents: read
@@ -49,12 +91,141 @@ jobs:
       # not this repo; the 18 docs are absent here, so it FAILS on
       # this tree (exit 1, recorded in docs/GATES.md) and the M0
       # condition "verify_roadmap_v3.py exit 0 in CI" is UNMET.
-      # Non-blocking (continue-on-error) ONLY so the failure stays
-      # visible in CI without masking other steps; it is not a
-      # pass and must become blocking when M0 is actually met.
-      - name: Verify roadmap v3 package tool (N-05, non-blocking, M0 unmet)
-        continue-on-error: true
-        run: python scripts/verify_roadmap_v3.py
+      # S-6 (directive 12, G-06): no continue-on-error -- a
+      # failing tool must not render as a successful step.
+      # U-1 (directive 13, R13-03): this step succeeds ONLY
+      # on the exact declared failure (docs/GATES.md M0):
+      # exit 1 from the pinned bytes of
+      # scripts/verify_roadmap_v3.py, stdout exactly the 25
+      # FAIL lines for the absent v3 package (18 docs, 6
+      # schemas, 0 fixtures), stderr ending in
+      # FileNotFoundError for schemas/metrics-manifest.json,
+      # and that file still absent.  Any other failure
+      # (import error, missing interpreter, a different
+      # missing file, different output) and any pass FAIL
+      # the job, forcing replacement with a plain blocking
+      # pass step before any M0-met claim.  Step success
+      # here is never an M0 pass.
+      - name: "M0 UNMET - expected failure: verify_roadmap_v3.py must fail on this repo (G-06)"
+        run: |
+          set +e
+          out="$(mktemp)"; err="$(mktemp)"; exp="$(mktemp)"
+          trap 'rm -f "$out" "$err" "$exp"' EXIT
+          python scripts/verify_roadmap_v3.py >"$out" 2>"$err"
+          rc=$?
+          cat "$out"
+          cat "$err" >&2
+          root="$(pwd -P)"
+          tool_sha="$(sha256sum scripts/verify_roadmap_v3.py | cut -d' ' -f1)"
+          {
+            printf '%s\n' \
+            '[FAIL] Document exists and is substantive: 00_README.md' \
+            '[FAIL] Document exists and is substantive: 01_WHAT_IS_UAOXXX.md' \
+            '[FAIL] Document exists and is substantive: 02_CURRENT_STATE.md' \
+            '[FAIL] Document exists and is substantive: 03_GAPS_AND_SCOPE.md' \
+            '[FAIL] Document exists and is substantive: 04_LEARNING_AND_EVOLUTION.md' \
+            '[FAIL] Document exists and is substantive: 05_KERNEL_LEARNING_AND_CRYPTO.md' \
+            '[FAIL] Document exists and is substantive: 06_SHELL_LEARNING_AND_MUTATION.md' \
+            '[FAIL] Document exists and is substantive: 07_KERNEL_SHELL_FEEDBACK.md' \
+            '[FAIL] Document exists and is substantive: 08_GOVERNANCE_AND_ACTOR_DESIGN.md' \
+            '[FAIL] Document exists and is substantive: 09_ROADMAP_PHASES.md' \
+            '[FAIL] Document exists and is substantive: 10_MILESTONES.md' \
+            '[FAIL] Document exists and is substantive: 11_METRICS.md' \
+            '[FAIL] Document exists and is substantive: 12_RISKS.md' \
+            '[FAIL] Document exists and is substantive: 13_WHAT_WE_WILL_NOT_DO.md' \
+            '[FAIL] Document exists and is substantive: 14_DEPENDENCIES.md' \
+            '[FAIL] Document exists and is substantive: 15_OPEN_QUESTIONS.md' \
+            '[FAIL] Document exists and is substantive: 16_GLOSSARY.md' \
+            '[FAIL] Document exists and is substantive: 17_CHANGELOG.md' \
+              >"$exp"
+            for s in actor-identity capability-manifest delegation-token \
+                learning-record shell-mutation unknown-outcome-receipt; do
+              printf "[FAIL] Schema error in %s.schema.json: [Errno 2] No such file or directory: '%s/schemas/%s.schema.json'\n" "$s" "$root" "$s"
+            done >>"$exp"
+            printf '%s\n' '[FAIL] Substantive fixture suite present (0 fixtures)' >>"$exp"
+          }
+          last_err="$(tail -n 1 "$err")"
+          ok=1
+          [ "$rc" -eq 1 ] || ok=0
+          [ "$tool_sha" = "1e89004a566558936b9ed2aefe061d8823a476f4da543c948fd95420dea38081" ] || ok=0
+          [ ! -e schemas/metrics-manifest.json ] || ok=0
+          cmp -s "$exp" "$out" || ok=0
+          case "$last_err" in
+            "FileNotFoundError: [Errno 2] No such file or directory: '$root/schemas/metrics-manifest.json'") ;;
+            *) ok=0 ;;
+          esac
+          grep -q 'scripts/verify_roadmap_v3.py' "$err" || ok=0
+          [ "$(head -n 1 "$err")" = "Traceback (most recent call last):" ] || ok=0
+          [ "$(grep -c '^FileNotFoundError:' "$err")" = "1" ] || ok=0
+          grep -Eq '^(ImportError|ModuleNotFoundError|SyntaxError|IndentationError|NameError|TypeError|ValueError|KeyError|AttributeError|RuntimeError|OSError|PermissionError|IsADirectoryError|NotADirectoryError|json[.]decoder[.]JSONDecodeError):' "$err" && ok=0
+          # Structural stderr shape (U-1 final recheck): one
+          # traceback only, frames restricted to this tool
+          # plus stdlib pathlib, exactly one exception line
+          # (the declared FileNotFoundError, last).  Frame
+          # line numbers and source/caret lines (3.11+) are
+          # not pinned, so 3.11-3.13 shapes all pass.
+          python - "$err" "$root" <<'PYEOF' || ok=0
+          import re, sys
+          err_path, root = sys.argv[1], sys.argv[2]
+          with open(err_path, encoding="utf-8",
+                    errors="replace") as fh:
+              lines = fh.read().splitlines()
+          tool = root + "/scripts/verify_roadmap_v3.py"
+          final = ("FileNotFoundError: [Errno 2] No such "
+                   "file or directory: '" + root +
+                   "/schemas/metrics-manifest.json'")
+          def _shape_ok(lines, final):
+              return bool(lines) \
+                  and lines[0] == ("Traceback (most recent "
+                                   "call last):") \
+                  and lines[-1] == final \
+                  and all(ln.strip() for ln in lines) \
+                  and [ln for ln in lines
+                       if not ln[0].isspace()] == \
+                      [lines[0], lines[-1]] \
+                  and not any("During handling" in ln
+                              or "direct cause" in ln
+                              for ln in lines)
+          def _frames_ok(lines, tool):
+              frame_re = re.compile(
+                  r'^  File "([^"]+)", line [0-9]+, in ')
+              frames = []
+              for ln in lines:
+                  m = frame_re.match(ln)
+                  if m:
+                      frames.append(m.group(1))
+                  elif ln.startswith("  ") and \
+                          not ln.startswith("    "):
+                      return False
+              return bool(frames) and frames[0] == tool \
+                  and all(f == tool or re.search(
+                      r"/pathlib(\.py|/[^/]+\.py)$", f)
+                      for f in frames)
+          def _exc_ok(lines):
+              exc = [ln for ln in lines if re.search(
+                  r"[A-Z][A-Za-z0-9_.]*"
+                  r"(Error|Exception|Warning|Interrupt|"
+                  r"Exit):", ln)]
+              return bool(lines) and exc == [lines[-1]]
+          shape_ok = _shape_ok(lines, final)
+          frames_ok = _frames_ok(lines, tool)
+          exc_ok = _exc_ok(lines)
+          sys.exit(0 if (shape_ok and frames_ok and exc_ok)
+                   else 1)
+          PYEOF
+          [ ! -L schemas/metrics-manifest.json ] || ok=0
+          for d in 00_README.md 01_WHAT_IS_UAOXXX.md 02_CURRENT_STATE.md 03_GAPS_AND_SCOPE.md 04_LEARNING_AND_EVOLUTION.md 05_KERNEL_LEARNING_AND_CRYPTO.md 06_SHELL_LEARNING_AND_MUTATION.md 07_KERNEL_SHELL_FEEDBACK.md 08_GOVERNANCE_AND_ACTOR_DESIGN.md 09_ROADMAP_PHASES.md 10_MILESTONES.md 11_METRICS.md 12_RISKS.md 13_WHAT_WE_WILL_NOT_DO.md 14_DEPENDENCIES.md 15_OPEN_QUESTIONS.md 16_GLOSSARY.md 17_CHANGELOG.md; do
+            { [ ! -e "$d" ] && [ ! -L "$d" ]; } || ok=0
+          done
+          for s in actor-identity capability-manifest delegation-token learning-record shell-mutation unknown-outcome-receipt; do
+            { [ ! -e "schemas/$s.schema.json" ] && [ ! -L "schemas/$s.schema.json" ]; } || ok=0
+          done
+          echo "verify_roadmap_v3.py exit=$rc on this repo: M0 condition (exit 0 in CI) UNMET (G-06); this step asserts that exact expected failure only and is not an M0 pass."
+          if [ "$ok" -ne 1 ]; then
+            echo "UNEXPECTED verify_roadmap_v3.py result (U-1): not the exact declared M0 failure; step RED."
+            exit 1
+          fi
+          echo "Expected M0 failure confirmed exactly (U-1); M0 remains UNMET."
       - name: Verify local weights manifest and bundle signature
         run: PYTHONPATH=src:. python scripts/verify_local_artifacts.py
       - name: Kernel lock key matches owner variable

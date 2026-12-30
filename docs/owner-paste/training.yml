@@ -1,0 +1,101 @@
+# OWNER-PASTE KIT (audit __32 M-02) -- NOT the live workflow.
+# Owner step: copy this file over .github/workflows/training.yml
+# in uaoxxx/uao (needs the owner's workflows permission; the
+# implementer does not push workflow files).  Differences
+# from the live workflow at preparation time, exactly:
+# this header, the push trigger branches [main] only
+# (dropping the stale audit-r7-remediation branch;
+# remediation branches are covered by the pull_request
+# trigger), and the H-02 comment above that branches line
+# replaced by the M-02 comment below it.  Nothing else.
+# After the paste,
+# delete this kit file from uao in the next docs PR; its
+# sha256 at preparation is recorded in
+# docs/AUDIT_REMEDIATION.md (P11 appendix, M-02 row) so the
+# owner can verify the pasted bytes are the prepared bytes.
+# CI only: this workflow does NOT train anything (L-21). Training
+# cycles ran manually outside CI; the file keeps its historical name
+# training.yml, the workflow itself is named ci.
+# L-22: actions are pinned by tag (@v4/@v5), NOT by full commit SHA.
+# Pinning by SHA is an owner step (OWNER_QUESTIONS item 15); no SHA
+# is invented here.
+name: ci
+on:
+  workflow_dispatch:
+  push:
+    # Audit __32 M-02: push trigger is main only.  The stale
+    # audit-r7-remediation branch name (audit __25 H-02 era) is
+    # dropped; remediation branches get CI through the
+    # pull_request trigger below, so a red branch head still
+    # cannot ship as "treated" once a PR is open.
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt
+      - name: Doc numbers match the tree
+        run: PYTHONPATH=src:. python scripts/update_doc_numbers.py --check
+      # S-08: pinned v3 contracts + fixtures + official M1 outputs.
+      # Reproduce locally: PYTHONPATH=src:. .venv/bin/python scripts/verify_roadmap.py
+      - name: Verify pinned v3 roadmap contracts
+        run: PYTHONPATH=src:. python scripts/verify_roadmap.py
+      # N-05 (audit ed.5 sec.10): the v3 package verifier
+      # (scripts/verify_roadmap_v3.py, copied from the v3 package)
+      # verifies the roadmap PACKAGE (18 docs+schemas+fixtures),
+      # not this repo; the 18 docs are absent here, so it FAILS on
+      # this tree (exit 1, recorded in docs/GATES.md) and the M0
+      # condition "verify_roadmap_v3.py exit 0 in CI" is UNMET.
+      # Non-blocking (continue-on-error) ONLY so the failure stays
+      # visible in CI without masking other steps; it is not a
+      # pass and must become blocking when M0 is actually met.
+      - name: Verify roadmap v3 package tool (N-05, non-blocking, M0 unmet)
+        continue-on-error: true
+        run: python scripts/verify_roadmap_v3.py
+      - name: Verify local weights manifest and bundle signature
+        run: PYTHONPATH=src:. python scripts/verify_local_artifacts.py
+      - name: Kernel lock key matches owner variable
+        env:
+          UAOXXX_PINNED_KERNEL_KEY_HEX: ${{ vars.KERNEL_LOCK_PUBKEY }}
+        # L-08: the variable reaches the step via env only; no
+        # vars/secrets value is interpolated into code text.
+        run: |
+          test -n "$UAOXXX_PINNED_KERNEL_KEY_HEX"
+          PYTHONPATH=src python -c "import os,sys,uaoxxx.kernel_lock as k; sys.exit(0 if k.PINNED_KERNEL_LOCK_PUBLIC_KEY_HEX==os.environ['UAOXXX_PINNED_KERNEL_KEY_HEX'] else 1)"
+      # L-09: the coverage step below runs the full suite once;
+      # release-check skips its own unit-test run (labelled skip,
+      # not a pass) so CI does not run the suite twice.
+      - name: Release check (kernel.lock + demo + benchmark smoke)
+        env:
+          UAOXXX_PINNED_KERNEL_KEY_HEX: ${{ vars.KERNEL_LOCK_PUBKEY }}
+          RELEASE_CHECK_SKIP_UNIT_TESTS: "1"
+        run: bash release-check.sh
+      # Audit __25 M-05: coverage is gated at a floor below the
+      # measured total (~80% local) so a regression fails CI;
+      # weak units named in the audit remain weak -- the floor
+      # is a regression gate, not a quality claim.
+      - name: Coverage (gated at floor, audit __25 M-05)
+        run: |
+          PYTHONPATH=src:. python -m coverage run \
+            --source=src/uaoxxx,training -m unittest discover -s tests
+          python -m coverage report --fail-under=70

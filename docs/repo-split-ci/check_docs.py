@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """Docs consistency check for uao-doc / uao-map (audit __31 SP-06).
 
+Lifecycle (audit __32 P11-04): this kit is transitional.
+It lives in uao only until the owner pastes it into the two
+private repos and CI is active there; immediately after
+that it is deleted from uao (all three kit files plus
+tests/test_check_docs.py are on the closed deletion list
+in docs/REPO_SPLIT_PLAN.md).  It is not operational uao
+code and must not grow roots here.
+
 Paste-ready: the owner copies this file to tools/check_docs.py in
 each private repo, with the matching workflow from
 docs/repo-split-ci/<repo>/.github/workflows/.  It is deliberately

@@ -6,6 +6,13 @@
 # verify_roadmap_v3.py is BLOCKING here (no continue-on-error):
 # in uao it cannot pass until the v3 bundle layout exists, but
 # uao-map holds roadmap/v3 itself, where it measured 179/0.
+# Lifecycle (audit __32 P11-04): this kit is transitional.
+# It lives in uao only until the owner pastes it into the two
+# private repos and CI is active there; immediately after
+# that it is deleted from uao (all three kit files plus
+# tests/test_check_docs.py are on the closed deletion list
+# in docs/REPO_SPLIT_PLAN.md).  It is not operational uao
+# code and must not grow roots here.
 name: docs-ci
 on:
   push:

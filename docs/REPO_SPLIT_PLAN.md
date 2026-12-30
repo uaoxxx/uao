@@ -70,12 +70,45 @@ __32 P11-04):** عُدّة انتقالية لا كود تشغيلي في `uao`�
 `docs/golden/gs-v1.0-draft.jsonl` (في `uao-map`). القائمة المعلنة
 بمصدرها وتاريخها وحدود إعادة بنائها في
 `scripts/mirror_reference.json` (بيانات مرجعية من تدقيق __35،
-**ليست قياسًا حيًّا للمرآتين**؛ تُستبدل بلقطة `git ls-files` حية
+**ليست قياسًا حيًّا للمرآتين**؛ تُستبدل بلقطة `git ls-tree HEAD` حية
 عند مزامنة المالك)، ويقارنها بالجدول
-`python scripts/repo_split_inventory.py --verify-mirrors` الذي
-يعطي اليوم 12 مخالفة مسماة (2 غائب + 10 خارج الخطة) ويفشل
-بـexit 1 حتى تُزامن المرآتان وتُحدَّث الخطة/القائمة معًا. الجرد
-`--verify` وحده يقارن الجدول بشجرة `uao` فقط ولا يشهد للمرآتين.
+`python scripts/repo_split_inventory.py --verify-mirrors`.
+حسم U-2 (توجيه المنفذ 13، R13-04، محلي بلا دفع): المخالفات
+الـ12 (2 غائب + 10 خارج الخطة) كلها مقررة كتابيًا في القائمة
+الآلية أدناه، كلٌّ بسببها: ما يحتاج تغييرًا في مرآة صيغ طلبًا
+صريحًا للمالك (`owner-request`، لا قرارًا منفذًا ولا دفعًا من
+المنفذ)، وما حُسم بتصحيح الخطة نفسها وُسم `plan-correction`.
+يخرج الأمر بـ0 ويسرد المقررة فقط ما دامت القائمة تطابق
+المخالفات بالضبط؛ مخالفة جديدة غير مقررة، أو مدخل مقرر صار
+قديمًا بعد زوال مخالفته، أو مكرر/مشوه، يحمّر الأمر بـexit 1
+(اختبار طفرة في `tests/test_directive13.py`). هذا حسم توثيقي
+للمقارنة بالمرجع المعلن، لا مزامنة حية ولا قياس للمرآتين:
+المرآتان لم تتغيرا، وطلبات المالك أدناه بوابته عند المزامنة.
+الجرد `--verify` وحده يقارن الجدول بشجرة `uao` فقط ولا يشهد
+للمرآتين.
+حدّ الأداة مفصح بحجمه (كسر مراجع جولة 13): الأداة تطابق نص
+القرار (سلسلة المخالفة حرفيًا والصنف وسبب غير تافه الطول) لا
+معناه؛ مدخل سليم الصيغة بسبب خاطئ أو فارغ المضمون يعفي
+مخالفته المسماة، والحكم على الأسباب قراءة المدقق/المالك لا
+هذا الفحص. قرار داخل كتلة مسيجة أو تعليق HTML مرفوض
+ويحمّر، فلا يعفي مثال مقتبس شيئًا؛ تتبع السياج بقواعد
+Markdown (حرف السياج وطوله، والإغلاق بنفس الحرف وبطول
+لا يقل عن الفتح وبلا نص معلومات).
+
+المخالفات المقررة (U-2؛ الصيغة آلية تقرأها الأداة حرفيًا):
+
+- decided-mirror-discrepancy: uao-doc: planned but absent: training/README.md | owner-request | يُطلب من المالك إضافة الملف إلى uao-doc عند المزامنة؛ وجهته في جدول الجرد uao-doc ولم يكن في نسخة المرآة الأولى، والمنفذ لا يدفع إلى المرآة
+- decided-mirror-discrepancy: uao-map: planned but absent: docs/M0_PACKAGE.md | owner-request | يُطلب من المالك إضافة الملف إلى uao-map عند المزامنة؛ وجهته في جدول الجرد uao-map ولم يكن في نسخة المرآة الأولى، والمنفذ لا يدفع إلى المرآة
+- decided-mirror-discrepancy: uao-doc: present but unplanned: README.md | plan-correction | واجهة المرآة نفسها لا ملف منقول من uao؛ صف README.md في الجرد يبقى في uao مختصرًا، ونسخة المرآة تُستبدل بعدّة S-1 في docs/mirror-kits عند دفع المالك، فلا صف جرد لها
+- decided-mirror-discrepancy: uao-doc: present but unplanned: artifacts/hf/model/README.md | owner-request | artifacts تبقى في uao بحسب قسم الهدف أدناه؛ يُطلب من المالك إزالة هذه النسخة من uao-doc عند المزامنة
+- decided-mirror-discrepancy: uao-doc: present but unplanned: artifacts/hf/dataset/README.md | owner-request | artifacts تبقى في uao بحسب قسم الهدف أدناه؛ يُطلب من المالك إزالة هذه النسخة من uao-doc عند المزامنة
+- decided-mirror-discrepancy: uao-doc: present but unplanned: artifacts/stage3/stage3_dataset_parts/README.md | owner-request | artifacts تبقى في uao بحسب قسم الهدف أدناه؛ يُطلب من المالك إزالة هذه النسخة من uao-doc عند المزامنة
+- decided-mirror-discrepancy: uao-doc: present but unplanned: docs/measurements/release-check.log | owner-request | سجل قياس مولّد لا وثيقة منقولة؛ المخطط في الجرد ملفا measurements JSON فقط، ويُطلب من المالك إزالة السجل من uao-doc عند المزامنة
+- decided-mirror-discrepancy: uao-doc: present but unplanned: docs/measurements/stage3-suite.log | owner-request | سجل قياس مولّد لا وثيقة منقولة؛ المخطط في الجرد ملفا measurements JSON فقط، ويُطلب من المالك إزالة السجل من uao-doc عند المزامنة
+- decided-mirror-discrepancy: uao-doc: present but unplanned: docs/measurements/stage4-release-check.log | owner-request | سجل قياس مولّد لا وثيقة منقولة؛ المخطط في الجرد ملفا measurements JSON فقط، ويُطلب من المالك إزالة السجل من uao-doc عند المزامنة
+- decided-mirror-discrepancy: uao-doc: present but unplanned: docs/measurements/stage4-suite.log | owner-request | سجل قياس مولّد لا وثيقة منقولة؛ المخطط في الجرد ملفا measurements JSON فقط، ويُطلب من المالك إزالة السجل من uao-doc عند المزامنة
+- decided-mirror-discrepancy: uao-doc: present but unplanned: docs/measurements/verify-roadmap.log | owner-request | سجل قياس مولّد لا وثيقة منقولة؛ المخطط في الجرد ملفا measurements JSON فقط، ويُطلب من المالك إزالة السجل من uao-doc عند المزامنة
+- decided-mirror-discrepancy: uao-map: present but unplanned: docs/golden/gs-v1.0-draft.jsonl | plan-correction | رفيق بيانات البيان المخطط docs/golden/gs-v1.0-draft.manifest.json في uao-map وبصمة sha256 للملف مسجلة في البيان نفسه؛ ليس صف جرد وثائق، وبقاؤه في المرآة مقصود ولا إجراء مالك له
 
 ## توجيه المالك الحاكم (المرحلة 0، 2026-12-29)
 
@@ -140,18 +173,18 @@ R-10 باختبار يفشل قبل وينجح بعد؛ عيّنة محسوبة�
 | الملف | sha256 | الوجهة | قرّاء (شيفرة/CI) |
 |---|---|---|---|
 | `CHANGELOG.md` | 8c92a6aa722312c8746059c7e9bfe89f0f9a93f7d2c3eca8f278914ebffd867e | uao-doc | tests/test_directive_stage1.py,tests/test_docs_measurement_sec11.py,tests/test_repo_split_inventory.py |
-| `DELIVERY.md` | ff065511ede6f3d5d5583fb031883793446994db1d93638644ac5c223a7f4110 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_directive12.py,tests/test_docs_measurement_sec11.py,tests/test_reaudit_r6.py |
+| `DELIVERY.md` | 1d46c49b729ae54812f47ca1e079f0b667cebf4ea1341a83520642b55233963f | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_directive12.py,tests/test_docs_measurement_sec11.py,tests/test_reaudit_r6.py |
 | `LEARNING.md` | d9b455e1241ac728ae5b45fe200eae14980df66a2cc40157687e2293a8770db5 | uao-doc | - |
-| `METRICS.md` | 9e52f4e98cdf8321fd681f347b51ef2f945e0ecd09495012d3a2f89f53e6dea4 | uao-doc | scripts/benchmark.py,scripts/update_doc_numbers.py,src/uaoxxx/gateway.py,tests/test_directive12.py,tests/test_docs_measurement_sec11.py |
+| `METRICS.md` | aacc3bbcb75642f3e127d7ca7e4fa85fd50cc1e2004d423a82a7fde282ca17d3 | uao-doc | scripts/benchmark.py,scripts/update_doc_numbers.py,src/uaoxxx/gateway.py,tests/test_directive12.py,tests/test_docs_measurement_sec11.py |
 | `MILESTONES.md` | 47c881aff121b217eee7c5b2a2c10c17d293e9b95b51226abb0a2c776de24ca5 | uao-map | scripts/repo_split_inventory.py |
 | `OWNER_QUESTIONS.md` | 7298094652a156a0a63e0a36b0ca5195547a9447bddf7ba0d9e8b69cc1e83e3f | uao-map | scripts/repo_split_inventory.py,tests/test_directive_stage1.py |
 | `PROGRESS.md` | 98246abf8849fa705fd673d1e3abbf744bc8589cb7fc7e98c16b7c35297d4eb8 | uao-doc | tests/test_audit25.py,tests/test_docs_measurement_sec11.py |
-| `README.md` | 2e84b446dc40659b4012f2343a4df96e5cbfc2580c8c50fda1532d47d4b7c29b | uao (short, rewritten) | scripts/repo_split_inventory.py,tests/test_audit25.py,tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section9.py,tests/test_check_docs.py,tests/test_directive12.py,tests/test_directive_stage3.py,tests/test_reaudit_r6.py,tests/test_repo_split_inventory.py |
+| `README.md` | 162d361f8706b8e90a24419f386ff07f0858ff76264f0a3a0a5122642db6f84f | uao (short, rewritten) | scripts/post_owner_step.py,scripts/repo_split_inventory.py,tests/test_audit25.py,tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section9.py,tests/test_check_docs.py,tests/test_directive12.py,tests/test_directive13.py,tests/test_directive_stage3.py,tests/test_reaudit_r6.py,tests/test_repo_split_inventory.py |
 | `SECURITY.md` | f06884272973da52265679b4ce0aae019734daeb20417959b981907e6abbaa7a | uao-doc | src/uaoxxx/kernel_lock.py,src/uaoxxx/shell.py,tests/test_audit_ed11.py,tests/test_directive12.py,tests/test_directive_stage1.py,tests/test_reaudit_r6.py |
-| `STATUS.md` | 03349e79809235c3311b07e94f1306c80c940732ba21721d2bf7686fb7d8c639 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section10.py,tests/test_audit_section11.py,tests/test_directive12.py,tests/test_docs_measurement_sec11.py |
+| `STATUS.md` | 4e0552ea08a99af6800940b5fcbaee93f073434b31eb48fabf406598e57b92e6 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section10.py,tests/test_audit_section11.py,tests/test_directive12.py,tests/test_docs_measurement_sec11.py |
 | `docs/ADVERSARIAL_AUDIT_2026-12-25.md` | eee475e31d6140b5e1aaf0a83d100776eb1fc61857eaeb26805dc4425ba60859 | uao-doc | - |
 | `docs/ARCHITECTURE.md` | 303cf0e4b2795d692c9a9a814efb29be98f0fc79f2ae5d55da004ec2acc7e5d5 | uao-doc | tests/test_audit_section11.py |
-| `docs/AUDIT_REMEDIATION.md` | 739a981834e224172ed8c123e65c94a396fd362d7e699058d94e648fa4b156b5 | uao-doc | scripts/update_doc_numbers.py,src/uaoxxx/approvals.py,src/uaoxxx/delegation.py,src/uaoxxx/ipc.py,src/uaoxxx/kernel.py,src/uaoxxx/learning.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_audit_ed8.py,tests/test_audit_f_remediation.py,tests/test_audit_section11_security.py,tests/test_directive12.py,tests/test_docs_measurement_sec11.py |
+| `docs/AUDIT_REMEDIATION.md` | 9b257fc882a64f178c6760ae3765a31ea93eed3e4fca2023b5ea13c2e12627d9 | uao-doc | scripts/update_doc_numbers.py,src/uaoxxx/approvals.py,src/uaoxxx/delegation.py,src/uaoxxx/ipc.py,src/uaoxxx/kernel.py,src/uaoxxx/learning.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_audit_ed8.py,tests/test_audit_f_remediation.py,tests/test_audit_section11_security.py,tests/test_directive12.py,tests/test_directive13.py,tests/test_docs_measurement_sec11.py |
 | `docs/COMMIT_MAP.md` | 06bb3d2e4e8802bb7091b0949d67a807dd2db5ae072d1401d493c5a54a219d81 | uao-doc | - |
 | `docs/CONTRADICTIONS.md` | d2bbfc6b0929897744bbafcaaca3574a95579581eaf9b449b05963c7da7f0235 | uao-doc | - |
 | `docs/DESIGN_KERNEL.md` | 5b245a9cb6039fe69a0100fc99dfc5f9e0c376fb6fe694b8b9ac8f5556e6cd12 | uao-doc | - |
@@ -159,7 +192,7 @@ R-10 باختبار يفشل قبل وينجح بعد؛ عيّنة محسوبة�
 | `docs/DESIGN_METRICS.md` | 51c30afdb507980a6bdf1ef829e519caedfe8359b11abc92f86f030a096e3446 | uao-doc | - |
 | `docs/DESIGN_SHELL.md` | b47223f6e58db65b19871d9a4c7e6eacc85c94480b41842a744ef31fc990b810 | uao-doc | tests/test_docs_measurement_sec11.py |
 | `docs/GAPS.md` | 4358c487f8b1cd80ea329af126a8f5d758b73e6d1abd072f19c4d22e3aeb4453 | uao-map | scripts/repo_split_inventory.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_directive12.py,tests/test_directive_stage1.py,tests/test_docs_measurement_sec11.py |
-| `docs/GATES.md` | d2c301f7a6ec7dfa9d29b830ceaf0c50f96d71a42e9b9b07f20499a3072a9d4a | uao-map | .github/workflows/training.yml,scripts/measure_stage3.py,scripts/repo_split_inventory.py,scripts/verify_roadmap.py,scripts/verify_roadmap_v3.py,src/uaoxxx/contracts.py,tests/test_audit_ed11.py,tests/test_directive12.py,tests/test_directive_stage3.py,tests/test_directive_stage4.py,tests/test_docs_measurement_sec11.py,tests/test_repo_split_inventory.py |
+| `docs/GATES.md` | d2c301f7a6ec7dfa9d29b830ceaf0c50f96d71a42e9b9b07f20499a3072a9d4a | uao-map | .github/workflows/training.yml,scripts/measure_stage3.py,scripts/repo_split_inventory.py,scripts/verify_roadmap.py,scripts/verify_roadmap_v3.py,src/uaoxxx/contracts.py,tests/test_audit_ed11.py,tests/test_directive12.py,tests/test_directive13.py,tests/test_directive_stage3.py,tests/test_directive_stage4.py,tests/test_docs_measurement_sec11.py,tests/test_repo_split_inventory.py |
 | `docs/LEARNING_AND_EVOLUTION.md` | 550320cb62d05d5a1beefc6ea9fd046bcb62bbba564ebd9fa066e19658d3b06c | uao-doc | - |
 | `docs/M0_OWNER_SIGNOFF.md` | 57f5f1c175025311e9bf7162fa71e39bae4f08a44654d3e1e490ede7204e793d | uao-map | scripts/repo_split_inventory.py,tests/test_directive_stage3.py |
 | `docs/M0_PACKAGE.md` | 7e93d0b860c40877e60a19944241bf94ee8e635f8e30e0ebdd523ff4ef9668ba | uao-map | scripts/repo_split_inventory.py,tests/test_directive12.py |
@@ -295,7 +328,8 @@ CI أخضر. تاريخ git في uao لا يُعاد كتابته.
 | البند | المالك | شرط الحذف/التحديث |
 |---|---|---|
 | `docs/mirror-kits/` (كلها) | قرار الدفع للمالك؛ الحذف بيد المنفّذ في PR وثائق | تُحذف كلها من `uao` في أول PR وثائق تالٍ فور دفع المالك محتوياتها إلى المرآتين وبطاقتي HF، أو قراره المكتوب بعدم الدفع؛ لا تُطوَّر هنا بعد الدفع |
-| `scripts/mirror_reference.json` | قرار مزامنة المرآتين للمالك؛ التحديث بيد المنفّذ | عند مزامنة المالك تُستبدل بلقطة `git ls-files` حية من المرآتين بمصدر وتاريخ جديدين، وتُحدَّث مع كل مزامنة لاحقة؛ تُحذف مع `--verify-mirrors` حين يطابق جدول الخطة المرآتين الحيتين ويُستغنى عن المقارنة بقائمة معلنة |
+| `scripts/mirror_reference.json` | قرار مزامنة المرآتين للمالك؛ التحديث بيد المنفّذ | عند مزامنة المالك تُستبدل بلقطة `git ls-tree HEAD` حية من المرآتين بمصدر وتاريخ جديدين، وتُحدَّث مع كل مزامنة لاحقة؛ تُحذف مع `--verify-mirrors` حين يطابق جدول الخطة المرآتين الحيتين ويُستغنى عن المقارنة بقائمة معلنة |
+| `scripts/post_owner_step.py` | المنفّذ بعد آخر خطوة مالك؛ الدمج للمالك | يُحذف مع `tests/test_directive13.py` (أو تُزال تأكيداته) في PR حذف آخر عدّة انتقالية، بعد أن تُستبدل القائمة المرجعية بلقطة حية وتُحذف العدّات المدفوعة؛ قبل ذلك هو إجراء U-4 الجاهز حرفيًا ولا يُحذف |
 | `tests/test_directive12.py` | المنفّذ في PR حذف العدّة نفسه؛ الدمج للمالك | يُحدَّث أو يُحذف في PR حذف `docs/mirror-kits/` نفسه حتى لا يحمر على عدّة محذوفة: تُزال/تُعاد توجيه تأكيدات العدّة وبطاقتي HF، وحارس `continue-on-error` يُعاد توجيهه إلى الـworkflow الحي بعد لصق عدّة M-02 أو يُحذف معها، وما بقي من حراس GATES يبقى أو ينتقل باسمه؛ لا يُترك مشيرًا إلى ملفات محذوفة |
 
 ## قرار مالك معلّق (قسم 2.5) — حسمه توجيه 2026-12-29

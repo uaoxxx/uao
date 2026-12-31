@@ -55,6 +55,7 @@ class RepoSplitInventoryTest(unittest.TestCase):
             "tests/test_directive14.py,"
             "tests/test_directive15.py,"
             "tests/test_directive16.py,"
+            "tests/test_directive17.py,"
             "tests/test_directive_stage3.py,"
             "tests/test_reaudit_r6.py,"
             "tests/test_repo_split_inventory.py")

@@ -85,6 +85,9 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "tests"))
+from _docpaths import docpath, doc_text
 TABLE_DOC = "docs/COMMIT_MAP.md"
 TABLE_START = "<!-- commit-references:start -->"
 TABLE_END = "<!-- commit-references:end -->"
@@ -305,9 +308,21 @@ def check(root=ROOT, docs=None, read=None):
     if docs is None:
         docs = {}
         for rel in tracked_docs(root):
+            if rel.startswith("ext/"):
+                continue
             with open(os.path.join(root, rel),
                       encoding="utf-8") as fh:
                 docs[rel] = fh.read()
+        # Owned documents live in the pinned submodules
+        # (S-FINAL); scan them under their old uao paths.
+        import json as _json
+        with open(os.path.join(root, "ownership.json"),
+                  encoding="utf-8") as fh:
+            owned = _json.load(fh)["files"]
+        for entry in owned:
+            rel = entry["path"]
+            if rel.endswith((".md", ".txt")):
+                docs[rel] = doc_text(rel)
     if TABLE_DOC not in docs:
         return [f"{TABLE_DOC} missing from scanned docs"], {}
     rows, problems = parse_table(docs[TABLE_DOC])

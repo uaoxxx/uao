@@ -1,0 +1,6 @@
+[submodule "ext/uao-doc"]
+	path = ext/uao-doc
+	url = https://github.com/uaoxxx/uao-doc.git
+[submodule "ext/uao-map"]
+	path = ext/uao-map
+	url = https://github.com/uaoxxx/uao-map.git

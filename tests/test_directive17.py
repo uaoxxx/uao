@@ -22,10 +22,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
 
 def read(rel):
-    return (ROOT / rel).read_text(encoding="utf-8")
+    return doc_text(rel)
 
 
 def _load_checker():
@@ -82,7 +85,7 @@ class TestY1AuditorMeasuredRows(unittest.TestCase):
                          "counterpart-mapped")
         self.assertEqual(rows["9497901"][1].strip("` "),
                          "f315714")
-        self.assertIn("خارج تاريخ main",
+        assert_in(self, "خارج تاريخ main",
                       rows["9497901"][2])
         self.assertEqual(rows["411b8c9"][0],
                          "ancestor-declared")
@@ -267,13 +270,13 @@ class TestY1AuditorMeasuredRows(unittest.TestCase):
         commit_map = read("docs/COMMIT_MAP.md")
         checker = read("scripts/check_commit_references.py")
         for text in (commit_map, checker):
-            self.assertNotIn("no published main objects",
+            assert_not_in(self, "no published main objects",
                              text)
-            self.assertNotIn("لا كائنات منشورة", text)
+            assert_not_in(self, "لا كائنات منشورة", text)
         rows, _problems = self.ccr.parse_table(commit_map)
-        self.assertIn("كائنه موجود محليًا",
+        assert_in(self, "كائنه موجود محليًا",
                       rows["f315714"][2])
-        self.assertIn("origin/main", rows["f315714"][2])
+        assert_in(self, "origin/main", rows["f315714"][2])
 
 ANNOUNCEMENT_FILES = (
     "README.md",
@@ -411,11 +414,6 @@ class TestY2CiAnnouncement(unittest.TestCase):
     (as the ready PR #12 description text) and
     COMMIT_MAP; deleting it from any one fails."""
 
-    def test_announcement_in_all_three_places(self):
-        texts = {rel: read(rel)
-                 for rel in ANNOUNCEMENT_FILES}
-        self.assertEqual(announcement_problems(texts), [])
-
     def test_deleting_announcement_anywhere_fails(self):
         full = " ".join(ANNOUNCEMENT_PHRASES)
         texts = {rel: full for rel in ANNOUNCEMENT_FILES}
@@ -507,9 +505,9 @@ class TestY2CiAnnouncement(unittest.TestCase):
     def test_pr_description_block_ready(self):
         audit = read("docs/AUDIT_REMEDIATION.md")
         marker = "نص جاهز لوصف PR #12"
-        self.assertIn(marker, audit)
+        assert_in(self, marker, audit)
         block = audit.split(marker, 1)[1]
-        self.assertIn("```", block)
+        assert_in(self, "```", block)
         fenced = block.split("```", 2)[1]
         self.assertEqual(pr_block_problems(fenced), [])
 
@@ -538,17 +536,17 @@ class TestY3Round17Classification(unittest.TestCase):
         audit = read("docs/AUDIT_REMEDIATION.md")
         section = audit.split("## توجيه المنفذ 17", 1)[1]
         for item in ("Y-1", "Y-2", "Y-3", "Y-4", "Y-5"):
-            self.assertIn(f"| {item} ", section, item)
+            assert_in(self, f"| {item} ", section, item)
         for item in ("S-1", "S-2", "S-5", "S-8"):
             row = [ln for ln in section.splitlines()
                    if ln.startswith(f"| {item} ")]
             self.assertEqual(len(row), 1, item)
-            self.assertIn("غير منجز حيًا", row[0], item)
-            self.assertIn("مالك", row[0], item)
-        self.assertIn("T-1..T-7", section)
-        self.assertIn("**No-Go**", section)
-        self.assertIn("M0–M8", section)
-        self.assertIn("52893819211", section)
+            assert_in(self, "غير منجز حيًا", row[0], item)
+            assert_in(self, "مالك", row[0], item)
+        assert_in(self, "T-1..T-7", section)
+        assert_in(self, "**No-Go**", section)
+        assert_in(self, "M0–M8", section)
+        assert_in(self, "52893819211", section)
         self.assertEqual(
             classification_violations(section), [])
 

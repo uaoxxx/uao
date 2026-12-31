@@ -32,6 +32,22 @@ else
   FAILURES+=("doc-numbers")
 fi
 
+echo "== no duplication (S-FINAL ownership) =="
+if "$PY" scripts/repo_split_inventory.py >/dev/null; then
+  echo "no duplication ok"
+else
+  echo "DUPLICATED owned files in uao"
+  FAILURES+=("no-duplication")
+fi
+
+echo "== roadmap v3 verifier via ext/uao-map =="
+if "$PY" ext/uao-map/roadmap/v3/tools/verify_roadmap_v3.py >/dev/null; then
+  echo "verify_roadmap_v3 ok (exit 0)"
+else
+  echo "verify_roadmap_v3 FAILED (submodules initialised?)"
+  FAILURES+=("verify-roadmap-v3")
+fi
+
 echo "== unit tests =="
 # L-09 (audit ed.6 sec.11): CI ran the suite twice (here, then
 # again under coverage). RELEASE_CHECK_SKIP_UNIT_TESTS=1 is an

@@ -27,6 +27,9 @@ from uaoxxx.kernel import Kernel, default_state_path
 from uaoxxx.shell import ContextPack
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 COMPANY = ContextPack("company", "company", ["company", "mock"],
                       ["echo", "read", "write", "pay", "execute"])
 
@@ -166,7 +169,7 @@ class TestP02AdminRequesterSeparation(unittest.TestCase):
                                            approval_id, deployment_id=k.deployment_id),
                 approval_id=approval_id)
             self.assertEqual(r.status, "denied", op)
-            self.assertIn("P-02", r.reason)
+            assert_in(self, "P-02", r.reason)
             self.assertGreater(len(k.audit.entries), before)
         # Positive control: enrolled alice + attested bob still pays.
         e = effect("pay", resource="r1", cost=5, risk="R3")
@@ -196,22 +199,22 @@ class TestP02AdminRequesterSeparation(unittest.TestCase):
                                        ap.approval_id, deployment_id=k.deployment_id),
             approval_id=ap.approval_id)
         self.assertEqual(r.status, "denied")
-        self.assertIn("P-02", r.reason)
+        assert_in(self, "P-02", r.reason)
 
 
 class TestP03GrantAuditTrail(unittest.TestCase):
     def test_grants_registrations_enrollments_audited(self):
         k, admin_key, *_rest = make_kernel()
         events = [en.event for en in k.audit.entries]
-        self.assertIn("genesis_enrollment", events)
-        self.assertIn("enrollment", events)
+        assert_in(self, "genesis_enrollment", events)
+        assert_in(self, "enrollment", events)
         grants = [en for en in k.audit.entries
                   if en.event == "authority_grant"]
         self.assertTrue(grants)
         detail = grants[0].detail
-        self.assertIn("grant_nonce", detail)
-        self.assertIn("signature_sha256", detail)
-        self.assertNotIn("signature_hex", detail)
+        assert_in(self, "grant_nonce", detail)
+        assert_in(self, "signature_sha256", detail)
+        assert_not_in(self, "signature_hex", detail)
         # register_authority path is audited too.
         auth2 = Authority(uuid.uuid4().hex, "alice", frozenset({"read"}),
                           frozenset(), time.time() + 3600, 10.0, 1, 10,
@@ -219,7 +222,7 @@ class TestP03GrantAuditTrail(unittest.TestCase):
         from uaoxxx.client import sign_authority, mature_capability
         k.register_authority(
             auth2, admin_signature_hex=sign_authority(admin_key, auth2, deployment_id=k.deployment_id))
-        self.assertIn("authority_registered",
+        assert_in(self, "authority_registered",
                       [en.event for en in k.audit.entries])
         self.assertTrue(k.audit.verify()[0])
 
@@ -235,14 +238,14 @@ class TestP04DurableByDefault(unittest.TestCase):
                            "--skip-kernel-lock"])
             self.assertEqual(rc, 0)
             self.assertTrue(os.path.exists(state))
-            self.assertIn('"durable_state": true', out.getvalue())
+            assert_in(self, '"durable_state": true', out.getvalue())
             err = io.StringIO()
             with contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(err):
                 rc = main(["demo", "--ephemeral",
                            "--skip-kernel-lock"])
             self.assertEqual(rc, 0)
-            self.assertIn("--ephemeral", err.getvalue())
+            assert_in(self, "--ephemeral", err.getvalue())
 
     def test_default_state_path_env_and_compose_volume(self):
         old = os.environ.get("UAOXXX_STATE_PATH")
@@ -257,8 +260,8 @@ class TestP04DurableByDefault(unittest.TestCase):
                 os.environ["UAOXXX_STATE_PATH"] = old
         with open(os.path.join(ROOT, "infra", "docker-compose.yml")) as f:
             compose = f.read()
-        self.assertIn("UAOXXX_STATE_PATH", compose)
-        self.assertIn("kernelstate:/var/lib/uaoxxx", compose)
+        assert_in(self, "UAOXXX_STATE_PATH", compose)
+        assert_in(self, "kernelstate:/var/lib/uaoxxx", compose)
 
 
 class TestP05InboxSeeding(unittest.TestCase):
@@ -269,7 +272,7 @@ class TestP05InboxSeeding(unittest.TestCase):
                    "delegate"):
             item = k.inbox._items[f"internal:{op}"]
             self.assertEqual(item.stage, "proposed", op)
-            self.assertNotIn("*", item.capability.resources)
+            assert_not_in(self, "*", item.capability.resources)
         for op in ("echo", "read", "list", "write", "update",
                    "notify", "complete", "embed"):
             item = k.inbox._items[f"internal:{op}"]
@@ -291,7 +294,7 @@ class TestP05InboxSeeding(unittest.TestCase):
                                        ap.approval_id, deployment_id=k.deployment_id),
             approval_id=ap.approval_id)
         self.assertEqual(r.status, "denied")
-        self.assertIn("no activated capability", r.reason)
+        assert_in(self, "no activated capability", r.reason)
         # Admin cannot mature; unattested human cannot mature.
         with self.assertRaises(ValidationError):
             k.mature_capability("internal:pay", admin, resources=["r1"])
@@ -313,7 +316,7 @@ class TestP05InboxSeeding(unittest.TestCase):
                                        ap2.approval_id, deployment_id=k.deployment_id),
             approval_id=ap2.approval_id)
         self.assertEqual(r.status, "executed")
-        self.assertIn("capability_matured",
+        assert_in(self, "capability_matured",
                       [en.event for en in k.audit.entries])
 
 
@@ -330,8 +333,8 @@ class TestP06RegistryReadOnly(unittest.TestCase):
             k.authorities["ea"] = Authority(
                 "ea", "evil", frozenset({"echo"}), frozenset(),
                 time.time() + 3600, 1000.0, 3, 1000, "R3")
-        self.assertNotIn("evil", k.principals)
-        self.assertNotIn("ea", k.authorities)
+        assert_not_in(self, "evil", k.principals)
+        assert_not_in(self, "ea", k.authorities)
         e = effect(principal="evil")
         r = k.gateway.submit(
             evil, None, e, "mock",
@@ -341,10 +344,10 @@ class TestP06RegistryReadOnly(unittest.TestCase):
 
 class TestP07WeightsManifestProvenance(unittest.TestCase):
     def test_status_documents_retrospective_signature_limit(self):
-        with open(os.path.join(ROOT, "STATUS.md")) as f:
+        with open(str(docpath("STATUS.md"))) as f:
             status = f.read()
-        self.assertIn("P-07", status)
-        self.assertIn("بأثر رجعي", status)
+        assert_in(self, "P-07", status)
+        assert_in(self, "بأثر رجعي", status)
 
 
 # R5-1: isolate config/state (anchor key, high-water marks,

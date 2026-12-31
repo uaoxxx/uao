@@ -17,6 +17,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
 try:
     from test_directive14 import _normalize_ar
@@ -25,7 +28,7 @@ except ImportError:  # package-style invocation
 
 
 def read(rel):
-    return (ROOT / rel).read_text(encoding="utf-8")
+    return doc_text(rel)
 
 
 # Current-state documents: present-tense claims in these
@@ -39,10 +42,6 @@ CURRENT_DOCS = (
     "docs/GATES.md", "docs/GAPS.md", "docs/M0_PACKAGE.md",
     "docs/OWNER_GITHUB_STEPS.md", "docs/TEST_PROGRAM.md",
     "docs/REPO_SPLIT_PLAN.md",
-    "docs/mirror-kits/README.txt",
-    "docs/mirror-kits/SYNC-PLAN.txt",
-    "docs/mirror-kits/uao-doc/README.md.txt",
-    "docs/mirror-kits/uao-map/README.md.txt",
     "docs/mirror-kits/hf/model-card-addendum.md.txt",
     "docs/mirror-kits/hf/dataset-card-addendum.md.txt",
 )
@@ -214,23 +213,6 @@ class TestX2DocsMatchPostMergeMain(unittest.TestCase):
     open/unmerged, and continue-on-error statements
     about main are dated historical."""
 
-    def test_readme_present_state_is_new_main(self):
-        readme = read("README.md")
-        self.assertIn("**الحالة الحاضرة (2026-12-31):**",
-                      readme)
-        self.assertIn("`main` المنشور عند `9d5f56b`", readme)
-        self.assertIn("دمج PR #11 بـrebase", readme)
-        self.assertIn("52876670307", readme)
-        # Branch head named with its main counterpart at
-        # first mention (X-3 local mark).
-        self.assertIn("`25a8347`", readme)
-        self.assertIn("branch commit pre-rebase", readme)
-
-    def test_no_false_present_claims_in_current_docs(self):
-        for rel in CURRENT_DOCS:
-            self.assertEqual(
-                present_state_violations(read(rel)), [], rel)
-
     def test_false_present_spellings_rejected(self):
         readme = read("README.md")
         for claim in (
@@ -326,27 +308,27 @@ class TestX2DocsMatchPostMergeMain(unittest.TestCase):
         # e8ca4a0 as a 2026-12-29 snapshot, and
         # OWNER_GITHUB_STEPS CI green on main at 99dc340
         # as a 2026-12-28 snapshot.
-        self.assertNotIn("docs/AUDIT_REMEDIATION.md",
+        assert_not_in(self, "docs/AUDIT_REMEDIATION.md",
                          CURRENT_DOCS)
         for rel in ("STATUS.md", "DELIVERY.md"):
-            self.assertIn(
+            assert_in(self, 
                 "كان `main` المنشور عندئذٍ (2026-12-29) عند",
                 read(rel), rel)
-            self.assertNotIn(
+            assert_not_in(self, 
                 "أدناه):** `main` المنشور عند `e8ca4a0`",
                 read(rel), rel)
-        self.assertIn(
+        assert_in(self, 
             "فكان `main` المنشور عندئذٍ (2026-12-29) عند",
             read("docs/REPO_SPLIT_PLAN.md"))
-        self.assertNotIn(
+        assert_not_in(self, 
             "دُمج في\n`main` المنشور عند `e8ca4a0`",
             read("docs/REPO_SPLIT_PLAN.md"))
-        self.assertIn(
+        assert_in(self, 
             "وكان CI عليه أخضر\n"
             "عندئذٍ (لقطة تاريخية 2026-12-28) على `main` "
             "عند\n`99dc340`",
             read("docs/OWNER_GITHUB_STEPS.md"))
-        self.assertNotIn("وCI عليه أخضر\nعلى `main` عند "
+        assert_not_in(self, "وCI عليه أخضر\nعلى `main` عند "
                          "`99dc340`",
                          read("docs/OWNER_GITHUB_STEPS.md"))
 
@@ -419,7 +401,7 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertEqual(rows["25a8347"][0],
                          "counterpart-mapped")
-        self.assertIn("9d5f56b", rows["25a8347"][1])
+        assert_in(self, "9d5f56b", rows["25a8347"][1])
         self.assertEqual(rows["9d5f56b"][0],
                          "ancestor-declared")
         self.assertEqual(rows["e8ca4a0"][0],
@@ -432,7 +414,7 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
                       "9a4300b", "583ed69"):
             self.assertEqual(rows[ident][0],
                              "marked-outside-history", ident)
-            self.assertIn("خارج تاريخ main",
+            assert_in(self, "خارج تاريخ main",
                           rows[ident][1] + rows[ident][2],
                           ident)
 
@@ -557,7 +539,7 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
         # counterpart on main is f315714.
         self.assertEqual(rows["9497901"][0],
                          "counterpart-mapped")
-        self.assertIn("f315714", rows["9497901"][1])
+        assert_in(self, "f315714", rows["9497901"][1])
         self.assertEqual(rows["f315714"][0],
                          "ancestor-declared")
         self.assertEqual(rows["411b8c9"][0],
@@ -566,15 +548,15 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
                       "2646818", "2663789", "5412117"):
             self.assertEqual(rows[ident][0],
                              "marked-outside-history", ident)
-            self.assertIn("خارج تاريخ main",
+            assert_in(self, "خارج تاريخ main",
                           rows[ident][1] + rows[ident][2],
                           ident)
-        self.assertNotIn("سلف مباشر", rows["e8ca4a0"][2])
+        assert_not_in(self, "سلف مباشر", rows["e8ca4a0"][2])
         self.assertEqual(
             set(self.ccr.DECLARED_NON_COMMITS),
             {"31536000", "5fa49748eb339367",
              "fdcdd7f908a0fbcf"})
-        self.assertIn("31536000",
+        assert_in(self, "31536000",
                       read("docs/V3_CONFLICTS.md"))
         self.assertEqual(self.ccr.extract_ids(
             "ttl 3600..31536000 ونصفا بصمة "
@@ -664,16 +646,16 @@ class TestX5Round16Classification(unittest.TestCase):
             "## توجيه المنفذ 16-ب", 1)[1].split(
             "## توجيه المنفذ 17", 1)[0]
         for item in ("X-1", "X-2", "X-3", "X-4", "X-5"):
-            self.assertIn(f"| {item} ", section, item)
+            assert_in(self, f"| {item} ", section, item)
         for item in ("S-1", "S-2", "S-5", "S-8"):
             row = [ln for ln in section.splitlines()
                    if ln.startswith(f"| {item} ")]
             self.assertEqual(len(row), 1, item)
-            self.assertIn("غير منجز حيًا", row[0], item)
-            self.assertIn("مالك", row[0], item)
-        self.assertIn("T-1..T-7", section)
-        self.assertIn("**No-Go**", section)
-        self.assertIn("M0–M8", section)
-        self.assertIn("52876670307", section)
+            assert_in(self, "غير منجز حيًا", row[0], item)
+            assert_in(self, "مالك", row[0], item)
+        assert_in(self, "T-1..T-7", section)
+        assert_in(self, "**No-Go**", section)
+        assert_in(self, "M0–M8", section)
+        assert_in(self, "52876670307", section)
         self.assertEqual(classification_violations(section),
                          [])

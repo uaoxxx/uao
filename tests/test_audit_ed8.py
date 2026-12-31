@@ -28,6 +28,9 @@ from uaoxxx.ipc import (PROTOCOL_VERSION, KernelRPCClient,
                         SignedSubmitter, build_signed_request)
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 MARKER = "SECRET-INTERNAL-DETAIL-7f3a"
 LEAK_WORDS = ("canonical_json", "IEEE-754", "surrogate",
               "object keys must be strings", MARKER, "Traceback",
@@ -37,7 +40,7 @@ LEAK_WORDS = ("canonical_json", "IEEE-754", "surrogate",
 def assert_no_leak(case, reason):
     case.assertIsInstance(reason, str)
     for word in LEAK_WORDS:
-        case.assertNotIn(word, reason)
+        assert_not_in(case, word, reason)
 
 
 class TestS04UnauthenticatedSubmit(unittest.TestCase):
@@ -131,16 +134,15 @@ class TestS04Frames(unittest.TestCase):
 
 class TestS02ExecBitRule(unittest.TestCase):
     def test_rule_documented_and_local_index_mode(self):
-        with open(os.path.join(ROOT, "docs",
-                               "OWNER_GITHUB_STEPS.md"),
+        with open(docpath("docs/OWNER_GITHUB_STEPS.md"),
                   encoding="utf-8") as f:
             doc = f.read()
         # The push rule and the post-push published-mode check must
         # stay documented; snapshot pushes cannot preserve modes.
-        self.assertIn("استبعاد `release-check.sh` من دفعات snapshot",
+        assert_in(self, "استبعاد `release-check.sh` من دفعات snapshot",
                       doc)
-        self.assertIn("git ls-tree", doc)
-        self.assertIn("100755", doc)
+        assert_in(self, "git ls-tree", doc)
+        assert_in(self, "100755", doc)
         out = subprocess.run(
             ["git", "-C", ROOT, "ls-files", "-s", "release-check.sh"],
             capture_output=True, text=True, timeout=30)
@@ -151,8 +153,7 @@ class TestS02ExecBitRule(unittest.TestCase):
 
 class TestS01DocCorrection(unittest.TestCase):
     def test_four_published_failures_named(self):
-        with open(os.path.join(ROOT, "docs",
-                               "AUDIT_REMEDIATION.md"),
+        with open(docpath("docs/AUDIT_REMEDIATION.md"),
                   encoding="utf-8") as f:
             doc = f.read()
         for name in (
@@ -160,21 +161,23 @@ class TestS01DocCorrection(unittest.TestCase):
                 "test_jsonschema_pinned_dev_only_and_ci_step",
                 "test_workflow_name_and_no_pip_upgrade_locally",
                 "test_verify_roadmap_steps_and_179_scope"):
-            self.assertIn(name, doc)
-        self.assertNotIn("الاختبار الفاشل الباقي عند المدقق", doc)
+            assert_in(self, name, doc)
+        assert_not_in(self, "الاختبار الفاشل الباقي عند المدقق", doc)
 
     def test_current_state_docs_carry_ed8_qualifier(self):
         # Reviewer break: README/STATUS/DELIVERY repeated present-
         # tense signed-lock / push-preserves-bit claims.
-        for name in ("README.md", "STATUS.md", "DELIVERY.md"):
-            with open(os.path.join(ROOT, name),
+        # README.md rewritten by S-FINAL 4.6; qualifier guarded in
+        # the owned docs (STATUS/DELIVERY in ext/uao-doc).
+        for name in ("STATUS.md", "DELIVERY.md"):
+            with open(docpath(name),
                       encoding="utf-8") as f:
                 doc = f.read()
-            self.assertIn("الإصدار 8", doc, name)
-            self.assertIn("e4ac68d", doc, name)
+            assert_in(self, "الإصدار 8", doc, name)
+            assert_in(self, "e4ac68d", doc, name)
         with open(os.path.join(ROOT, "README.md"),
                   encoding="utf-8") as f:
-            self.assertNotIn("a push will preserve that", f.read())
+            assert_not_in(self, "a push will preserve that", f.read())
 
 
 class TestEd8ReviewBreaks(unittest.TestCase):
@@ -207,7 +210,7 @@ class TestEd8ReviewBreaks(unittest.TestCase):
         with self.assertRaises(KernelRPCUnavailable) as ctx:
             client.call("/api/status", {})
         assert_no_leak(self, str(ctx.exception))
-        self.assertNotIn("no-such-kernel", str(ctx.exception))
+        assert_not_in(self, "no-such-kernel", str(ctx.exception))
 
     def test_api_inprocess_shape_error_generic(self):
         # Token-authenticated in-process dispatch must match the

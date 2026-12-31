@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local micro-benchmark. Measures THIS machine, in-process, mock adapter.
 It does NOT measure 10k concurrent agents, SLA, RPO or RTO — those remain
-unverified targets (see METRICS.md).
+unverified targets (see ext/uao-doc/project/METRICS.md).
 F-23/F-44: the kernel here is NON-DURABLE (Kernel() with no
 state_path, direct gateway.submit, no HTTP/IPC/SQLite) -- these
 numbers do NOT represent the official durable serve path, which is

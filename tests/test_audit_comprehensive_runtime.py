@@ -49,6 +49,9 @@ from uaoxxx.shell import ContextPack, MockAdapter
 from uaoxxx.store import GatewayStateStore
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 COMPANY = ContextPack("company", "company", ["company", "mock"],
                       ["echo", "read", "write", "pay", "execute"])
 
@@ -180,7 +183,7 @@ class TestC01Concurrency(unittest.TestCase):
             ok, why = store2.reserve("fp-new", "idem-new", "e-new",
                                      [(A(), 1.0)], time.time())
             self.assertFalse(ok)
-            self.assertIn("max_calls", why)
+            assert_in(self, "max_calls", why)
             store2.close()
 
 
@@ -534,10 +537,10 @@ class TestC03PublishedWeights(unittest.TestCase):
                 pinned_model_key_hex=signer.public_key_hex)
             st = k.status()
             self.assertEqual(st["model_mode"], "weights", st)
-            self.assertIn("pinned key matched", st["model_reason"])
+            assert_in(self, "pinned key matched", st["model_reason"])
             r = submit_echo(k, alice, auth, alice_key)
             self.assertEqual(r.status, "denied", r.reason)
-            self.assertIn("model", r.reason.lower())
+            assert_in(self, "model", r.reason.lower())
             self.assertIsNotNone(r.model_proposal)
             self.assertEqual(r.model_proposal["proposal"], "reject")
             decision = k.learning.decisions[r.decision_id]
@@ -566,26 +569,26 @@ class TestC03PublishedWeights(unittest.TestCase):
                 corrupt,
                 pinned_public_key_hex=signer.public_key_hex)
             self.assertEqual(bundle.mode, "rules")
-            self.assertIn("hash mismatch", bundle.reason)
+            assert_in(self, "hash mismatch", bundle.reason)
         with tempfile.TemporaryDirectory() as d:
             wrong_pin = write_model_dir(d, signer,
                                         pinned_key=ActorKey())
             bundle = load_model_bundle(wrong_pin)
             self.assertEqual(bundle.mode, "rules")
-            self.assertIn("pinned", bundle.reason)
+            assert_in(self, "pinned", bundle.reason)
         with tempfile.TemporaryDirectory() as d:
             bundle = load_model_bundle(os.path.join(d, "nope"))
             self.assertEqual(bundle.mode, "rules")
-            self.assertIn("not found", bundle.reason)
+            assert_in(self, "not found", bundle.reason)
         bundle = load_model_bundle(None)
         self.assertEqual(bundle.mode, "rules")
-        self.assertIn("policy rules", bundle.reason)
+        assert_in(self, "policy rules", bundle.reason)
         # Repo artifacts: whatever is published there, status must
         # declare the mode honestly (weights only if latest exists
         # and verifies).
         repo_bundle = load_model_bundle(
             os.path.join(ROOT, "artifacts", "hf", "model"))
-        self.assertIn(repo_bundle.mode, ("weights", "rules"))
+        assert_in(self, repo_bundle.mode, ("weights", "rules"))
         self.assertTrue(repo_bundle.reason)
 
     def test_outcome_failures_create_audited_evolution_proposal(self):
@@ -692,7 +695,7 @@ class TestH02KernelLockBoot(unittest.TestCase):
             self.assertFalse(
                 k.status()["kernel_lock_signature_verified"])
             self.assertTrue(k.status()["kernel_lock_skipped"])
-            self.assertIn("kernel_lock_warning", k.status())
+            assert_in(self, "kernel_lock_warning", k.status())
             k.close()
             # A fingerprint-correct but UNSIGNED lock now refuses
             # official boot too (owner signature required).
@@ -801,7 +804,7 @@ class TestMediumLowItems(unittest.TestCase):
         k.learning.activate(tighten.record_id)
         r = submit_echo(k, alice, auth, alice_key)
         self.assertEqual(r.status, "denied")
-        self.assertIn("approval required", r.reason)
+        assert_in(self, "approval required", r.reason)
         relax = k.learning.observe(
             "approval", "echo guard too strict", "relax echo guard",
             "L1", "relax_derived_guard", operation="echo",
@@ -828,7 +831,7 @@ class TestMediumLowItems(unittest.TestCase):
             signature_hex=sign_request(alice_key, e, "mock",
                                        deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")
-        self.assertIn("approval required", r.reason)
+        assert_in(self, "approval required", r.reason)
 
     def test_m13_delegation_over_transport(self):
         k, admin_key, alice_key, _bk, alice, _bob, auth = make_kernel()
@@ -891,8 +894,7 @@ class TestMediumLowItems(unittest.TestCase):
                 "release-check.sh is 100755 in the git index but "
                 "not executable in this checkout")
         official = [os.path.join(ROOT, "README.md"),
-                    os.path.join(ROOT, "docs",
-                                 "OWNER_GITHUB_STEPS.md")]
+                    str(docpath("docs/OWNER_GITHUB_STEPS.md"))]
         workflows = os.path.join(ROOT, ".github", "workflows")
         if os.path.isdir(workflows):
             official += [os.path.join(workflows, name)
@@ -913,7 +915,7 @@ class TestMediumLowItems(unittest.TestCase):
                 "./release-check.sh directly; official invocations "
                 "must use `bash release-check.sh` so the published "
                 "100644 snapshot works (R4-3)")
-        self.assertIn("bash release-check.sh", readme,
+        assert_in(self, "bash release-check.sh", readme,
                       "README must document bash release-check.sh")
         with open(os.path.join(ROOT, "requirements.txt"),
                   encoding="utf-8") as f:
@@ -926,7 +928,7 @@ class TestMediumLowItems(unittest.TestCase):
         for marker in ("0. Capacity", "1. Authenticate",
                        "5. Capability inbox", "8. Approval validation",
                        "9. Atomic reservation", "11. Evidence"):
-            self.assertIn(marker, gw.__doc__)
+            assert_in(self, marker, gw.__doc__)
 
     def test_l06_l07_grant_bounds(self):
         k, admin_key, _alk, _bk, alice, _bob, _auth = make_kernel()

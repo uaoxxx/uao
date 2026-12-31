@@ -35,6 +35,9 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "tests"))
+from _docpaths import docpath, doc_text
 sys.path.insert(0, str(ROOT / "src"))
 
 # --- implementer formula repeating policy rules (label source;
@@ -304,7 +307,7 @@ def run_ipc(n=2000):
 def main():
     cases = generate_cases()
     # Golden-set draft: first 1000 shuffled cases, labels by oracle.
-    golden_dir = ROOT / "docs" / "golden"
+    golden_dir = docpath("docs/golden/gs-v1.0-draft.jsonl").parent
     golden_dir.mkdir(parents=True, exist_ok=True)
     draft = cases[:1000]
     with open(golden_dir / "gs-v1.0-draft.jsonl", "w",
@@ -349,7 +352,7 @@ def main():
         "ipc": run_ipc(),
         "golden_draft_sha256": digest,
     }
-    out = ROOT / "docs" / "measurements" / "stage3-measurements.json"
+    out = docpath("docs/measurements/stage3-measurements.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))

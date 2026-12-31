@@ -22,6 +22,9 @@ from uaoxxx.kernel import Kernel
 from uaoxxx.policy import OPERATION_MIN_COST
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
 
 def submit(k, alice, auth, key, e, adapter="mock"):
@@ -300,11 +303,13 @@ class TestGenesisDocsN08N15(ApiCase):
         self.assertIsNone(k.admin_principal_id)
 
     def test_genesis_variable_documented(self):
-        for rel in ("README.md", "SECURITY.md", "DELIVERY.md",
+        # README.md rewritten by S-FINAL 4.6; genesis variable is
+        # documented in the owned docs and infra compose file.
+        for rel in ("SECURITY.md", "DELIVERY.md",
                     os.path.join("infra", "docker-compose.yml"),
                     os.path.join("infra", "README.md")):
-            with open(os.path.join(ROOT, rel)) as f:
-                self.assertIn("UAOXXX_GENESIS_PUBLIC_KEY_HEX",
+            with open(docpath(rel)) as f:
+                assert_in(self, "UAOXXX_GENESIS_PUBLIC_KEY_HEX",
                               f.read(), rel)
 
 
@@ -410,7 +415,7 @@ class TestBundleFingerprintsN05N10N14(unittest.TestCase):
                      "candidate": "candidate-0001"},
                     "candidate-0001", out_root=d,
                     signing_key_path=key)
-            self.assertIn("not the pinned", str(ctx.exception))
+            assert_in(self, "not the pinned", str(ctx.exception))
 
 
 class TestReleaseCheckN13(unittest.TestCase):
@@ -419,9 +424,9 @@ class TestReleaseCheckN13(unittest.TestCase):
             script = f.read()
         # Failures are collected, demo+benchmark still run, and the
         # owner-signature failure is distinguished in the output.
-        self.assertIn("FAILURES", script)
-        self.assertIn("benchmark", script)
-        self.assertIn("owner signature", script)
+        assert_in(self, "FAILURES", script)
+        assert_in(self, "benchmark", script)
+        assert_in(self, "owner signature", script)
 
 
 try:

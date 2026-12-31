@@ -25,9 +25,14 @@ either, those markers are left untouched and reported as skipped --
 never silently filled with a stale or invented value.
 
 Usage:
-  python scripts/update_doc_numbers.py                 # update in place
-  python scripts/update_doc_numbers.py --run-coverage  # + coverage keys
   python scripts/update_doc_numbers.py --check         # exit 1 if stale
+
+S-FINAL 4.4-d: the tagged docs live in uao-doc (ext/uao-doc).
+This script is --check ONLY against the pinned copy; write mode
+is refused, because writing into ext/ from a uao change would
+edit another repo's files inside this repo's PR.  To change a
+number: PR in uao-doc updating the marker, merge, then raise
+the submodule pin in a uao PR.
 """
 from __future__ import annotations
 
@@ -41,6 +46,9 @@ import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "tests"))
+from _docpaths import docpath, doc_text
 DOC_FILES = [
     "STATUS.md",
     "DELIVERY.md",
@@ -112,6 +120,14 @@ def main() -> int:
                     help="read statements/coverage_pct from this "
                          "`coverage json` report instead of running it")
     args = ap.parse_args()
+    if not args.check:
+        print("refused: update_doc_numbers is --check only "
+              "since S-FINAL; the tagged docs are owned by "
+              "uao-doc (ext/uao-doc) and are never written "
+              "from uao. Update the marker in a uao-doc PR, "
+              "merge it, then raise the pin here.",
+              file=sys.stderr)
+        return 2
 
     modules, lines = src_stats()
     values = {
@@ -125,7 +141,7 @@ def main() -> int:
 
     stale, skipped, updated = [], [], []
     for rel in DOC_FILES:
-        path = os.path.join(ROOT, rel)
+        path = docpath(rel)  # pinned ext/uao-doc copy (S-FINAL 4.4-d)
         text = open(path, encoding="utf-8").read()
 
         def repl(match: re.Match) -> str:
@@ -146,7 +162,8 @@ def main() -> int:
     print(json.dumps({"values": values, "stale": stale,
                       "skipped": skipped}, ensure_ascii=False, indent=2))
     if args.check and stale:
-        print("STALE doc numbers; run scripts/update_doc_numbers.py",
+        print("STALE doc numbers; update the marker in a "
+              "uao-doc PR, merge, then raise the ext/uao-doc pin",
               file=sys.stderr)
         return 1
     return 0

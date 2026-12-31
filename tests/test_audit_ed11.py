@@ -8,6 +8,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 sys.path.insert(0, str(ROOT / "src"))
 
 from uaoxxx.cli import token_strength_ok  # noqa: E402
@@ -31,32 +34,31 @@ class TestW05Stage4Token(unittest.TestCase):
 
     def test_no_hardcoded_token_literal_in_script(self):
         src = (ROOT / "scripts" / "measure_stage4.py").read_text()
-        self.assertNotIn("stage4-measure-token", src)
-        self.assertIn("secrets.token_urlsafe", src)
+        assert_not_in(self, "stage4-measure-token", src)
+        assert_in(self, "secrets.token_urlsafe", src)
 
 
 class TestW06GatesTail(unittest.TestCase):
     def test_gates_shows_max_beside_p95_from_measurement_file(self):
-        meas = json.loads((ROOT / "docs" / "measurements" /
-                           "stage4-measurements.json").read_text())
-        gates = (ROOT / "docs/GATES.md").read_text()
+        meas = json.loads(docpath("docs/measurements/stage4-measurements.json").read_text())
+        gates = (docpath("docs/GATES.md")).read_text()
         for section in ("sequential", "concurrent"):
             lat = meas["serve_ipc"][section]["latency_ms"]
-            self.assertIn(f"max {lat['max']}ms", gates, section)
-            self.assertIn(f"{lat['p95']}ms", gates, section)
+            assert_in(self, f"max {lat['max']}ms", gates, section)
+            assert_in(self, f"{lat['p95']}ms", gates, section)
         # Published throughput is one machine's measurement, not a floor.
-        self.assertIn("ليست حدًا أدنى", gates)
-        self.assertIn("عتاد آخر", gates)
+        assert_in(self, "ليست حدًا أدنى", gates)
+        assert_in(self, "عتاد آخر", gates)
 
 
 class TestW01WorkflowPushed(unittest.TestCase):
     def test_owner_steps_say_workflow_pushed_as_ci(self):
-        doc = (ROOT / "docs/OWNER_GITHUB_STEPS.md").read_text()
-        self.assertNotIn("معلّق الآن: دفع `.github/workflows/training.yml`", doc)
-        self.assertIn("411b8c9", doc)
-        self.assertIn("مدفوع باسم `ci`", doc)
+        doc = (docpath("docs/OWNER_GITHUB_STEPS.md")).read_text()
+        assert_not_in(self, "معلّق الآن: دفع `.github/workflows/training.yml`", doc)
+        assert_in(self, "411b8c9", doc)
+        assert_in(self, "مدفوع باسم `ci`", doc)
         # Only the local delta still needs owner workflow permission.
-        self.assertIn("صلاحية `workflows` عند المالك", doc)
+        assert_in(self, "صلاحية `workflows` عند المالك", doc)
 
 
 class TestW04PublishedHead(unittest.TestCase):
@@ -64,12 +66,14 @@ class TestW04PublishedHead(unittest.TestCase):
         # Literal paths (audit __31 DP-03): this file is a
         # reader of these docs and the repo-split inventory
         # must say so.
-        for name in ("STATUS.md", "DELIVERY.md", "README.md",
+        # README.md rewritten by S-FINAL 4.6 carries no SHA; the
+        # pinned-head claim is guarded in the owned docs only.
+        for name in ("STATUS.md", "DELIVERY.md",
                      "docs/OWNER_GITHUB_STEPS.md"):
-            doc = (ROOT / name).read_text()
-            self.assertIn("99dc340", doc, name)
-            self.assertNotIn("الرأس المنشور `ec23b66`", doc, name)
-            self.assertNotIn("الرأس المنشور\n> `ec23b66`", doc, name)
+            doc = doc_text(name)
+            assert_in(self, "99dc340", doc, name)
+            assert_not_in(self, "الرأس المنشور `ec23b66`", doc, name)
+            assert_not_in(self, "الرأس المنشور\n> `ec23b66`", doc, name)
         # Reviewer residual (W-01/W-04): negate the stale
         # present-tense claims themselves, not only assert the new
         # head is mentioned somewhere.  Historical snapshots must
@@ -90,39 +94,39 @@ class TestW04PublishedHead(unittest.TestCase):
         sig_present = (ROOT / "kernel.lock.sig").exists()
         for name in ("STATUS.md", "DELIVERY.md",
                      "SECURITY.md"):
-            doc = (ROOT / name).read_text()
+            doc = doc_text(name)
             flat = re.sub(r"\s+", " ", doc)
             for phrase in stale:
-                self.assertNotIn(phrase, flat,
+                assert_not_in(self, phrase, flat,
                                  f"{name}: stale claim {phrase!r}")
             if not sig_present:
                 # Fact computed from the tree: this branch has no
                 # signature file, so each document must say the
                 # branch lock is without a valid signature rather
                 # than implying the owner signature covers it.
-                self.assertIn("بلا توقيع صالح", flat, name)
+                assert_in(self, "بلا توقيع صالح", flat, name)
 
 
 class TestW02LockCoverageLimit(unittest.TestCase):
     def test_security_declares_lock_excludes_deps_and_training(self):
         lock = json.loads((ROOT / "kernel.lock").read_text())
         for name in ("requirements.txt", "pyproject.toml"):
-            self.assertNotIn(name, lock["files"])
+            assert_not_in(self, name, lock["files"])
         self.assertFalse(any(f.startswith("training")
                              for f in lock["files"]))
-        sec = (ROOT / "SECURITY.md").read_text()
+        sec = (docpath("SECURITY.md")).read_text()
         for phrase in ("W-02", "requirements.txt", "pyproject.toml",
                        "training/", "verify-lock"):
-            self.assertIn(phrase, sec, phrase)
-        self.assertIn("لا تغطي", sec)
+            assert_in(self, phrase, sec, phrase)
+        assert_in(self, "لا تغطي", sec)
 
 
 class TestM03AnchorProofField(unittest.TestCase):
     def test_generator_names_self_attestation_not_verified(self):
         src = (ROOT / "training" / "pipeline.py").read_text()
-        self.assertIn('"self_verified": ok', src)
-        self.assertNotIn('"verified": ok', src)
-        self.assertIn('"verified_scope": '
+        assert_in(self, '"self_verified": ok', src)
+        assert_not_in(self, '"verified": ok', src)
+        assert_in(self, '"verified_scope": '
                       '"self_attestation_local_anchor_only"', src)
         # Reviewer residual: check the emitted VALUES, not mere text
         # presence -- flipping externally_verifiable to True, or
@@ -142,7 +146,7 @@ class TestM03AnchorProofField(unittest.TestCase):
                               proof_dicts[0].values):
             self.assertIsInstance(key, ast.Constant)
             fields[key.value] = value
-        self.assertIn("externally_verifiable", fields)
+        assert_in(self, "externally_verifiable", fields)
         ext = fields["externally_verifiable"]
         self.assertIsInstance(ext, ast.Constant)
         self.assertIs(ext.value, False,
@@ -151,18 +155,18 @@ class TestM03AnchorProofField(unittest.TestCase):
         self.assertIsInstance(scope, ast.Constant)
         self.assertEqual(scope.value,
                          "self_attestation_local_anchor_only")
-        self.assertNotIn("external_" + "verification", fields)
-        self.assertNotIn("verified", fields)
+        assert_not_in(self, "external_" + "verification", fields)
+        assert_not_in(self, "verified", fields)
         # No present-tense external-verification claim survives in
         # the generator, its verifier docstring, or the T-06 test.
-        self.assertNotIn("External anchor " + "verification", src)
-        self.assertNotIn("anyone can verify", src)
-        self.assertNotIn("verify length/head/integrity "
+        assert_not_in(self, "External anchor " + "verification", src)
+        assert_not_in(self, "anyone can verify", src)
+        assert_not_in(self, "verify length/head/integrity "
                          + "externally", src)
         t06 = (ROOT / "tests" / "test_audit_training.py").read_text()
-        self.assertNotIn("test_anchor_proof_externally_"
+        assert_not_in(self, "test_anchor_proof_externally_"
                          + "verifiable", t06)
-        self.assertNotIn("externally verifiable " + "anchor", t06)
+        assert_not_in(self, "externally verifiable " + "anchor", t06)
 
 
 class TestL09CiSuiteOnce(unittest.TestCase):
@@ -208,8 +212,8 @@ class TestL09CiSuiteOnce(unittest.TestCase):
         wf = (ROOT / ".github" / "workflows" /
               "training.yml").read_text()
         rc = (ROOT / "release-check.sh").read_text()
-        self.assertIn("unit tests SKIPPED", rc)
-        self.assertIn("not a pass", rc)
+        assert_in(self, "unit tests SKIPPED", rc)
+        assert_in(self, "not a pass", rc)
         # Reviewer residual: the coverage step must exist and run
         # the FULL suite by discovery; shrinking it to one file
         # survived the old guard.  The suite runs exactly once in
@@ -262,7 +266,7 @@ class TestL09CiSuiteOnce(unittest.TestCase):
                 f"{markers} in .github/workflows/training.yml "
                 "(published pre-paste state); assertion runs at "
                 "full strength once any marker is present")
-        self.assertIn('RELEASE_CHECK_SKIP_UNIT_TESTS: "1"', wf)
+        assert_in(self, 'RELEASE_CHECK_SKIP_UNIT_TESTS: "1"', wf)
 
 
 if __name__ == "__main__":

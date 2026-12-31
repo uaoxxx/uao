@@ -31,6 +31,9 @@ from uaoxxx.kernel import Kernel, official_kernel
 from uaoxxx.shell import Adapter, ContextPack, egress_guard
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
 
 class _CountingServer:
@@ -145,7 +148,7 @@ class TestEgressReviewerAttacks(unittest.TestCase):
                 signature_hex=signed(key, e,
                                      deployment_id=k.deployment_id))
             self.assertEqual(r.status, "unknown_outcome", r)
-            self.assertIn("egress", r.reason.lower())
+            assert_in(self, "egress", r.reason.lower())
             time.sleep(0.2)
             self.assertEqual(evil.hits, [])
 
@@ -177,7 +180,7 @@ class TestQuorumIdentityStage4(unittest.TestCase):
                             ActorKey().public_key_hex)
             with self.assertRaises(ValidationError, msg=kind):
                 enroll_principal(k, admin_key, bot)
-            self.assertNotIn(f"bot-{kind}", k.principals)
+            assert_not_in(self, f"bot-{kind}", k.principals)
         # With an attested operator the same agent enrolls.
         from uaoxxx.client import build_enroll_payload
         alice = Principal("alice", "agent", "human-alice",
@@ -190,7 +193,7 @@ class TestQuorumIdentityStage4(unittest.TestCase):
             enrollment_signature_hex=payload[
                 "enrollment_signature_hex"],
             identity_ceremony=payload["identity_ceremony"])
-        self.assertIn("alice", k.principals)
+        assert_in(self, "alice", k.principals)
         # Development mode is declared single-admin: unchanged.
         dev = Kernel()
         dev_admin = ActorKey()
@@ -199,7 +202,7 @@ class TestQuorumIdentityStage4(unittest.TestCase):
             dev_admin.public_key_hex), genesis=True)
         enroll_principal(dev, dev_admin, Principal(
             "bot", "agent", None, ActorKey().public_key_hex))
-        self.assertIn("bot", dev.principals)
+        assert_in(self, "bot", dev.principals)
 
     def test_admin_registrar_separation(self):
         regs = _registrars()
@@ -281,7 +284,7 @@ class TestQuorumIdentityStage4(unittest.TestCase):
                 ephemeral=True, skip_kernel_lock=True, model_dir="",
                 identity_registrars=rows,
                 identity_threshold=3)
-        self.assertIn("duplicate identity registrar human",
+        assert_in(self, "duplicate identity registrar human",
                       str(cm.exception))
         # Same human under a spelling variant cannot register a
         # second human principal (SoD identity is canonical).
@@ -561,11 +564,11 @@ class TestMeasurementsStage4(unittest.TestCase):
         self.assertGreater(
             len({tuple(c["authority_operations"]) for c in low}), 1)
         # The wrong statistical-confidence note is gone.
-        with open(os.path.join(ROOT, "docs/GATES.md"),
+        with open(str(docpath("docs/GATES.md")),
                   encoding="utf-8") as f:
             gates = f.read()
-        self.assertNotIn("قاعدة الثلاثة", gates)
-        self.assertIn("لا ادعاء ثقة إحصائية", gates)
+        assert_not_in(self, "قاعدة الثلاثة", gates)
+        assert_in(self, "لا ادعاء ثقة إحصائية", gates)
 
 
 class TestD3FeatureParity(unittest.TestCase):
@@ -575,7 +578,7 @@ class TestD3FeatureParity(unittest.TestCase):
         records = generate(n=200)
         self.assertEqual(len(records), 200)
         for r in records:
-            self.assertIn("compute_model_features",
+            assert_in(self, "compute_model_features",
                           r["feature_source"])
         # Gateway-semantics spot checks the stage-3 generator
         # violated: headroom is binary, delegation_valid is not
@@ -593,7 +596,7 @@ class TestD3FeatureParity(unittest.TestCase):
         # a vector directly and compare shape/keys.
         import inspect
         from uaoxxx.gateway import ToolGateway
-        self.assertIn("compute_model_features",
+        assert_in(self, "compute_model_features",
                       inspect.getsource(ToolGateway._model_features))
         self.assertTrue(callable(compute_model_features))
 
@@ -602,14 +605,14 @@ class TestD3FeatureParity(unittest.TestCase):
                 ROOT, "artifacts/stage3/stage3_report.json"),
                 encoding="utf-8") as f:
             report = json.load(f)
-        self.assertIn("compute_model_features",
+        assert_in(self, "compute_model_features",
                       report["feature_source"])
         self.assertTrue(report["activation_blockers"])
-        self.assertIn("adapted_decisive_conjunction",
+        assert_in(self, "adapted_decisive_conjunction",
                       report["hand_rules_held_out"])
-        self.assertIn("legacy_h10", report["hand_rules_held_out"])
+        assert_in(self, "legacy_h10", report["hand_rules_held_out"])
         for model in report["models"].values():
-            self.assertIn("balanced_delta_vs_adapted_hand_rule",
+            assert_in(self, "balanced_delta_vs_adapted_hand_rule",
                           model)
         self.assertEqual(report["status"],
                          "candidate_only_not_activated_no_latest_"

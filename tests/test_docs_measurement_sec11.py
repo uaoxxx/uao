@@ -25,6 +25,9 @@ import unittest
 from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(__file__))
@@ -32,8 +35,7 @@ from _isolation import setUpModule, tearDownModule  # noqa: F401,E402
 
 
 def read(rel):
-    with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
-        return fh.read()
+    return doc_text(rel)
 
 
 def near(text, anchor, *needles, radius=400):
@@ -77,7 +79,7 @@ class TestCliEntryPaths(unittest.TestCase):
             lock = os.path.join(tmp, "kernel.lock")
             rc, out, err = run_cli(["kernel-lock", lock])
             self.assertEqual(rc, 0)
-            self.assertIn("غير موقّع", err)  # unsigned warning
+            assert_in(self, "غير موقّع", err)  # unsigned warning
             self.assertTrue(os.path.exists(lock))
             self.assertFalse(os.path.exists(lock + ".sig"))
             rc, out, _ = run_cli(["verify-lock", lock])
@@ -110,7 +112,7 @@ class TestCliEntryPaths(unittest.TestCase):
                 ["sign-lock", lock, "--key",
                  os.path.join(tmp, "no-such-key.pem")])
             self.assertEqual(rc, 1)
-            self.assertIn("refusing to sign", err)
+            assert_in(self, "refusing to sign", err)
             self.assertFalse(os.path.exists(lock + ".sig"))
 
     def test_status_ephemeral_skip_lock_declares_both(self):
@@ -121,7 +123,7 @@ class TestCliEntryPaths(unittest.TestCase):
         status = json.loads(out)
         self.assertFalse(status["durable_state"])
         self.assertTrue(status["kernel_lock_skipped"])
-        self.assertIn("--skip-kernel-lock", err)
+        assert_in(self, "--skip-kernel-lock", err)
 
     def test_status_unsigned_lock_refuses_official_boot(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -143,21 +145,21 @@ class TestCliEntryPaths(unittest.TestCase):
     def test_serve_refuses_without_token(self):
         rc, _, err = run_cli(["serve", "--ephemeral"])
         self.assertEqual(rc, 2)
-        self.assertIn("refusing to serve", err)
+        assert_in(self, "refusing to serve", err)
 
     def test_serve_refuses_short_token(self):
         rc, _, err = run_cli(
             ["serve", "--ephemeral"],
             env={"UAOXXX_API_TOKEN": "short"})
         self.assertEqual(rc, 2)
-        self.assertIn("refusing to serve", err)
+        assert_in(self, "refusing to serve", err)
 
     def test_serve_refuses_non_loopback_without_ack(self):
         rc, _, err = run_cli(
             ["serve", "--ephemeral", "--host", "0.0.0.0"],
             env={"UAOXXX_API_TOKEN": secrets.token_urlsafe(32)})
         self.assertEqual(rc, 2)
-        self.assertIn("non-loopback", err)
+        assert_in(self, "non-loopback", err)
 
     def test_kernel_process_refuses_without_rpc_secret(self):
         # Ed.7 R-11: secret comes from stdin, never the env; an
@@ -168,7 +170,7 @@ class TestCliEntryPaths(unittest.TestCase):
                  "--ephemeral", "--skip-kernel-lock", "--no-model",
                  "--identity-dev-mode"])
         self.assertEqual(rc, 2)
-        self.assertIn("internal to serve", err)
+        assert_in(self, "internal to serve", err)
 
 
 class TestWorkflowDocsMatchTree(unittest.TestCase):
@@ -180,8 +182,8 @@ class TestWorkflowDocsMatchTree(unittest.TestCase):
         cls.workflow = read(".github/workflows/training.yml")
 
     def test_workflow_name_and_no_pip_upgrade_locally(self):
-        self.assertIn("\nname: ci\n", "\n" + self.workflow)
-        self.assertNotIn("pip install --upgrade pip", self.workflow)
+        assert_in(self, "\nname: ci\n", "\n" + self.workflow)
+        assert_not_in(self, "pip install --upgrade pip", self.workflow)
         # CHANGELOG must scope that claim to the local file (L-01).
         changelog = read("CHANGELOG.md")
         # L-01 negation/proximity: the correction itself must
@@ -193,9 +195,9 @@ class TestWorkflowDocsMatchTree(unittest.TestCase):
             "L-01 correction lost its local-only negation")
 
     def test_workflow_does_not_read_hf_token_secret(self):
-        self.assertNotIn("secrets.HF_TOKEN", self.workflow)
+        assert_not_in(self, "secrets.HF_TOKEN", self.workflow)
         progress = read("PROGRESS.md")
-        self.assertIn("تصحيح L-03", progress)
+        assert_in(self, "تصحيح L-03", progress)
 
     def test_pubkey_injection_documented_as_open(self):
         # L-08 is still present in the local workflow (pushing
@@ -203,14 +205,16 @@ class TestWorkflowDocsMatchTree(unittest.TestCase):
         # with the exact replacement, not claim it fixed.
         injected = "${{ vars.KERNEL_LOCK_PUBKEY }}" in self.workflow
         steps = read("docs/OWNER_GITHUB_STEPS.md")
-        self.assertIn("L-08", steps)
-        self.assertIn("UAOXXX_PINNED_KERNEL_KEY_HEX", steps)
+        assert_in(self, "L-08", steps)
+        assert_in(self, "UAOXXX_PINNED_KERNEL_KEY_HEX", steps)
         if injected:
-            self.assertIn("مفتوحة على المنشور", steps)
+            assert_in(self, "مفتوحة على المنشور", steps)
 
     def test_verify_roadmap_steps_and_179_scope(self):
-        self.assertIn("scripts/verify_roadmap.py", self.workflow)
-        self.assertIn("scripts/verify_roadmap_v3.py", self.workflow)
+        assert_in(self, "scripts/verify_roadmap.py", self.workflow)
+        assert_in(self, "ext/uao-map/roadmap/v3/tools/verify_roadmap_v3.py",
+                      self.workflow)
+        assert_not_in(self, "M0 UNMET - expected failure", self.workflow)
         for rel in ("docs/ROADMAP.md", "docs/GATES.md", "STATUS.md",
                     "PROGRESS.md", "DELIVERY.md"):
             text = read(rel)
@@ -222,7 +226,7 @@ class TestWorkflowDocsMatchTree(unittest.TestCase):
                     f"{rel}: 179 claim without package scope: "
                     f"{window!r}")
         gates = read("docs/GATES.md")
-        self.assertIn("غير مستوفى (N-05)", gates)
+        assert_in(self, "غير مستوفى (N-05)", gates)
 
 
 class TestMeasurementHonesty(unittest.TestCase):
@@ -230,10 +234,10 @@ class TestMeasurementHonesty(unittest.TestCase):
 
     def test_label_source_is_implementer_formula(self):
         report = json.loads(read("artifacts/stage3/stage3_report.json"))
-        self.assertIn("implementer formula", report["label_source"])
+        assert_in(self, "implementer formula", report["label_source"])
         self.assertNotEqual(report["label_source"],
                             "scripts/measure_stage3.py")
-        self.assertIn("not separate ground truth",
+        assert_in(self, "not separate ground truth",
                       report["label_source"])
 
     def test_no_independent_truth_claim_in_gates(self):
@@ -275,7 +279,7 @@ class TestMeasurementHonesty(unittest.TestCase):
                     r"9\.645|133\.7|232\.5|46\.686", text):
                 window = text[max(0, match.start() - 300):
                               match.end() + 300]
-                self.assertIn(
+                assert_in(self, 
                     "skip-kernel-lock", window,
                     f"{rel}:{text[:match.start()].count(chr(10)) + 1} "
                     f"quotes {match.group()} without the N-16 "
@@ -283,8 +287,8 @@ class TestMeasurementHonesty(unittest.TestCase):
 
     def test_stale_throughput_numbers_not_current(self):
         gaps = read("docs/GAPS.md")
-        self.assertNotIn("~127/ث", gaps)
-        self.assertIn("133.7/ث", gaps)
+        assert_not_in(self, "~127/ث", gaps)
+        assert_in(self, "133.7/ث", gaps)
         adr = read("docs/adr/ADR-001.md")
         # N-12 negation/proximity: v3 option named as v3's, and
         # Python negated next to its own mention.
@@ -300,8 +304,8 @@ class TestMeasurementHonesty(unittest.TestCase):
         row = [ln for ln in roadmap.splitlines()
                if ln.startswith("| 3 |")]
         self.assertEqual(len(row), 1)
-        self.assertIn("غير منفّذة بمعنى v3", row[0])
-        self.assertNotIn("**منفّذة محليًا**", row[0])
+        assert_in(self, "غير منفّذة بمعنى v3", row[0])
+        assert_not_in(self, "**منفّذة محليًا**", row[0])
 
     def test_m1_missing_items_listed(self):
         # N-09 negation/proximity: each item must sit next to an
@@ -333,21 +337,21 @@ class TestMeasurementHonesty(unittest.TestCase):
     def test_sybil_test_exists_by_true_name(self):
         # N-02: the v3-definition test, not the old 100/100 claim.
         stage2 = read("tests/test_directive_stage2.py")
-        self.assertIn(
+        assert_in(self, 
             "def test_sybil_same_human_second_key_refused_"
             "approval_and_inbox", stage2)
         gates = read("docs/GATES.md")
-        self.assertIn("لم يقس تعريف v3", gates)
+        assert_in(self, "لم يقس تعريف v3", gates)
 
 
     def test_coverage_gate_absent_and_negated(self):
-        # N-14, updated audit __25 M-05: the LOCAL workflow now
-        # gates coverage at a floor (--fail-under=70, below the
-        # measured ~80% total; a regression gate, not a quality
-        # claim, weak units stay weak).  The published workflow
-        # still has no gate until the owner pushes .github, and
-        # the docs must say exactly that next to the N-14 tag.
-        self.assertNotIn("--fail-under", read("release-check.sh"))
+        # N-14, updated audit __25 M-05, raised S-FINAL 7.7:
+        # the workflow gates coverage at --fail-under=80 (the
+        # directive floor; measured total ~80%, weak units stay
+        # weak).  Docs mentioning --fail-under=70 describe the
+        # historical published c04a5b7 workflow, dated as such
+        # next to the N-14 tag; they are not the current gate.
+        assert_not_in(self, "--fail-under", read("release-check.sh"))
         self.assertTrue(
             near(read("docs/GATES.md"), "N-14", "محليًا",
                  "fail-under=70", "المنشور"),
@@ -378,7 +382,7 @@ class TestMeasurementHonesty(unittest.TestCase):
                 f"{markers} in .github/workflows/training.yml "
                 "(published pre-paste state); assertion runs at "
                 "full strength once any marker is present")
-        self.assertIn("--fail-under=70", wf)
+        assert_in(self, "--fail-under=80", wf)
 
     def test_n13_row_and_98_historical(self):
         # Reviewer break: sec.11 docs table skipped N-13, and
@@ -387,7 +391,7 @@ class TestMeasurementHonesty(unittest.TestCase):
         sec11 = remediation.split(
             "الإصدار 6 القسم 11 — مجموعة الوثائق", 1)[1].split(
             "الإصدار 6 القسم 11 — مجموعة الأمن", 1)[0]
-        self.assertIn("| N-13 |", sec11)
+        assert_in(self, "| N-13 |", sec11)
         self.assertTrue(
             near(read("STATUS.md"), "98 passed", "تاريخية",
                  radius=120),
@@ -406,12 +410,12 @@ class TestDisclosedUnwiredComponents(unittest.TestCase):
                     consumers.append(name)
         gaps = read("docs/GAPS.md")
         if not consumers:
-            self.assertIn("DomainPack", gaps)
-            self.assertIn("M-02", gaps)
+            assert_in(self, "DomainPack", gaps)
+            assert_in(self, "M-02", gaps)
 
     def test_mcp_adapter_is_mock_and_disclosed(self):
         shell = read("src/uaoxxx/shell.py")
-        self.assertIn("class McpAdapter(MockAdapter)", shell)
+        assert_in(self, "class McpAdapter(MockAdapter)", shell)
         # I-05 negation/proximity: tag next to mock/no-protocol.
         for rel in ("docs/GAPS.md", "docs/DESIGN_SHELL.md"):
             self.assertTrue(
@@ -437,21 +441,21 @@ class TestDisclosedUnwiredComponents(unittest.TestCase):
         proof = json.loads(read(
             "artifacts/hf/model/manifests/anchor_proof.json"))
         self.assertFalse(proof["externally_verifiable"])
-        self.assertIn("M-03", read("docs/GAPS.md"))
+        assert_in(self, "M-03", read("docs/GAPS.md"))
 
     def test_gitattributes_present_with_remote_caveat(self):
         for rel in ("artifacts/hf/model/.gitattributes",
                     "artifacts/hf/dataset/.gitattributes"):
             text = read(rel)
-            self.assertIn("eol=lf", text)
-            self.assertIn("NOT byte-identical", text)
+            assert_in(self, "eol=lf", text)
+            assert_in(self, "NOT byte-identical", text)
 
     def test_infra_readmes_declare_untested(self):
         for rel in ("infra/ha/README.md", "infra/idp/README.md",
                     "infra/kms/README.md"):
             text = read(rel)
-            self.assertIn("untested", text, rel)
-            self.assertIn("nothing here is provisioned", text, rel)
+            assert_in(self, "untested", text, rel)
+            assert_in(self, "nothing here is provisioned", text, rel)
             self.assertGreater(len(text.splitlines()), 10, rel)
 
 
@@ -496,15 +500,15 @@ class TestScriptGates(unittest.TestCase):
                 ["bash", "release-check.sh"], cwd=ROOT,
                 env=dict(env, RELEASE_CHECK_SKIP_UNIT_TESTS="1"),
                 capture_output=True, text=True, timeout=120)
-            self.assertIn("unit tests SKIPPED", skipped.stdout)
-            self.assertNotIn("STUB-UNITTESTS-RAN", skipped.stdout)
-            self.assertIn("kernel-lock-owner-signature",
+            assert_in(self, "unit tests SKIPPED", skipped.stdout)
+            assert_not_in(self, "STUB-UNITTESTS-RAN", skipped.stdout)
+            assert_in(self, "kernel-lock-owner-signature",
                           skipped.stdout)
             ran = subprocess.run(
                 ["bash", "release-check.sh"], cwd=ROOT, env=env,
                 capture_output=True, text=True, timeout=120)
-            self.assertIn("STUB-UNITTESTS-RAN", ran.stdout)
-            self.assertIn("unit tests ok", ran.stdout)
+            assert_in(self, "STUB-UNITTESTS-RAN", ran.stdout)
+            assert_in(self, "unit tests ok", ran.stdout)
 
 
 if __name__ == "__main__":

@@ -1014,31 +1014,37 @@ class TestHfCardsS8(unittest.TestCase):
             self.assertIn("verify_bundle", text, rel)
             self.assertIn("HF_TOKEN", text, rel)
             self.assertIn("قرار مالك", text, rel)
-            # Break 4 scope: failure is the local branch
-            # verifier after HF-02; on published main
-            # e8ca4a0 both copies pass per audit __35, and
-            # the card is not pasted/uploaded before merge.
-            self.assertIn("متحقق\n> الفرع المحلي بعد HF-02",
-                          text, rel)
+            # Break 4 scope, updated X-2 (directive 16-b):
+            # the post-HF-02 verifier is on published main
+            # 9d5f56b after the PR #11 merge and fails on
+            # the HF copy; historically both copies passed
+            # on pre-merge main e8ca4a0 per audit __35;
+            # pasting/uploading is an owner decision.
+            self.assertIn("متحقق ما بعد HF-02",
+                          " ".join(text.replace("> ", "").split()), rel)
+            self.assertIn("9d5f56b", text, rel)
             self.assertIn("e8ca4a0", text, rel)
-            self.assertIn("فالنسختان تمرّان بحسب تدقيق __35",
-                          text, rel)
-            self.assertIn("لا تُلصق هذه البطاقة ولا تُرفع "
-                          "قبل دمج", text, rel)
+            self.assertIn("وكانت النسختان تمرّان على", text, rel)
+            self.assertIn("بحسب تدقيق __35", text, rel)
+            self.assertIn("لصق هذه البطاقة/الرفع قرار", text, rel)
+            self.assertNotIn("غير المدموج بعد", text, rel)
         status = read("STATUS.md")
         self.assertIn("S-8، HF-01/HF-02", status)
         self.assertIn("المعتمدة نسخة", status)
-        self.assertIn("الفشل صفة متحقق\n  الفرع المحلي",
-                      status)
-        self.assertIn("على `main` المنشور `e8ca4a0` "
-                      "النسختان تمرّان بحسب", status)
+        self.assertIn("كان الفشل قبل الدمج صفة متحقق الفرع المحلي "
+                      "`audit-31-remediation` وحده",
+                      " ".join(status.split()))
+        self.assertIn("المتحقق الآن على `main` المنشور "
+                      "`9d5f56b` بعد الدمج", status)
 
 
 class TestReadmeS7(unittest.TestCase):
     def test_readme_current_head_and_roles(self):
         readme = read("README.md")
         head = "\n".join(readme.splitlines()[:20])
-        self.assertIn("`main` المنشور عند `e8ca4a0`", head)
+        # X-2 (directive 16-b): present head is the
+        # post-merge main 9d5f56b.
+        self.assertIn("`main` المنشور عند `9d5f56b`", head)
         self.assertIn("uao-doc", head)
         self.assertIn("uao-map", head)
         # The old head appears only as a labelled historical
@@ -1096,14 +1102,16 @@ class TestGatesT(unittest.TestCase):
 
 
 class TestVerifyBundleScopeRound2(unittest.TestCase):
-    """Re-review round 2 item 2: every present-tense
-    verify_bundle pass/fail claim about HF carries its
-    scope -- local-branch verifier after HF-02 fails,
-    published main e8ca4a0 passes per audit __35.  The
-    sweep covers the current-state documents; dated
-    historical rounds in AUDIT_REMEDIATION are snapshots
-    scoped by their section, so only its P11-05 row is
-    pinned here."""
+    """Re-review round 2 item 2, updated X-2 (directive
+    16-b): every present-tense verify_bundle pass/fail
+    claim about HF carries its scope -- the post-HF-02
+    verifier, on published main 9d5f56b after the PR #11
+    merge, fails; historically both copies passed on
+    pre-merge main e8ca4a0 per audit __35.  The sweep
+    covers the current-state documents; dated historical
+    rounds in AUDIT_REMEDIATION are snapshots scoped by
+    their section, so only its P11-05 row is pinned
+    here."""
 
     CURRENT = ("STATUS.md", "README.md", "DELIVERY.md",
                "METRICS.md", "docs/GATES.md", "docs/GAPS.md",
@@ -1119,7 +1127,7 @@ class TestVerifyBundleScopeRound2(unittest.TestCase):
             for m in self.CLAIM.finditer(text):
                 window = text[max(0, m.start() - 700):
                               m.end() + 700]
-                self.assertIn("الفرع المحلي", window,
+                self.assertIn("9d5f56b", window,
                               (rel, m.group(), window[:200]))
                 self.assertIn("e8ca4a0", window,
                               (rel, m.group(), window[:200]))
@@ -1128,11 +1136,11 @@ class TestVerifyBundleScopeRound2(unittest.TestCase):
         # The three spots the re-review named, pinned
         # directly so a window coincidence cannot pass.
         gates = " ".join(read("docs/GATES.md").split())
-        self.assertIn("يفشل في `verify_bundle` بصيغة الفرع "
-                      "المحلي بعد إصلاح HF-02", gates)
+        self.assertIn("يفشل في `verify_bundle` بمتحقق ما بعد "
+                      "إصلاح HF-02", gates)
         gaps = " ".join(read("docs/GAPS.md").split())
-        self.assertIn("بمتحقق الفرع المحلي بعد HF-02 تفشل "
-                      "نسخة HF في `verify_bundle`", gaps)
+        self.assertIn("بمتحقق ما بعد HF-02 تفشل نسخة HF في "
+                      "`verify_bundle`", gaps)
         self.assertNotIn("كلتاهما تمرّ verify_bundle", gaps)
         audit = read("docs/AUDIT_REMEDIATION.md")
         row = [ln for ln in audit.splitlines()

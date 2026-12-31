@@ -584,8 +584,11 @@ class TestU2DecidedMirrorDiscrepancies(unittest.TestCase):
 class TestU3ReadmeOnePresentState(unittest.TestCase):
     """U-3/R13-05 + reviewer breaks: README carries one
     present state; the guard catches present-tense head
-    claims in the Arabic and English spellings enumerated
-    in the tests, while dated historical paragraphs are
+    claims (and the named PR #11-unmerged /
+    continue-on-error-enabled / kit-paste-pending
+    neighbours) in the Arabic and English spellings
+    enumerated in the tests, while dated historical
+    paragraphs are
     exempt only for past-tense forms -- an explicit
     present-tense claim inside a dated paragraph is caught.
     Limit, disclosed: this is a spelling guard, not a
@@ -601,7 +604,12 @@ class TestU3ReadmeOnePresentState(unittest.TestCase):
         + _SHA,
         r"`?main`?\s*الآن\s*يقف\s*عند\s*" + _SHA,
         r"رأس\s*`?main`?\s*(?:الحالي|اليوم|الراهن)\s*"
-        r"(?:هو\s*)?" + _SHA,
+        r"(?:هو\s*|:\s*)?" + _SHA,
+        r"`?main`?\s*(?:الحالي|المنشور الحالي)\s*"
+        r"(?:هو\s*|عند\s*|:\s*)?" + _SHA,
+        r"(?:`?main`?\s*)?(?:ما زال|لا يزال|ما يزال)\s*"
+        r"(?:`?main`?\s*)?(?:عند|يقف\s*عند)\s*" + _SHA,
+        r"`?main`?\s*:\s*" + _SHA,
         r"(?:رأس\s*)?الفرع الرئيسي\s*(?:الحالي|اليوم|الراهن)?"
         r"\s*(?:الآن\s*)?(?:عند|يقف\s*عند|هو)?\s*" + _SHA,
         r"النسخة\s*(?:المنشورة|الحالية)\s*(?:هي|عند)?\s*"
@@ -615,7 +623,8 @@ class TestU3ReadmeOnePresentState(unittest.TestCase):
         r"اليوم|الراهنة|الراهن)[^0-9a-f]{0,60}" + _SHA,
         r"`?main`?\s*=\s*" + _SHA,
         r"main@" + _SHA,
-        r"(?:the\s+)?main branch\s+(?:is\s+)?(?:currently\s+)?"
+        r"(?:the\s+)?(?:published\s+|current\s+)?main"
+        r"(?:\s+branch)?\s+(?:is\s+)?(?:currently\s+)?"
         r"(?:sits\s+|stands\s+)?(?:at\s+)?" + _SHA,
         r"(?:published|current)\s+(?:main|head|version|"
         r"release)\b[^0-9a-f]{0,30}" + _SHA,
@@ -629,8 +638,27 @@ class TestU3ReadmeOnePresentState(unittest.TestCase):
         r"اليوم))")
     PRESENT_MARKER = re.compile(
         r"الآن|اليوم|حاليًا|حاليا|الحالي|الحالية|الراهن|"
-        r"الراهنة|يقف|currently|today|present|sits|is at",
+        r"الراهنة|يقف|ما زال|لا يزال|currently|today|"
+        r"present|sits|stands|is at",
         re.IGNORECASE)
+    # Named non-head present claims (final reviewer,
+    # 16-b recheck), matched on diacritic-stripped text
+    # (مفعّلًا->مفعلا, شغّال->شغال, العدّة->العدة,
+    # معلّق->معلق) so vocalized spellings cannot escape.
+    PRESENT_CLAIM_PATTERNS = [
+        r"PR #11\s*(?:ما زال|لا يزال|ما يزال)?\s*"
+        r"(?:بلا|دون)\s*دمج",
+        r"PR #11\s*(?:ما زال|لا يزال|اليوم|الآن|حاليا)\s*"
+        r"(?:مفتوح|غير مدموج)",
+        r"(?:PR #11\s*)?دمجه لم يحدث بعد",
+        r"continue-on-error`?\s*"
+        r"(?:ما زال|لا يزال)?\s*"
+        r"(?:مفعلا?|مفعلة|شغال|متسامحة|متسامح)",
+        r"(?:متسامحة|متسامح|شغال|مفعلة|مفعل)\s*"
+        r"بـ?`?continue-on-error",
+        r"لصق\s+(?:العدة|عدة)[^؛\n]{0,40}على\s*"
+        r"`?main`?\s*(?:معلق|مؤجل)",
+    ]
 
     def problems(self, readme):
         found = []
@@ -644,9 +672,38 @@ class TestU3ReadmeOnePresentState(unittest.TestCase):
                 for m in re.finditer(pattern, flat,
                                      re.IGNORECASE):
                     sha = m.group(1).lower()
-                    if sha == "e8ca4a0" or \
-                            "e8ca4a0".startswith(sha) or \
-                            sha.startswith("e8ca4a0"):
+                    # X-2 (directive 16-b): the present
+                    # main head is 9d5f56b after the PR #11
+                    # rebase merge; the pre-merge head
+                    # e8ca4a0 is allowed only as a dated
+                    # historical statement (marker in the
+                    # clause window), never present tense.
+                    # Exact head or a shorter abbreviation
+                    # of it only: a longer token that merely
+                    # starts with the abbreviation
+                    # (9d5f56bdeadbeef) is not the head.
+                    if sha == "9d5f56b" or \
+                            "9d5f56b".startswith(sha):
+                        continue
+                    # A nearby historical marker does not
+                    # exempt an explicit present-tense form:
+                    # الآن/اليوم/حاليًا/currently/today in
+                    # the clause window vetoes the exemption
+                    # (reviewer break 16-b: «الآن main
+                    # المنشور عند e8ca4a0» and «تاريخيًا:
+                    # main المنشور عند e8ca4a0 اليوم» both
+                    # passed before).
+                    window = flat[max(0, m.start() - 120):
+                                  m.end() + 60]
+                    if (sha == "e8ca4a0" or
+                            "e8ca4a0".startswith(sha)) and \
+                            re.search(
+                                r"كان|كانت|عندئذ|آنذاك|تاريخي|"
+                                r"حتى دمج|قبل دمج|قبل الدمج",
+                                window) and not re.search(
+                                r"الآن|اليوم|حاليًا|حاليا|"
+                                r"currently|today",
+                                window, re.IGNORECASE):
                         continue
                     if dated and not self.PRESENT_MARKER.search(
                             flat[max(0, m.start() - 60):
@@ -659,12 +716,46 @@ class TestU3ReadmeOnePresentState(unittest.TestCase):
                         heading.group(0))):
                 found.append(
                     f"present heading: {heading.group(0)}")
+            stripped = re.sub(r"[\u064b-\u0652\u0670]",
+                              "", flat)
+            for pattern in self.PRESENT_CLAIM_PATTERNS:
+                for m in re.finditer(pattern, stripped,
+                                     re.IGNORECASE):
+                    window = stripped[
+                        max(0, m.start() - 120):m.end() + 60]
+                    # Dated/past-tense statement exempt
+                    # only with no explicit present marker
+                    # in the claim or its window (اليوم/
+                    # ما زال inside the claim vetoes).
+                    if re.search(
+                            r"كان|كانت|عندئذ|آنذاك|تاريخي|"
+                            r"حتى دمج|قبل دمج|قبل الدمج",
+                            window) and not re.search(
+                            r"الآن|اليوم|حاليًا|حاليا|ما زال|"
+                            r"لا يزال|currently|today",
+                            window, re.IGNORECASE):
+                        continue
+                    if dated and not re.search(
+                            r"الآن|اليوم|حاليًا|حاليا|ما زال|"
+                            r"لا يزال|currently|today",
+                            m.group(0), re.IGNORECASE):
+                        continue
+                    found.append(
+                        f"present claim: {m.group(0)}")
         return found
 
     def test_only_present_main_head(self):
         readme = read("README.md")
         self.assertEqual(self.problems(readme), [])
         self.assertIn("**الحالة الحاضرة (2026-12-31):**", readme)
+        self.assertIn("`main` المنشور عند `9d5f56b`", readme)
+        # X-2: the pre-merge head in present tense is
+        # caught; dated historical mention is allowed.
+        self.assertTrue(self.problems(
+            readme + "\n\n> `main` المنشور عند `e8ca4a0`"))
+        self.assertEqual(self.problems(
+            readme + "\n\n> كان `main` المنشور عندئذٍ "
+                     "`e8ca4a0` قبل دمج PR #11."), [])
 
     def test_reviewer_spellings_caught(self):
         readme = read("README.md")
@@ -717,6 +808,46 @@ class TestU3ReadmeOnePresentState(unittest.TestCase):
                 self.problems(readme + "\n\n" + variant),
                 variant)
 
+    def test_final_reviewer_neighbours_caught(self):
+        # Final reviewer (16-b recheck): natural forms
+        # that escaped both nets, verbatim as named.
+        readme = read("README.md")
+        variants = [
+            "> PR #11 ما زال بلا دمج",
+            "> PR #11 دمجه لم يحدث بعد",
+            "> دمجه لم يحدث بعد",
+            "> PR #11 اليوم مفتوح",
+            "> main الحالي e8ca4a0",
+            "> رأس main الحالي e8ca4a0",
+            "> رأس main الحالي: e8ca4a0",
+            "> رأس main e8ca4a0",
+            "> main ما زال عند e8ca4a0",
+            "> main لا يزال عند 99dc340",
+            "> لا يزال عند 99dc340",
+            "> main = e8ca4a0",
+            "> main sits at e8ca4a0",
+            "> main stands at e8ca4a0",
+            "> main: e8ca4a0",
+            "> published main sits at e8ca4a0",
+            "> continue-on-error ما زال مفعّلًا",
+            "> continue-on-error شغّال",
+            "> الخطوة متسامحة بـcontinue-on-error",
+            "> continue-on-error متسامحة",
+            "> لصق العدّة على main معلّق",
+        ]
+        for variant in variants:
+            self.assertTrue(
+                self.problems(readme + "\n\n" + variant),
+                variant)
+        # Dated past-tense neighbours stay exempt.
+        for variant in (
+                "\n\n> كان PR #11 بلا دمج قبل الدمج.",
+                "\n\n> كانت الخطوة متسامحة "
+                "بـcontinue-on-error قبل دمج PR #11."):
+            self.assertEqual(
+                self.problems(readme + variant), [],
+                variant)
+
     def test_dated_historical_spelling_exempt(self):
         readme = read("README.md")
         historical = (
@@ -742,6 +873,34 @@ class TestU3ReadmeOnePresentState(unittest.TestCase):
         for abuse in abuses:
             self.assertTrue(self.problems(readme + abuse),
                             abuse)
+
+    def test_historical_marker_does_not_exempt_present(self):
+        # Reviewer break 16-b forms, verbatim and
+        # neighbours: explicit present tense wins over a
+        # nearby historical marker, and a longer token
+        # starting with the head abbreviation is not
+        # the head.
+        readme = read("README.md")
+        abuses = [
+            "\n\n> كان ذلك تاريخيًا، والآن main المنشور "
+            "عند e8ca4a0",
+            "\n\n> تاريخيًا: main المنشور عند e8ca4a0 "
+            "اليوم",
+            "\n\n> قبل دمج PR #11 كان الوضع مختلفًا؛ "
+            "الآن main المنشور عند e8ca4a0",
+            "\n\n> historical note: main is currently "
+            "at e8ca4a0",
+            "\n\n> main المنشور عند 9d5f56bdeadbeef",
+            "\n\n> main المنشور عند e8ca4a0deadbeef",
+        ]
+        for abuse in abuses:
+            self.assertTrue(self.problems(readme + abuse),
+                            abuse)
+        # The dated historical form without a present
+        # marker stays exempt.
+        self.assertEqual(self.problems(
+            readme + "\n\n> كان main المنشور عندئذٍ "
+                     "e8ca4a0 قبل دمج PR #11."), [])
 
     def test_historical_commits_in_dated_paragraphs(self):
         readme = read("README.md")

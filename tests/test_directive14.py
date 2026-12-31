@@ -734,10 +734,18 @@ class TestV4DocsMatchLiveWorkflow(unittest.TestCase):
                             header)
 
     def test_readme_distinguishes_main_from_branch(self):
+        # X-2 (directive 16-b): PR #11 merged, so README
+        # states main at 9d5f56b with no continue-on-error
+        # now, and the e8ca4a0 continue-on-error state as
+        # dated history until the merge.
         readme = read("README.md")
-        self.assertIn("على `main` المنشور (`e8ca4a0`)", readme)
-        self.assertIn("فرع\n> PR #11 لصق المالك", readme)
-        self.assertIn("فلا `continue-on-error` فيه", readme)
+        self.assertIn("`main` المنشور عند `9d5f56b`", readme)
+        self.assertIn("في سير عمل `main` الحالي بلا\n"
+                      "> `continue-on-error`", readme)
+        self.assertIn("تاريخيًا قبل الدمج: على `main` المنشور\n"
+                      "> عندئذٍ `e8ca4a0` كانت الخطوة تظهر ناجحة\n"
+                      "> بـ`continue-on-error` حتى دمج PR #11",
+                      readme)
         self.assertEqual(readme_violations(readme), [])
 
     def test_readme_contradictions_rejected(self):

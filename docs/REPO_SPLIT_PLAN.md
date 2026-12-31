@@ -4,10 +4,26 @@
 **ليست تنفيذ فصل**: لم يُحذف ملف، ولم يُلمس `src/`، ولم يُدفع
 شيء إلى `uao-doc`/`uao-map`.
 
+## تحديث ما بعد الدمج (2026-12-31، توجيه المنفذ 16-ب X-2)
+
+دُمج PR #11 بـrebase فصار `main` المنشور عند `9d5f56b`
+(شجرته تساوي شجرة رأس الفرع قبل الدمج `25a8347` —
+branch commit pre-rebase، مقابله على `main` هو
+`9d5f56b`) وتشغيل push عليه 52876670307 مكتمل أخضر
+بقراءة المدقق. عبارات «`main` المنشور عند `e8ca4a0`»
+أدناه لقطات تاريخية قبل الدمج. الفصل نفسه لم يكتمل
+(SP-01): لم يُحذف ملف من `uao` والمرآتان متأخرتان؛
+الانحراف المعلن 12/6 قيس مقابل `e8ca4a0` في 2026-12-30
+(تدقيق __35) ولم يُقس مقابل `9d5f56b` بعد — القياس بعد
+دفع المالك إلى المرآتين هو X-4 (`capture`/`measure`
+مقابل `main` المعلن وقتها). تصنيف معرّفات الالتزامات
+في الوثائق مقابل تاريخ `main` في `docs/COMMIT_MAP.md`.
+
 ## تحديث تدقيق __31 (2026-12-29، يتجاوز عبارات الحاضر أدناه)
 
 المرحلتان 0 و1 من التوجيه نُفذتا ودُمجتا: PR #10 دُمج في
-`main` المنشور عند `e8ca4a0` (rebase)، وCI على رأس الفرع قبل
+`main`، فكان `main` المنشور عندئذٍ (2026-12-29) عند
+`e8ca4a0` (rebase)، وCI على رأس الفرع قبل
 الدمج `fc6baca` أخضر (تشغيل 52571788869) وعلى `main` أخضر
 (52573401761) — ملحقا 10 و11 من التدقيق وسياق المالك، لا
 قياس من هذه الشجرة المحلية. الجرد `--verify` يعطي
@@ -172,36 +188,36 @@ R-10 باختبار يفشل قبل وينجح بعد؛ عيّنة محسوبة�
 
 | الملف | sha256 | الوجهة | قرّاء (شيفرة/CI) |
 |---|---|---|---|
-| `CHANGELOG.md` | 8c92a6aa722312c8746059c7e9bfe89f0f9a93f7d2c3eca8f278914ebffd867e | uao-doc | tests/test_directive14.py,tests/test_directive_stage1.py,tests/test_docs_measurement_sec11.py,tests/test_repo_split_inventory.py |
-| `DELIVERY.md` | cacdab244e19253dfbf432034d36f5cac8cf2a1d2cb7fdb3c2dd78b70b2b5079 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_docs_measurement_sec11.py,tests/test_reaudit_r6.py |
+| `CHANGELOG.md` | 9f11a627afa54dae2bc523c92310b7f200f85a8ef8a49cd1ba4589d21a61948a | uao-doc | tests/test_directive14.py,tests/test_directive_stage1.py,tests/test_docs_measurement_sec11.py,tests/test_repo_split_inventory.py |
+| `DELIVERY.md` | 33087260c1b33e35e2c56fb423a4a0a30105b9e1af3cfb2f25ecbd1ab2a05e30 | uao-doc | scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_directive16.py,tests/test_docs_measurement_sec11.py,tests/test_reaudit_r6.py |
 | `LEARNING.md` | d9b455e1241ac728ae5b45fe200eae14980df66a2cc40157687e2293a8770db5 | uao-doc | - |
-| `METRICS.md` | 978ad9076ff3c85a78b75cc153ba03e9e341d989d997994e5b9ed46a280b0c58 | uao-doc | scripts/benchmark.py,scripts/update_doc_numbers.py,src/uaoxxx/gateway.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_docs_measurement_sec11.py |
+| `METRICS.md` | c858e9e8904631499bc1bbc75ee78fe09b60355d450ada856d9e7657a9b5839b | uao-doc | scripts/benchmark.py,scripts/update_doc_numbers.py,src/uaoxxx/gateway.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_docs_measurement_sec11.py |
 | `MILESTONES.md` | 47c881aff121b217eee7c5b2a2c10c17d293e9b95b51226abb0a2c776de24ca5 | uao-map | scripts/repo_split_inventory.py |
-| `OWNER_QUESTIONS.md` | 7298094652a156a0a63e0a36b0ca5195547a9447bddf7ba0d9e8b69cc1e83e3f | uao-map | scripts/repo_split_inventory.py,tests/test_directive14.py,tests/test_directive_stage1.py |
-| `PROGRESS.md` | 98246abf8849fa705fd673d1e3abbf744bc8589cb7fc7e98c16b7c35297d4eb8 | uao-doc | tests/test_audit25.py,tests/test_directive14.py,tests/test_docs_measurement_sec11.py |
-| `README.md` | 6fdea8e8155062e9246d9717c298c57c9cf6cdeb37b42f39044f93760b59a719 | uao (short, rewritten) | scripts/post_owner_step.py,scripts/repo_split_inventory.py,tests/test_audit25.py,tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section9.py,tests/test_check_docs.py,tests/test_directive12.py,tests/test_directive13.py,tests/test_directive14.py,tests/test_directive15.py,tests/test_directive_stage3.py,tests/test_reaudit_r6.py,tests/test_repo_split_inventory.py |
-| `SECURITY.md` | f06884272973da52265679b4ce0aae019734daeb20417959b981907e6abbaa7a | uao-doc | src/uaoxxx/kernel_lock.py,src/uaoxxx/shell.py,tests/test_audit_ed11.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_directive_stage1.py,tests/test_reaudit_r6.py |
-| `STATUS.md` | 98605d7765ed8f82f14453be931c0b4def852f109b669cba7b0f8bf3bd6ec207 | uao-doc | scripts/post_owner_step.py,scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section10.py,tests/test_audit_section11.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_docs_measurement_sec11.py |
-| `docs/ADVERSARIAL_AUDIT_2026-12-25.md` | eee475e31d6140b5e1aaf0a83d100776eb1fc61857eaeb26805dc4425ba60859 | uao-doc | - |
+| `OWNER_QUESTIONS.md` | 23bc68e9b754de575e1120ba52bba8fd9b69a4f182f86135aa09801a39c0b155 | uao-map | scripts/repo_split_inventory.py,tests/test_directive14.py,tests/test_directive_stage1.py |
+| `PROGRESS.md` | 999dd45e48ac668492369ab18edbe2bb08369cc8577ff893ed2687e3ffd2cf42 | uao-doc | tests/test_audit25.py,tests/test_directive14.py,tests/test_docs_measurement_sec11.py |
+| `README.md` | 9d6bbfbd48b605aae688b05d5f9c239b67014fd53565205fc168b2ff093f0a8f | uao (short, rewritten) | scripts/post_owner_step.py,scripts/repo_split_inventory.py,tests/test_audit25.py,tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section9.py,tests/test_check_docs.py,tests/test_directive12.py,tests/test_directive13.py,tests/test_directive14.py,tests/test_directive15.py,tests/test_directive16.py,tests/test_directive_stage3.py,tests/test_reaudit_r6.py,tests/test_repo_split_inventory.py |
+| `SECURITY.md` | b17e6d383b4f2bf7b69c1cd626e89b912d67b7fdf60a37e70696d83d5e97a0b5 | uao-doc | src/uaoxxx/kernel_lock.py,src/uaoxxx/shell.py,tests/test_audit_ed11.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_directive16.py,tests/test_directive_stage1.py,tests/test_reaudit_r6.py |
+| `STATUS.md` | c2470d0b83a63791c2a29617984bdf177ab6ff695ab3acc8bd9ac2d2eda7d8cf | uao-doc | scripts/post_owner_step.py,scripts/update_doc_numbers.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_audit_section10.py,tests/test_audit_section11.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_directive16.py,tests/test_docs_measurement_sec11.py |
+| `docs/ADVERSARIAL_AUDIT_2026-12-25.md` | 65ec0877062414874ab8c7e6ed6810927e3d0081624efede328f8dde796f60f4 | uao-doc | scripts/check_commit_references.py |
 | `docs/ARCHITECTURE.md` | 303cf0e4b2795d692c9a9a814efb29be98f0fc79f2ae5d55da004ec2acc7e5d5 | uao-doc | tests/test_audit_section11.py |
-| `docs/AUDIT_REMEDIATION.md` | 19c7d495a335df73edb661d5682fc305e448053a436785c7f4ffd8f9ee6ee3f4 | uao-doc | .github/workflows/training.yml,scripts/update_doc_numbers.py,src/uaoxxx/approvals.py,src/uaoxxx/delegation.py,src/uaoxxx/ipc.py,src/uaoxxx/kernel.py,src/uaoxxx/learning.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_audit_ed8.py,tests/test_audit_f_remediation.py,tests/test_audit_section11_security.py,tests/test_directive12.py,tests/test_directive13.py,tests/test_directive14.py,tests/test_directive15.py,tests/test_docs_measurement_sec11.py |
-| `docs/COMMIT_MAP.md` | 06bb3d2e4e8802bb7091b0949d67a807dd2db5ae072d1401d493c5a54a219d81 | uao-doc | - |
+| `docs/AUDIT_REMEDIATION.md` | 5609925fc3be3175f3fd04d7d2939a11c80790e3ae6e747e2e866873f15f90db | uao-doc | .github/workflows/training.yml,scripts/update_doc_numbers.py,src/uaoxxx/approvals.py,src/uaoxxx/delegation.py,src/uaoxxx/ipc.py,src/uaoxxx/kernel.py,src/uaoxxx/learning.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_audit_ed8.py,tests/test_audit_f_remediation.py,tests/test_audit_section11_security.py,tests/test_directive12.py,tests/test_directive13.py,tests/test_directive14.py,tests/test_directive15.py,tests/test_directive16.py,tests/test_docs_measurement_sec11.py |
+| `docs/COMMIT_MAP.md` | bb2e7151fed71fdc6cee186d5924ddbcd44854741062046bdb2be13ce58946a9 | uao-doc | scripts/check_commit_references.py,tests/test_directive16.py |
 | `docs/CONTRADICTIONS.md` | d2bbfc6b0929897744bbafcaaca3574a95579581eaf9b449b05963c7da7f0235 | uao-doc | - |
 | `docs/DESIGN_KERNEL.md` | 5b245a9cb6039fe69a0100fc99dfc5f9e0c376fb6fe694b8b9ac8f5556e6cd12 | uao-doc | - |
 | `docs/DESIGN_LEARNING.md` | cc9390e3de173c4a2069448387f9b62ffd386ad69a3d1c95874125e847535cd6 | uao-doc | - |
 | `docs/DESIGN_METRICS.md` | 51c30afdb507980a6bdf1ef829e519caedfe8359b11abc92f86f030a096e3446 | uao-doc | - |
 | `docs/DESIGN_SHELL.md` | b47223f6e58db65b19871d9a4c7e6eacc85c94480b41842a744ef31fc990b810 | uao-doc | tests/test_docs_measurement_sec11.py |
-| `docs/GAPS.md` | 4358c487f8b1cd80ea329af126a8f5d758b73e6d1abd072f19c4d22e3aeb4453 | uao-map | scripts/repo_split_inventory.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_directive_stage1.py,tests/test_docs_measurement_sec11.py |
-| `docs/GATES.md` | d2c301f7a6ec7dfa9d29b830ceaf0c50f96d71a42e9b9b07f20499a3072a9d4a | uao-map | .github/workflows/training.yml,scripts/measure_stage3.py,scripts/repo_split_inventory.py,scripts/verify_roadmap.py,scripts/verify_roadmap_v3.py,src/uaoxxx/contracts.py,tests/test_audit_ed11.py,tests/test_directive12.py,tests/test_directive13.py,tests/test_directive14.py,tests/test_directive_stage3.py,tests/test_directive_stage4.py,tests/test_docs_measurement_sec11.py,tests/test_repo_split_inventory.py |
+| `docs/GAPS.md` | 74435d3a674eddb67df6cd19698c50e8308381440e4cccfc0188d6654293760b | uao-map | scripts/repo_split_inventory.py,src/uaoxxx/policy.py,src/uaoxxx/store.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_directive16.py,tests/test_directive_stage1.py,tests/test_docs_measurement_sec11.py |
+| `docs/GATES.md` | d74060296ed98540ace4590ea1b4219345da6c874cc84e949e7c4dc4ab3f6d70 | uao-map | .github/workflows/training.yml,scripts/measure_stage3.py,scripts/repo_split_inventory.py,scripts/verify_roadmap.py,scripts/verify_roadmap_v3.py,src/uaoxxx/contracts.py,tests/test_audit_ed11.py,tests/test_directive12.py,tests/test_directive13.py,tests/test_directive14.py,tests/test_directive16.py,tests/test_directive_stage3.py,tests/test_directive_stage4.py,tests/test_docs_measurement_sec11.py,tests/test_repo_split_inventory.py |
 | `docs/LEARNING_AND_EVOLUTION.md` | 550320cb62d05d5a1beefc6ea9fd046bcb62bbba564ebd9fa066e19658d3b06c | uao-doc | - |
 | `docs/M0_OWNER_SIGNOFF.md` | 57f5f1c175025311e9bf7162fa71e39bae4f08a44654d3e1e490ede7204e793d | uao-map | scripts/repo_split_inventory.py,tests/test_directive_stage3.py |
-| `docs/M0_PACKAGE.md` | 7e93d0b860c40877e60a19944241bf94ee8e635f8e30e0ebdd523ff4ef9668ba | uao-map | scripts/repo_split_inventory.py,tests/test_directive12.py |
-| `docs/OWNER_GITHUB_STEPS.md` | bb442d473692c4a5e1d70c66f798f503a3dcb2d53f7e5994a5f166afce162680 | uao-doc | tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_docs_measurement_sec11.py |
-| `docs/REVIEW_LOG.md` | 53ad9c9226a3fa08fec3443c5b956d77acff90efe8258bbb122551e4e0c6a3ec | uao-doc | tests/test_directive14.py |
+| `docs/M0_PACKAGE.md` | 4c8d4923bb4742f1001d60084ce312137b8bd0d435cc1843fcfd4e0f5d9ab0f3 | uao-map | scripts/repo_split_inventory.py,tests/test_directive12.py,tests/test_directive16.py |
+| `docs/OWNER_GITHUB_STEPS.md` | 59af69d3aa883ba0c04b6da88544652c55579f75716ea4de7b23195f44a88058 | uao-doc | tests/test_audit_comprehensive_runtime.py,tests/test_audit_ed11.py,tests/test_audit_ed8.py,tests/test_directive12.py,tests/test_directive14.py,tests/test_directive16.py,tests/test_docs_measurement_sec11.py |
+| `docs/REVIEW_LOG.md` | fc546d16f4b7131bca6395eabb4e3020f81adddcdd56005d158600a0cc98f767 | uao-doc | tests/test_directive14.py |
 | `docs/ROADMAP.md` | e056eb33e3acd7c955f470895eae13806525ec67a6f7b860e7eedf98697edf7e | uao-map | scripts/repo_split_inventory.py,tests/test_directive14.py,tests/test_directive_stage3.py,tests/test_docs_measurement_sec11.py |
-| `docs/TEST_PROGRAM.md` | 225efd3cbacc3788efdb2b4f85af8f6b11224607604150fa6a8bf75afc1615bc | uao-doc | tests/test_directive12.py,tests/test_directive14.py,tests/test_docs_measurement_sec11.py |
-| `docs/V3_CONFLICTS.md` | 9aa9b544026c524cee6f6c3754abcdea0524ba906e18a733a3910246c1a2dd10 | uao-map | scripts/repo_split_inventory.py,scripts/verify_roadmap.py,src/uaoxxx/contracts.py,tests/test_directive14.py,tests/test_directive_stage2.py,tests/test_directive_stage3.py |
-| `docs/adr/ADR-001.md` | 68b564b63d098b4b7ae3e2ef2dc65cf53d92a0597b9022ad13aa4983f3727d70 | uao-map | tests/test_directive14.py,tests/test_directive_stage3.py,tests/test_docs_measurement_sec11.py |
+| `docs/TEST_PROGRAM.md` | 6c607adb41582d3375801e38541e42e2391278e5ce56a62632957ee00751c290 | uao-doc | tests/test_directive12.py,tests/test_directive14.py,tests/test_directive16.py,tests/test_docs_measurement_sec11.py |
+| `docs/V3_CONFLICTS.md` | 4b7edc11bd024f016ef100a15d857822962a49a87170af4ec5989efd6e026147 | uao-map | scripts/check_commit_references.py,scripts/repo_split_inventory.py,scripts/verify_roadmap.py,src/uaoxxx/contracts.py,tests/test_directive14.py,tests/test_directive16.py,tests/test_directive_stage2.py,tests/test_directive_stage3.py |
+| `docs/adr/ADR-001.md` | d19a772475f9aefe4fda5cf08758d5b133c81439ef9b4a87b6cfa10303875223 | uao-map | tests/test_directive14.py,tests/test_directive_stage3.py,tests/test_docs_measurement_sec11.py |
 | `docs/adr/ADR-002.md` | e903b8d279810b806e8a83d027a8f99dd862dd3f558a0f4d47697ac563c52196 | uao-map | tests/test_directive_stage3.py |
 | `docs/adr/ADR-003.md` | 7afd13bea38af1a1e57050c8000070c14f2a0887fed704825110d74f984f5f8a | uao-map | tests/test_directive_stage3.py |
 | `docs/adr/ADR-004.md` | 0ad4e129cdc04b7f416968b9822854df957b846433835b2cafbca70748a9ea0d | uao-map | tests/test_directive_stage3.py |
@@ -213,7 +229,7 @@ R-10 باختبار يفشل قبل وينجح بعد؛ عيّنة محسوبة�
 | `docs/adr/ADR-010.md` | 8a8f851d4e3f608e70ad87adecece4bf3d4a1f991087e9990872bff2d09339c8 | uao-map | tests/test_directive_stage3.py |
 | `docs/adr/ADR-011.md` | 70dae640f653e62e64974733a171ca27c39bce15d3a8e840e543a747dc510f26 | uao-map | tests/test_directive_stage3.py |
 | `docs/adr/ADR-012.md` | 6bf7a8141c55dbfcd34f128f7cbee4db18f8eb1fa91086ad4eb54eadfb72d063 | uao-map | tests/test_directive_stage3.py |
-| `docs/cards/model-dataset-card-addendum.md` | b603acf4b9c70182e4d64bc508198db1379328e8cbf956db9fd5a965a148b6d1 | uao-doc | tests/test_directive14.py,tests/test_directive_stage3.py |
+| `docs/cards/model-dataset-card-addendum.md` | 4bf845e86e2074bc605ece4a679777835dbfea890d04341086e2dfb8ce7a6b6a | uao-doc | tests/test_directive14.py,tests/test_directive_stage3.py |
 | `docs/golden/gs-v1.0-draft.manifest.json` | 21890ff109e33623d698866d87660f23fb2a0bef066667e7ebec166e3fd45741 | uao-map | scripts/measure_stage3.py,scripts/measure_stage4.py,scripts/repo_split_inventory.py,tests/test_directive_stage3.py |
 | `docs/measurements/stage3-measurements.json` | 5a490a43b26893b1381d97d247fc39af3b24c45e2c4846d65d86772f7fafcbba | uao-doc | scripts/measure_stage3.py |
 | `docs/measurements/stage4-measurements.json` | 98b191087980a54ac319a2ebf13ce2f228def23beacbe791e5c1e557037c3ee4 | uao-doc | scripts/measure_stage4.py,tests/test_audit_ed11.py,tests/test_docs_measurement_sec11.py |

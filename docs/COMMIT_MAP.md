@@ -50,3 +50,229 @@
 1506530، 5d75848، 8b66aba، ee74ede، fa5bcc1، 2abcbee، 5ce273b،
 0a11536) لا تحمل أي تغيير؛ وجودها في التاريخ المنشور حدّ موثق
 لا يُخفى ولا يُعاد كتابة التاريخ لإزالته.
+
+## تصنيف مراجع الالتزامات مقابل تاريخ `main` (X-3، توجيه المنفذ 16-ب، 2026-12-31)
+
+بعد دمج PR #11 بـrebase صار `main` المنشور عند `9d5f56b`
+وشجرته تساوي شجرة رأس الفرع قبل الدمج `25a8347`
+(branch commit pre-rebase، مقابله على `main` هو
+`9d5f56b` — وسم موضعي عند أول ذكر في README وSTATUS
+وDELIVERY، وجدول `docs/COMMIT_MAP.md` أدناه هو المرجع الكامل). كل معرّف
+التزام تذكره الوثائق المتعقَّبة (`*.md`/`*.txt`) مصنّف
+في الجدول أدناه بإحدى ثلاث فئات: `ancestor-declared`
+(سلف `main` معلن بدليله)، أو `counterpart-mapped`
+(التزام فرع قبل rebase مقابله على `main` مذكور)، أو
+`marked-outside-history` (موسوم صراحة خارج تاريخ
+`main` بهذا المعرّف: التزام فرع قبل rebase، أو التزام
+محلي غير منشور، أو التزام مستودع مرآة، أو معرّف لا
+دليل محلي أنه سلف `main` فلا يُقرأ مرجعًا قابلًا للحل
+منه). التزامات فرع PR #11 قبل rebase المسماة في
+التوجيه ولا تذكرها وثائق أقدم: `e554bdd` و`3365131`
+و`286c252` و`58ad5a0` و`0dc8e60` و`03e449a`
+و`163b6af` — كلها موسومة في الجدول. والتزامات محلية
+غير منشورة بهذه المعرّفات: `fade0e0` و`62d1dab`
+و`f955861` و`583ed69` والتزاما X-2/X-3 المحليان `828a8b4` و`5c546d6`
+على فرع `post-merge-x2x3` — موسومة كذلك.
+
+**حدّ مفصح بحجمه:** لا وصول محليًا لتاريخ `main`
+المنشور الكامل (لا remote ولا كائنات منشورة في هذه
+الشجرة)، فالتصنيف قائمة معلنة بالمقابلات والأوسمة
+وأدلتها، لا تحقق `merge-base` حيًّا، ولا يُدّعى تحقق
+حي. الحكم الفاصل هو تشغيل المدقق
+`git merge-base --is-ancestor <sha> origin/main` لكل
+معرّف على المنشور: كل معرّف يفشل فيه يجب أن يجده
+موسومًا في الجدول دون بحث، وكل صف
+`ancestor-declared` يجب أن ينجح فيه أو يُصحَّح الصف.
+فحص آلي محلي (`scripts/check_commit_references.py`)
+يعدد معرّفات الالتزامات المستخرجة باتفاقه المعلن في
+الوثائق ويصنفها مقابل هذا الجدول: غير المصنّف فشل،
+والصف البالي فشل، ووثيقة تذكر معرّفًا غير سلف دون
+إشارة إلى هذا الجدول فشل. ادعاء الاكتمال بحجم ما
+يثبته الفاحص بالضبط لا أكبر: كل معرّف مستخرج باتفاق
+الاستخراج المعلن (hex ‏7–8 أو 40، بما فيه كلي
+الأرقام 7–8 مثل `9039909` و`9497901` وكبير الأحرف
+كله، و9–39 بكلمة التزام قريبة) له صف واحد، وكل رمز
+كلي الأرقام 7–8 في الشجرة إما صف أو غير-التزام معلن
+بالاسم في الفاحص (`31536000` حدّ ttl في
+`docs/V3_CONFLICTS.md`؛ ونصفا بصمة 16-hex المعلنان
+في الفاحص). صيغة خارج الاتفاق (6 أحرف، مختلطة
+الحالة، 9–39 بلا كلمة التزام قريبة وغير معلنة) تهرب
+الاستخراج — حدّ معلن لا إثبات غياب. كسر مراجع 16-ب
+قاس 8 معرّفات كلية الأرقام حقيقية غير مصنفة والفاحص
+أخضر قبل هذا التوسيع؛ صُنفت كلها في الجدول. وإعادة
+فحص المراجع الختامي 16-ب قاست أن استبعاد السياق
+(بصمة/blob/تشغيل) كان يخفي معرّفًا معه كلمة التزام
+صريحة ملاصقة؛ صار الالتصاق الصريح بكلمة التزام
+ينقض استبعاد السياق فيُستخرج المعرّف ويُصنَّف،
+وبقيت استبعادات البصمات والـblob والتشغيلات
+الحقيقية في الشجرة كما هي (الفاحص على الشجرة بعد
+التوسيع rc=0 بلا معرّف جديد ملتقط).
+
+<!-- commit-references:start -->
+
+| المعرّف | الفئة | المقابل/الوسم | الدليل/السبب |
+|---|---|---|---|
+| `1506530` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation في جدول N-13 أعلاه (كلي الأرقام؛ كائن محلي سلف `341aa48` لا سلف السلسلة المعلنة `62d7c44`) |
+| `2646818` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي كلي الأرقام في سلسلة المنفّذ المحلية (سلف `fade0e0` محليًا)؛ غير منشور على main بهذا المعرّف |
+| `2663789` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي كلي الأرقام V-6 في سلسلة المنفّذ المحلية (سلف `fade0e0` محليًا)؛ غير منشور على main بهذا المعرّف |
+| `36534bb` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي X-2/U-3 إصلاح كسر مراجع 16-ب في شجرة المنفّذ بهذا المعرّف؛ غير منشور على main بهذا المعرّف |
+| `4162542` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation في جدول N-13 أعلاه (كلي الأرقام؛ كائن محلي سلف `341aa48` لا سلف السلسلة المعلنة `62d7c44`) |
+| `5412117` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي كلي الأرقام U-3 في سلسلة المنفّذ المحلية (سلف `fade0e0` محليًا)؛ غير منشور على main بهذا المعرّف |
+| `5f908e5` | ancestor-declared | سلف main معلن | ذُكر في الوثائق رأسًا لـmain عند تدقيق 2026-12-26 |
+| `62d7c44` | ancestor-declared | سلف main معلن | ذُكر في الوثائق رأسًا لـmain عند تدقيق R7 في 2026-12-27 |
+| `6b73db7` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي X-3 إصلاح كسور مراجع 16-ب في شجرة المنفّذ بهذا المعرّف؛ غير منشور على main بهذا المعرّف |
+| `6e70fae` | ancestor-declared | سلف main معلن | ذُكر في الوثائق main المنشور عند إعادة تدقيق 2026-12-26 |
+| `7810585` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation batch 0 في جدول N-13 أعلاه (كلي الأرقام؛ كائن محلي سلف `341aa48` لا سلف السلسلة المعلنة `62d7c44`) |
+| `9039909` | ancestor-declared | سلف main معلن | كائن محلي كلي الأرقام موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor 9039909 62d7c44` ناجح محليًا)؛ ذُكر رأسًا منشورًا عند إعادة التدقيق الرابعة 2026-12-26 |
+| `9497901` | ancestor-declared | سلف main معلن | كلي الأرقام؛ ذُكر في الوثائق رأسًا منشورًا أُعيد تدقيقه (R-01..R-03) ورسالة الالتزام المحلي `aff0b61` في سلسلة `62d7c44` تسميه «Reaudit 9497901»؛ كائنه غير موجود محليًا فلا تحقق merge-base محلي له، والحكم للمدقق على المنشور |
+| `99dc340` | ancestor-declared | سلف main معلن | رأس main بعد دمج PR #5 في 2026-12-28 كما تذكر الوثائق |
+| `9d5f56b` | ancestor-declared | سلف main معلن | رأس main المنشور بعد دمج PR #11 بـrebase في 2026-12-31 (توجيه 16-ب، بقراءة المدقق) |
+| `e8ca4a0` | ancestor-declared | سلف main معلن | رأس main المنشور قبل دمج PR #11 (توجيه 16-ب)؛ علاقته المباشرة بالرأس الحالي غير مدّعاة (لا كائنات منشورة محليًا) |
+| `25a8347` | counterpart-mapped | `9d5f56b` | branch commit pre-rebase خارج تاريخ main بهذا المعرّف؛ رأس فرع PR #11 قبل rebase؛ شجرة main عند 9d5f56b تساوي شجرته (توجيه 16-ب) |
+| `03e449a` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `0901a26` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `0a11536` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `0d07a5f` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `0dc8e60` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `0dd7354` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `0e95fae` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #10 قبل rebase إلى e8ca4a0؛ مقابله الفردي على main غير معلن محليًا |
+| `14568b6` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `14b3252` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor 14b3252 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `14e5da0` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `15af0ad` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `163b6af` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `17a2c28` | marked-outside-history | خارج تاريخ main المضمون | ذُكر أبًا لالتزام منشور غير موجود محليًا ككائن؛ لا دليل محلي أنه سلف main |
+| `18e1a05` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `194b7c3` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor 194b7c3 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `1bc00ae` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `23384a6` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `2368c6a` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `282b048` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `286c252` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `2a07622` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `2abcbee` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `2e51e09` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `2e95bb6` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `32e6d79` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor 32e6d79 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `3365131` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `341aa48` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `346edda` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor 346edda 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `35c7382` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `398331d` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `3a16c8a` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `3b056fd` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `411b8c9` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `4145bd9` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `415439e` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `41b9f86` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `46e4901` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `489ac8f` | marked-outside-history | mirror-repo commit — خارج تاريخ main | رأس مرآة uao-doc عند قياس تدقيق __35 في 2026-12-30؛ التزام مستودع مرآة لا مستودع uao |
+| `49769d3` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `4a743be` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `4e97c63` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `4f0eeaa` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `51ffc06` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `5276d5d` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `529acdc` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `53ad599` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `53ec30e` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `5751f28` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `57886c3` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `583ed69` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `58ad5a0` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `59e61a7` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `5b60142` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `5bbb21f` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `5bc70e3` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `5ce273b` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `5d75848` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `5ed7d6c` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `5eee4ca` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `62d1dab` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `64518f8` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `66b673d` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `6cde8a7` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `6d55bc9` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor 6d55bc9 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `6f342c2` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `73fb1ab` | marked-outside-history | خارج تاريخ main المضمون | غير موجود في أي فرع منشور (M-01)؛ لا يُقرأ مرجعًا قابلًا للحل |
+| `749ac71` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor 749ac71 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `766589e` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `7ab1680` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `7b96a9c` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `7c576a6` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `7d11866` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `7d4afe6` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor 7d4afe6 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `7d520aa` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `7da7af9` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `7ee3cbf` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `81613dd` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `828a8b4` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `84277ab` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor 84277ab 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `854b996` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `87415cd` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `8b66aba` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `8c88d46` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor 8c88d46 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `8da94f4` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `919e246` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `92debb9` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `99b9c4c` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `9a4300b` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `9a5c23a` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `9b456eb` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `9c39b9d` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor 9c39b9d 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `9d21a0b` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `a015f7e` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `a1c2088` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `a45f2f5` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `a467755` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `a6c6e16` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `a91008f` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `a973677` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor a973677 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `abafe7f` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor abafe7f 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `adeef4e` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `b07fba0` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `b88c147` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي X-2/X-3 إصلاح إعادة فحص المراجع الختامي 16-ب في شجرة المنفّذ بهذا المعرّف؛ غير منشور على main بهذا المعرّف |
+| `b854b93` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `ba22696` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `bdcb4e6` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `bee9074` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `bf0befc` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `bf75dc7` | ancestor-declared | سلف main معلن | كائن محلي موجود وسلف للسلسلة المعلنة `62d7c44` محليًا (`git merge-base --is-ancestor bf75dc7 62d7c44` ناجح محليًا؛ صحّح كسر مراجع 16-ب وسمًا كاذبًا خارج التاريخ) |
+| `c04a5b7` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `c334d21` | marked-outside-history | mirror-repo commit — خارج تاريخ main | رأس مرآة uao-map عند قياس تدقيق __35 في 2026-12-30؛ التزام مستودع مرآة لا مستودع uao |
+| `c36dd22` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `c4e8b86` | marked-outside-history | خارج تاريخ main المضمون | رأس منشور سابق ذُكر غير موجود محليًا ككائن؛ لا دليل محلي أنه سلف main |
+| `c776ce3` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `cacdc7a` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `cbc5e9b` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `cbde0f6` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `cd8ad34` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `d2dfa11` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `d4dc0dd` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `d634c22` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `d9e074f` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `e4080e5` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `e4ac68d` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `e554bdd` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `ebcf2c8` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `ec23b66` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `ee74ede` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `f03cd3e` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي X-2 إصلاح كسور مراجع 16-ب في شجرة المنفّذ بهذا المعرّف؛ غير منشور على main بهذا المعرّف |
+| `f1cbb87` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `f5d5ff7` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `f6360f2` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `f955861` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `fa56649` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `fa5bcc1` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `fab865c` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `fade0e0` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `fb88e8c` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `fb8ea60` | marked-outside-history | branch commit — خارج تاريخ main | التزام فرع audit-r7-remediation المنشور على الفرع (نطاق COMMIT_MAP أعلاه وحقبة PR #5)؛ ليس سلفًا معلنًا لـmain |
+| `fc28728` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+| `fc4f1a8` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #11 قبل rebase؛ مقابله الفردي على main غير معلن محليًا |
+| `fc6baca` | marked-outside-history | branch commit pre-rebase — خارج تاريخ main | التزام فرع PR #10 قبل rebase إلى e8ca4a0؛ مقابله الفردي على main غير معلن محليًا |
+| `fddb35c` | marked-outside-history | خارج تاريخ main المضمون | لا دليل محلي أنه سلف main المنشور؛ موسوم فلا يُقرأ مرجعًا قابلًا للحل من main، وmerge-base على المنشور هو الحكم |
+| `ffc271b` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+
+| `5c546d6` | marked-outside-history | local-unpublished — خارج تاريخ main | التزام محلي في شجرة المنفّذ بهذا المعرّف (جولات محلية قبل rebase)؛ غير منشور على main بهذا المعرّف |
+<!-- commit-references:end -->

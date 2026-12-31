@@ -66,21 +66,26 @@ def make_repo(base, files):
 
 def build_real_shape(base, doc_differ=DOC_DIFFER,
                      map_differ=MAP_DIFFER, extra_doc=None,
-                     omit_doc=(), extra_map=None, omit_map=()):
+                     omit_doc=(), extra_map=None, omit_map=(),
+                     omit_doc_own=(), omit_map_own=()):
     """Synthetic uao main + mirrors in the declared real
     shape: uao-doc root README.md plus project/README.md
     among its 38 copied files, uao-map 21 copied files plus
-    root README.md and 73 roadmap/ files by design.  The
+    root README.md and 73 roadmap/ files by design, and a
+    root LICENSE in each mirror identical to the synthetic
+    main's LICENSE (W-3/R15-03: own by name, compared).  The
     synthetic main stands in for e8ca4a0's shape only; no
     live state is measured."""
     reference = json.loads(read("scripts/mirror_reference.json"))
     union = sorted(set(reference["uao-doc"])
                    | set(reference["uao-map"]))
     uao = make_repo(base / "uao", {
+        "LICENSE": "proprietary synthetic license\n",
         "kernel.lock": "synthetic-lock\n",
         "src/uaoxxx/kernel_lock.py": "# synthetic\n",
         **{rel: f"main shape: {rel}\n" for rel in union}})
     doc_files = {
+        "LICENSE": "proprietary synthetic license\n",
         "README.md": "mirror-own front page uao-doc\n",
         **{f"project/{rel}": (
             f"stale shape: {rel}\n" if rel in doc_differ
@@ -89,8 +94,11 @@ def build_real_shape(base, doc_differ=DOC_DIFFER,
            if rel not in omit_doc}}
     if extra_doc:
         doc_files.update(extra_doc)
+    for rel in omit_doc_own:
+        doc_files.pop(rel, None)
     doc = make_repo(base / "uao-doc", doc_files)
     map_files = {
+        "LICENSE": "proprietary synthetic license\n",
         "README.md": "mirror-own front page uao-map\n",
         **{f"project/{rel}": (
             f"stale shape: {rel}\n" if rel in map_differ
@@ -102,6 +110,8 @@ def build_real_shape(base, doc_differ=DOC_DIFFER,
            not in omit_map}}
     if extra_map:
         map_files.update(extra_map)
+    for rel in omit_map_own:
+        map_files.pop(rel, None)
     mapr = make_repo(base / "uao-map", map_files)
     return uao, doc, mapr, reference
 
@@ -123,9 +133,9 @@ class TestV2V3MirrorRealShape(unittest.TestCase):
             self.assertEqual(built["uao-doc"], reference["uao-doc"])
             self.assertEqual(built["uao-map"], reference["uao-map"])
             self.assertEqual(captures["uao-doc"]["own_files"],
-                             ["README.md"])
+                             ["LICENSE", "README.md"])
             self.assertEqual(len(captures["uao-map"]["own_files"]),
-                             74)  # root README + 73 roadmap/
+                             75)  # LICENSE + README + 73 roadmap/
 
     def test_measure_differ_12_6_by_name_and_drift_exit(self):
         mod = load_post_owner_step()
@@ -137,7 +147,9 @@ class TestV2V3MirrorRealShape(unittest.TestCase):
                              sorted(DOC_DIFFER))
             self.assertEqual(len(doc_result["identical"]), 26)
             self.assertEqual(doc_result["missing_in_main"], [])
-            self.assertEqual(doc_result["by_design"], ["README.md"])
+            self.assertEqual(doc_result["by_design"],
+                             ["LICENSE", "README.md"])
+            self.assertEqual(doc_result["own_differ"], [])
             self.assertTrue(doc_result["drift"])
             map_result = mod.measure_mirror(mapr, uao, "main")
             # 6, not 7: the mirror-own root README.md is not
@@ -146,10 +158,13 @@ class TestV2V3MirrorRealShape(unittest.TestCase):
                              sorted(MAP_DIFFER))
             self.assertEqual(len(map_result["identical"]), 15)
             self.assertEqual(map_result["missing_in_main"], [])
-            self.assertEqual(len(map_result["by_design"]), 74)
+            self.assertEqual(len(map_result["by_design"]), 75)
             self.assertIn("README.md", map_result["by_design"])
+            self.assertIn("LICENSE", map_result["by_design"])
+            self.assertEqual(map_result["own_differ"], [])
             self.assertTrue(all(
-                rel == "README.md" or rel.startswith("roadmap/")
+                rel in ("LICENSE", "README.md")
+                or rel.startswith("roadmap/")
                 for rel in map_result["by_design"]))
             # CLI: undeclared drift exits nonzero, sections
             # separated in the output.
@@ -285,16 +300,17 @@ class TestV2V3MirrorRealShape(unittest.TestCase):
 
     def test_declared_own_counts_and_github_allowed(self):
         # Declared reference, not a blind hard number: the
-        # reference declares expected own counts (uao-doc 1,
-        # uao-map 74 = root README + 73 roadmap/) and allows
+        # reference declares expected own counts (uao-doc 2
+        # = LICENSE + root README, uao-map 75 = LICENSE +
+        # root README + 73 roadmap/, W-3/R15-03) and allows
         # a future mirror .github/ without drift; a changed
         # roadmap count is drift until a legitimate sync
         # re-captures the reference.
         reference = json.loads(read("scripts/mirror_reference.json"))
         self.assertEqual(
-            reference["own"]["uao-doc"]["expected_count"], 1)
+            reference["own"]["uao-doc"]["expected_count"], 2)
         self.assertEqual(
-            reference["own"]["uao-map"]["expected_count"], 74)
+            reference["own"]["uao-map"]["expected_count"], 75)
         self.assertIn(".github/",
                       reference["own"]["uao-doc"]["prefixes"])
         self.assertIn("roadmap/",
@@ -309,8 +325,8 @@ class TestV2V3MirrorRealShape(unittest.TestCase):
                 uao, ("uao-doc", doc), ("uao-map", mapr))
             self.assertEqual(proc.returncode, 0,
                              proc.stdout + proc.stderr)
-            self.assertIn("by_design=2", proc.stdout)
-            self.assertIn("by_design=74", proc.stdout)
+            self.assertIn("by_design=3", proc.stdout)
+            self.assertIn("by_design=75", proc.stdout)
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             uao, _doc, mapr, _ref = build_real_shape(
@@ -356,7 +372,7 @@ class TestV2V3MirrorRealShape(unittest.TestCase):
     def test_map_count_preserving_swap_is_drift(self):
         # Final-recheck break (V-3): deleting
         # roadmap/v3/synthetic-00.md and adding a stale
-        # roadmap/STATUS.md kept by_design=74 exit 0.  The
+        # roadmap/STATUS.md kept by_design=75 exit 0.  The
         # reconstructed reference declares roadmap/** by
         # pattern (names incomplete), but a roadmap/ file
         # shadowing a uao name is unexpected_own.
@@ -396,7 +412,7 @@ class TestV2V3MirrorRealShape(unittest.TestCase):
             self.assertTrue(
                 reference["own"]["uao-map"]["names_complete"])
             self.assertEqual(
-                len(reference["own"]["uao-map"]["names"]), 74)
+                len(reference["own"]["uao-map"]["names"]), 75)
             self.assertIn(
                 "roadmap/v3/synthetic-00.md",
                 reference["own"]["uao-map"]["names"])
@@ -408,7 +424,7 @@ class TestV2V3MirrorRealShape(unittest.TestCase):
                 uao, ("uao-map", swapped), reference=captured)
             self.assertEqual(proc.returncode, 1,
                              proc.stdout + proc.stderr)
-            self.assertIn("by_design=73", proc.stdout)
+            self.assertIn("by_design=74", proc.stdout)
             self.assertIn("unexpected_own=1", proc.stdout)
             self.assertIn("(drift): roadmap/v3/renamed.md",
                           proc.stdout)
@@ -914,7 +930,9 @@ class TestV6Round14Classification(unittest.TestCase):
 
     def test_s_items_not_live_complete_and_t_no_go(self):
         audit = read("docs/AUDIT_REMEDIATION.md")
-        section = audit.split("## توجيه المنفذ 14", 1)[1]
+        # Round 15 section follows; scope to round 14 only.
+        section = audit.split("## توجيه المنفذ 14", 1)[1] \
+            .split("\n## ", 1)[0]
         for item in ("V-1", "V-2", "V-3", "V-4", "V-5", "V-6"):
             self.assertIn(f"| {item} ", section, item)
         for item in ("S-1", "S-2", "S-5", "S-8"):
@@ -945,7 +963,9 @@ class TestV6Round14Classification(unittest.TestCase):
 
     def test_treated_go_inserted_in_s_row_rejected(self):
         audit = read("docs/AUDIT_REMEDIATION.md")
-        section = audit.split("## توجيه المنفذ 14", 1)[1]
+        # Round 15 section follows; scope to round 14 only.
+        section = audit.split("## توجيه المنفذ 14", 1)[1] \
+            .split("\n## ", 1)[0]
         for claim in ("treated", "Go", "منجز حيًا",
                       # Final-recheck escapes, verbatim:
                       "go", "منجزٌ حيًا", "اكتمل حيًا"):

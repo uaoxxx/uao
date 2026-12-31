@@ -47,8 +47,11 @@ scripts/mirror_reference.json (uao-doc ‏38 وuao-map ‏21): حذف ملف
 منسوخ متوقع من المرآة (STATUS.md أو project/README.md مع بقاء
 الجذري) انحراف مسمى بخروج 1، لا غير مرئي. وما خارج project/ لا
 يُصنف ملكيًا بموضعه بل باسمه المعلن في قسم own بالمرجع — README.md
-الجذري (يتعايش مع project/README.md في uao-doc) وroadmap/ في
-uao-map و.github/ مستقبلًا، بعدد متوقع معلن 1/74 (عدّ roadmap/
+الجذري (يتعايش مع project/README.md في uao-doc) وLICENSE الجذري
+في المرآتين منذ الاستيراد (W-3/R15-03: ملكي بالاسم لكن محتواه
+يُقارن بـLICENSE في main لأنه الترخيص الاحتكاري نفسه، واختلافه
+انحراف مسمى own_differ لا يُبتلع بصمت) وroadmap/ في
+uao-map و.github/ مستقبلًا، بعدد متوقع معلن 2/75 (عدّ roadmap/
 داخله و.github/ خارجه فلا تحمّر إضافة CI) — يُسرد في قسم
 mirror-own by design (declared) منفصل ولا يُوصف بأنه غير موجود في
 uao؛ وغير المتوقع خارج project/ (STATUS.md جذري مثلًا) انحراف مسمى

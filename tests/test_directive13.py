@@ -664,7 +664,7 @@ class TestU3ReadmeOnePresentState(unittest.TestCase):
     def test_only_present_main_head(self):
         readme = read("README.md")
         self.assertEqual(self.problems(readme), [])
-        self.assertIn("**الحالة الحاضرة (2026-12-30):**", readme)
+        self.assertIn("**الحالة الحاضرة (2026-12-31):**", readme)
 
     def test_reviewer_spellings_caught(self):
         readme = read("README.md")

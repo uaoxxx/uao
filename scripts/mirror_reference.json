@@ -67,20 +67,26 @@
  "own": {
   "uao-doc": {
    "exact": [
+    "LICENSE",
     "README.md"
    ],
    "prefixes": [
     ".github/"
    ],
    "names": [
+    "LICENSE",
     "README.md"
    ],
    "names_complete": true,
    "patterns": [],
-   "expected_count": 1
+   "compared": [
+    "LICENSE"
+   ],
+   "expected_count": 2
   },
   "uao-map": {
    "exact": [
+    "LICENSE",
     "README.md"
    ],
    "prefixes": [
@@ -88,14 +94,18 @@
     ".github/"
    ],
    "names": [
+    "LICENSE",
     "README.md"
    ],
    "names_complete": false,
    "patterns": [
     "roadmap/**"
    ],
-   "expected_count": 74
+   "compared": [
+    "LICENSE"
+   ],
+   "expected_count": 75
   }
  },
- "own_provenance": "Declared mirror-own shape (directive 14 V-3 + final recheck), NOT a live measurement: root README.md front page in each mirror (uao-doc own names complete: that one file), roadmap/ in uao-map (73 files per audit edition 14, so expected own count 74; uao-doc 1) declared by pattern roadmap/** with names_complete false because the reconstructed reference does not know the 73 roadmap names -- a roadmap/ file shadowing a uao name (roadmap/STATUS.md) is still unexpected_own drift, and capture regenerates the complete name list (names_complete true) at owner sync, after which names decide and a count-preserving swap is named drift. .github/ accepts only legitimate CI shapes (workflows/*.yml|yaml and declared companions), excluded from the count; anything else under .github/ is unexpected_own. Replaced by live capture (own section regenerated, declaration diff printed, --i-confirm-resync required if the declaration changed) at owner sync."
+ "own_provenance": "Declared mirror-own shape (directive 14 V-3 + final recheck, directive 15 W-3/R15-03), NOT a live measurement: root README.md front page and root LICENSE in each mirror (LICENSE present since the mirrors' import commits, audit edition 15 R15-03; uao-doc own names complete: those two files), roadmap/ in uao-map (73 files per audit edition 14, so expected own count 75; uao-doc 2) declared by pattern roadmap/** with names_complete false because the reconstructed reference does not know the 73 roadmap names -- a roadmap/ file shadowing a uao name (roadmap/STATUS.md) is still unexpected_own drift, and capture regenerates the complete name list (names_complete true) at owner sync, after which names decide and a count-preserving swap is named drift. LICENSE is own by name but listed in \"compared\": measure compares its bytes against uao main's LICENSE (the same proprietary all-rights-reserved license), so a differing mirror LICENSE is named own_differ drift, never silently swallowed; a deliberately divergent mirror license must change this declaration, which capture diffs and refuses without --i-confirm-resync. .github/ accepts only legitimate CI shapes (workflows/*.yml|yaml and declared companions), excluded from the count; anything else under .github/ is unexpected_own. Replaced by live capture (own section regenerated, declaration diff printed, --i-confirm-resync required if the declaration changed) at owner sync."
 }

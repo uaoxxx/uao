@@ -14,7 +14,7 @@
 | إنتاجية بوابة | 2029–2076 عملية/ث | نفس العيّنة والتشغيلات الثلاثة، عملية واحدة |
 | تبديل غلاف (تحوّر) | متوسط 2.291–2.335 ms، max 2.678–2.965 ms | n=18 تبديل سياق محلي، نفس التشغيلات الثلاثة |
 | سياقات مدعومة | <!-- docnum:contexts -->6<!-- /docnum --> | الهدف ≥10 **غير محقق** (M-18)؛ الموجود فعلًا في `shell.py:DEFAULT_CONTEXTS`: lab/company/hospital/factory/state/home |
-| اختبارات | <!-- docnum:tests -->838<!-- /docnum --> | unittest discovery؛ العدد مولّد بـ`scripts/update_doc_numbers.py` لا يدوي |
+| اختبارات | <!-- docnum:tests -->857<!-- /docnum --> | unittest discovery؛ العدد مولّد بـ`scripts/update_doc_numbers.py` لا يدوي |
 | تغطية كود | <!-- docnum:coverage_pct -->80<!-- /docnum -->% | coverage src+training، <!-- docnum:statements -->10443<!-- /docnum --> عبارة؛ الرقم من قياس 2026-12-29 على 756 اختبارًا، لا من الشجرة الحالية؛ يُحدَّث فقط بـ`--run-coverage` |
 | سلامة تدقيق بعد الحمل | audit_ok=true، **4004 قيود** (قبل مرحلة 3؛ الآن +قيد قرار حذف لكل تقليم عند سقف 1000 قرار) | benchmark n=2000 أُعيد تشغيله فعليًا 2026-12-27 (3 مرات، `audit_entries: 4004` في كلها) بعد إصلاح M-05: الميزانية الممنوحة = n × تكلفة echo الفعّالة (1.0) ضمن سقف المنح، فلم يعد يفشل عند n>1000 كما في التدقيق R7 |
 

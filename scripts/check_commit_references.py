@@ -3,9 +3,18 @@
 docs is classified against published main's history.
 
 Declared limit, at full size: this tree has no remote
-and no published main objects, so there is no live
+and no origin/main ref (the published main head
+9d5f56b and the objects 9497901/411b8c9 are absent
+locally), so there is no live
 `git merge-base --is-ancestor <sha> origin/main` check
-here and none is claimed.  The classification is a
+against published main possible here and none is
+claimed.  That is not a claim that no published
+objects exist locally: f315714's object IS present
+locally (ancestor of the local
+remotes/published/audit-r7-remediation ref, not of
+HEAD); its presence still gives no merge-base target
+for published main, so its row's source remains the
+auditor's measurement on the published tree.  The classification is a
 declared list -- the table in docs/COMMIT_MAP.md --
 maintained by hand with its evidence stated per row;
 the auditor's merge-base run on the published tree is
@@ -56,6 +65,19 @@ cited outside these conventions (6 chars, mixed
 case, 9-39 chars with no commit word nearby and not
 declared) escapes extraction; that is a stated
 limit, not a proof of absence.
+
+Round 17 (Y-1, R17-01/R17-02): the auditor measured
+every row with merge-base on published main (160 of
+162 correct) and found two wrong rows: 9497901 is a
+PR #4 branch commit, not an ancestor of main (its
+same-message counterpart on main is f315714), and
+411b8c9 is an ancestor of main.  AUDITOR_CORRECTIONS
+below pins those three rows to the auditor's measured
+values so reverting to the wrong classification fails
+locally.  Pinning measured values is not a live
+merge-base check and does not make this checker one:
+the auditor's run on the published tree remains the
+authority for every row, pinned or not.
 """
 import os
 import re
@@ -86,6 +108,73 @@ DECLARED_NON_COMMITS = {
     "fdcdd7f908a0fbcf": "16-hex fingerprint half in "
                         "docs/ADVERSARIAL_AUDIT_2026-12-25.md",
 }
+# Rows pinned to the auditor's merge-base measurement
+# on published main (round 17, R17-01/R17-02; source is
+# that declared measurement, not a local live check --
+# no origin/main ref or 9d5f56b/9497901/411b8c9 object
+# exists locally, so no live merge-base against
+# published main is possible here, even though
+# f315714's object is present locally as an ancestor
+# of remotes/published/audit-r7-remediation, not of
+# HEAD).  ident ->
+# (category, counterpart-or-None, required reason
+# phrases, forbidden reason phrases).  The reason
+# phrases are the decisive ones only (independent
+# reviewer break: keeping the category while rewriting
+# 411b8c9's reason to say it is outside main's history
+# and not an ancestor, or 9497901's to call it a direct
+# ancestor, passed before this pin); the rest of the
+# reason stays free prose.  Final-recheck widening:
+# appending a contradicting sentence while keeping the
+# required phrases, or negating a required phrase by
+# prefixing it with a negation word, also escaped;
+# named contradicting forms are now forbidden and a
+# negation word immediately before a required phrase
+# fails.  Declared limit at full size: this is still
+# a phrase net -- a contradicting sentence in other
+# wording escapes it, and the auditor's reading of
+# the reason is the judge.  Changing a row away from
+# these values fails check(); a future auditor
+# measurement superseding them must update this pin and
+# the table together, in the open.
+AUDITOR_CORRECTIONS = {
+    "9497901": ("counterpart-mapped", "f315714",
+                ("خارج تاريخ main بهذا المعرّف",
+                 "ليس سلفًا لـmain",
+                 "مقابله على main بالرسالة نفسها"),
+                ("سلف مباشر", "سلف main معلن",
+                 "لكنه سلف", "هو سلف main",
+                 "سلف main فعلًا", "سلف main حقًا",
+                 "ينتمي إلى تاريخ main",
+                 "داخل تاريخ main",
+                 "سلف main بقياس المدقق",
+                 "ليس خارج تاريخ main",
+                 "is an ancestor of main")),
+    "411b8c9": ("ancestor-declared", None,
+                ("سلف main بقياس المدقق",),
+                ("ليس سلفًا", "غير سلف",
+                 "ليس سلف main",
+                 "خارج تاريخ main فعلًا",
+                 "خارج تاريخ main حقًا",
+                 "لا ينتمي إلى تاريخ main",
+                 "ليس في تاريخ main",
+                 "not an ancestor")),
+    "f315714": ("ancestor-declared", None,
+                ("سلف main بقياس المدقق",
+                 "مقابله على main بالرسالة نفسها"),
+                ("ليس سلفًا", "غير سلف",
+                 "ليس سلف main",
+                 "خارج تاريخ main بهذا المعرّف",
+                 "خارج تاريخ main فعلًا",
+                 "خارج تاريخ main حقًا",
+                 "لا ينتمي إلى تاريخ main",
+                 "ليس في تاريخ main",
+                 "not an ancestor")),
+}
+# A negation word immediately before a required phrase
+# ("ليس سلف main بقياس المدقق") keeps the phrase as a
+# substring while reversing it; that form fails too.
+_NEGATION_BEFORE = r"(?:ليس|ليست|لا|ما|غير)\s+"
 _FINGERPRINT_WORDS = ("بصمة", "بصمته", "sha256", "digest",
                       "مفتاح")
 _COMMIT_WORDS = ("commit", "التزام", "رأس", "main", "فرع",
@@ -270,6 +359,50 @@ def check(root=ROOT, docs=None, read=None):
             problems.append(
                 f"{ident}: marked-outside-history row "
                 f"without the explicit mark {OUTSIDE_MARK!r}")
+    for ident, (category, counterpart, required,
+                forbidden) in sorted(
+            AUDITOR_CORRECTIONS.items()):
+        if ident not in rows:
+            # A synthetic table that never mentions the
+            # pinned identifier makes no claim about it;
+            # a mentioned identifier without its pinned
+            # row is a dropped correction and fails.
+            if ident in mentioned:
+                problems.append(
+                    f"{ident}: auditor-measured correction "
+                    "(round 17) row missing")
+            continue
+        actual_category, actual_mark, reason = rows[ident]
+        if actual_category != category:
+            problems.append(
+                f"{ident}: auditor-measured correction "
+                f"(round 17) requires {category}, row "
+                f"says {actual_category}")
+        elif counterpart is not None and \
+                actual_mark.strip("` ") != counterpart:
+            problems.append(
+                f"{ident}: auditor-measured correction "
+                f"(round 17) requires counterpart "
+                f"{counterpart}, row says "
+                f"{actual_mark.strip('` ')!r}")
+        for phrase in required:
+            if phrase not in reason:
+                problems.append(
+                    f"{ident}: auditor-measured correction "
+                    f"(round 17) reason must state "
+                    f"{phrase!r}")
+            elif re.search(_NEGATION_BEFORE
+                           + re.escape(phrase), reason):
+                problems.append(
+                    f"{ident}: auditor-measured correction "
+                    f"(round 17) reason negates "
+                    f"{phrase!r}")
+        for phrase in forbidden:
+            if phrase in reason:
+                problems.append(
+                    f"{ident}: auditor-measured correction "
+                    f"(round 17) reason must not state "
+                    f"{phrase!r}")
     for rel, ids in sorted(per_doc.items()):
         non_ancestor = [
             ident for ident in ids

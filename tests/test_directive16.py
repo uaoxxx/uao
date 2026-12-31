@@ -7,8 +7,10 @@ head, a gate Go, or a live mirror/HF measurement.  The
 published main (9d5f56b, PR #11 rebase-merged
 2026-12-31, push CI 52876670307 green) is the auditor's
 reading delivered with directive 16-b; this tree has no
-remote and no published objects, so nothing here
-re-measures the published tree.  M0-M8 remain No-Go.
+remote and no origin/main ref (9d5f56b/9497901/
+411b8c9 objects absent locally, though f315714's
+object is present), so nothing here re-measures the
+published tree.  M0-M8 remain No-Go.
 """
 import re
 import unittest
@@ -386,8 +388,10 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
     is ancestor-declared, counterpart-mapped, or marked
     outside main's history in docs/COMMIT_MAP.md, checked
     by scripts/check_commit_references.py.  Declared
-    limit: no live merge-base here (no published main
-    objects locally); the table is a declared list and
+    limit: no live merge-base against published main
+    here (no origin/main ref locally, even though
+    f315714's object is present); the table is a
+    declared list and
     the auditor's merge-base run is the authority."""
 
     @classmethod
@@ -545,9 +549,19 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
         rows, problems = self.ccr.parse_table(
             read("docs/COMMIT_MAP.md"))
         self.assertEqual(problems, [])
-        for ident in ("9039909", "9497901"):
-            self.assertEqual(rows[ident][0],
-                             "ancestor-declared", ident)
+        self.assertEqual(rows["9039909"][0],
+                         "ancestor-declared")
+        # Round 17 (Y-1): the auditor's merge-base run on
+        # published main measured 9497901 as a PR #4
+        # branch commit, not an ancestor; its same-message
+        # counterpart on main is f315714.
+        self.assertEqual(rows["9497901"][0],
+                         "counterpart-mapped")
+        self.assertIn("f315714", rows["9497901"][1])
+        self.assertEqual(rows["f315714"][0],
+                         "ancestor-declared")
+        self.assertEqual(rows["411b8c9"][0],
+                         "ancestor-declared")
         for ident in ("1506530", "4162542", "7810585",
                       "2646818", "2663789", "5412117"):
             self.assertEqual(rows[ident][0],
@@ -644,7 +658,11 @@ class TestX5Round16Classification(unittest.TestCase):
             from tests.test_directive14 import (
                 classification_violations)
         audit = read("docs/AUDIT_REMEDIATION.md")
-        section = audit.split("## توجيه المنفذ 16-ب", 1)[1]
+        # Scoped to the round-16-b section: round 17
+        # appends its own S/T classification after it.
+        section = audit.split(
+            "## توجيه المنفذ 16-ب", 1)[1].split(
+            "## توجيه المنفذ 17", 1)[0]
         for item in ("X-1", "X-2", "X-3", "X-4", "X-5"):
             self.assertIn(f"| {item} ", section, item)
         for item in ("S-1", "S-2", "S-5", "S-8"):

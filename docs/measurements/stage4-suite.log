@@ -1,7 +1,0 @@
-stage4 suite twice in one HOME (/tmp/tmp.ZJ6eUUNp1c)
-Ran 552 tests in 62.896s
-OK
-Ran 552 tests in 63.228s
-OK
-coverage 79% (update_doc_numbers --run-coverage)
-verify_roadmap: 103 passed, 0 failed

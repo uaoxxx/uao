@@ -1,5 +1,6 @@
 # إضافة بطاقتي النموذج والبيانات (S-05) — التعلم ليس تعلم v3
 
+> تصنيف معرّفات الالتزامات المذكورة في هذه الوثيقة مقابل تاريخ `main` (سلف معلن/مقابل على `main`/موسوم خارج تاريخه): `docs/COMMIT_MAP.md` قسم X-3 (2026-12-31).
 تنطبق على بطاقتي `uaoxxx/model` و`uaoxxx/dataset`
 (`artifacts/hf/model/README.md` و`artifacts/hf/dataset/README.md`).
 

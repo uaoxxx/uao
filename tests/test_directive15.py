@@ -412,19 +412,29 @@ class TestW4ReadmeMatchesPastedHead(unittest.TestCase):
             readme_paste_violations(readme, live, kit), [])
         self.assertIn("**الحالة الحاضرة (2026-12-31):**",
                       readme)
+        # X-2 (directive 16-b): PR #11 rebase-merged;
+        # main at 9d5f56b, push CI green by the auditor's
+        # reading, log not read with our tools.
+        self.assertIn("`main` المنشور عند `9d5f56b`", readme)
+        self.assertIn("52876670307", readme)
+        self.assertIn("مكتمل أخضر بقراءة المدقق", readme)
+        self.assertIn("لم يُقرأ السجل", readme)
+        self.assertIn("بأدواتنا", readme)
+        self.assertIn("`25a8347`", readme)
+        self.assertIn("branch commit pre-rebase", readme)
         self.assertIn("`4f0eeaa`", readme)
         self.assertIn("`ebcf2c8`", readme)
         self.assertIn(kit, readme)
         self.assertIn("52860422899", readme)
-        self.assertIn("مكتمل أخضر بالوظائف الثلاث", readme)
-        self.assertIn("3.11/3.12/3.13 success", readme)
-        # Log contents not read with our tools: disclosed,
-        # not claimed.
-        self.assertIn("لم يُقرآ بأدواتنا", readme)
-        # main still continue-on-error; branch is not.
-        self.assertIn("على `main` المنشور (`e8ca4a0`)", readme)
-        self.assertIn("بـ`continue-on-error`", readme)
-        self.assertIn("فلا `continue-on-error` فيه", readme)
+        # main now has no continue-on-error; the e8ca4a0
+        # state is dated history until the merge.  The
+        # fingerprint-conditional awaiting-paste guard
+        # above is unchanged: live==kit on main too, so
+        # an awaiting-paste claim is still rejected.
+        self.assertIn("في سير عمل `main` الحالي بلا", readme)
+        self.assertIn("تاريخيًا قبل الدمج", readme)
+        self.assertIn("بـ`continue-on-error` حتى دمج PR #11",
+                      readme)
         self.assertIn("M0 غير مستوفى", readme)
         self.assertIn("No-Go", readme)
 
@@ -514,7 +524,10 @@ class TestW5Round15Classification(unittest.TestCase):
 
     def test_round15_table_and_classification(self):
         audit = read("docs/AUDIT_REMEDIATION.md")
+        # Scope to the round-15 section only; later
+        # rounds (16-b) carry their own S/T rows.
         section = audit.split("## توجيه المنفذ 15", 1)[1]
+        section = section.split("## توجيه المنفذ 16", 1)[0]
         for item in ("W-1", "W-2", "W-3", "W-4", "W-5"):
             self.assertIn(f"| {item} ", section, item)
         for item in ("S-1", "S-2", "S-5", "S-8"):

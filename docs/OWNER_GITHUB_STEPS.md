@@ -72,6 +72,8 @@ M0؛ M0–M8 كلها No-Go وS-04b مفتوح وHF بلا تحديث (R-10).
 
 القول السابق «دفع workflow معلّق» متقادم ومصحح هنا: ملف
 `.github/workflows/training.yml` مدفوع باسم `ci` منذ `411b8c9`
+(سلف `main` بقياس المدقق على المنشور، جولة 17 Y-1؛ تصنيفه في
+`docs/COMMIT_MAP.md` ‏`ancestor-declared`)
 (بلا ترقية pip، خطوتا `verify_roadmap.py` و
 `verify_roadmap_v3.py` غير الحاجبة الموثقة N-05)، وكان CI عليه أخضر
 عندئذٍ (لقطة تاريخية 2026-12-28) على `main` عند

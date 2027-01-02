@@ -32,6 +32,9 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 ROOT = os.path.join(os.path.dirname(__file__), "..")
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
 from uaoxxx.shell import egress_guard
 from uaoxxx.errors import UnknownOutcomeError, ValidationError
@@ -195,7 +198,7 @@ class TestH01StaleGuardStateReviewerBreak(unittest.TestCase):
             self.assertTrue(
                 any("stale" in e and "egress denied" in e
                     for e in errors), errors)
-            self.assertNotIn("dns: allowed", errors)
+            assert_not_in(self, "dns: allowed", errors)
 
     def test_stale_pool_worker_denied_during_empty_window(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -309,8 +312,8 @@ class TestH01StaleGuardStateReviewerBreak(unittest.TestCase):
             try:
                 pid, fd = _prebound_forkpty()
             except UnknownOutcomeError as exc:
-                self.assertIn("audit hook", str(exc))
-                self.assertIn("os.forkpty", str(exc))
+                assert_in(self, "audit hook", str(exc))
+                assert_in(self, "os.forkpty", str(exc))
             else:
                 if pid == 0:  # child: never run test code
                     os._exit(0)
@@ -328,7 +331,7 @@ class TestH01StaleGuardStateReviewerBreak(unittest.TestCase):
                 # Dummy args: the patch must deny before the C
                 # function ever sees them.
                 subprocess._fork_exec()
-        self.assertIn("fork_exec", str(ctx.exception))
+        assert_in(self, "fork_exec", str(ctx.exception))
 
 
 class TestH03MutationKillers(unittest.TestCase):
@@ -361,7 +364,7 @@ class TestH03MutationKillers(unittest.TestCase):
                 result.decision_id, "success", bob,
                 payload["signature_hex"], payload["nonce"],
                 payload["issued_at"])
-        self.assertIn("outcome nonce already consumed",
+        assert_in(self, "outcome nonce already consumed",
                       str(ctx.exception))
         # Replay with a destroyed signature: still replay, proving
         # the consumed-nonce check runs before signature verify.
@@ -369,7 +372,7 @@ class TestH03MutationKillers(unittest.TestCase):
             k.record_later_outcome_signed(
                 result.decision_id, "success", bob,
                 "00" * 64, payload["nonce"], payload["issued_at"])
-        self.assertIn("outcome nonce already consumed",
+        assert_in(self, "outcome nonce already consumed",
                       str(ctx.exception))
 
     def test_consume_nonce_second_use_refused(self):
@@ -431,9 +434,9 @@ class TestMeasureStage4LockedMode(unittest.TestCase):
         module = self._load()
         skipped = module.transport_text(skip_kernel_lock=True)
         locked = module.transport_text(skip_kernel_lock=False)
-        self.assertIn("--skip-kernel-lock", skipped)
-        self.assertNotIn("--skip-kernel-lock", locked)
-        self.assertIn("kernel.lock verified", locked)
+        assert_in(self, "--skip-kernel-lock", skipped)
+        assert_not_in(self, "--skip-kernel-lock", locked)
+        assert_in(self, "kernel.lock verified", locked)
 
     def test_serve_command_locked_mode_omits_skip_flag(self):
         module = self._load()
@@ -443,8 +446,8 @@ class TestMeasureStage4LockedMode(unittest.TestCase):
         skipped = module.serve_command(
             skip_kernel_lock=True, state_path="/tmp/s.db",
             anchor_key_file="/tmp/a.key")
-        self.assertNotIn("--skip-kernel-lock", locked)
-        self.assertIn("--skip-kernel-lock", skipped)
+        assert_not_in(self, "--skip-kernel-lock", locked)
+        assert_in(self, "--skip-kernel-lock", skipped)
 
 
 class TestTrainingKeyPassphrase(unittest.TestCase):
@@ -456,7 +459,7 @@ class TestTrainingKeyPassphrase(unittest.TestCase):
             path = os.path.join(tmp, "key.pem")
             signing.generate_key(path, passphrase="audit25-test-pass")
             raw = Path(path).read_bytes()
-            self.assertIn(b"ENCRYPTED", raw)
+            assert_in(self, b"ENCRYPTED", raw)
             with mock.patch.dict(
                     os.environ,
                     {signing.ENV_KEY_PASSPHRASE: "audit25-test-pass"}):
@@ -492,7 +495,7 @@ class TestAdapterSecretEnvPop(unittest.TestCase):
             for name in ("OPENAI_API_KEY", "UAOXXX_HTTP_BASE_URL",
                          "UAOXXX_WEBHOOK_URL",
                          "UAOXXX_OPENAI_BASE_URL"):
-                self.assertNotIn(name, os.environ)
+                assert_not_in(self, name, os.environ)
 
 
 class TestN2501AsyncioSocketpairUnderGuard(unittest.TestCase):
@@ -2015,7 +2018,7 @@ class TestWorkflowAndDocs(unittest.TestCase):
         # lines, trailing comma, quoted key, space before
         # the colon, push+pull_request lists together) are
         # accepted; see the synthetic-forms test.
-        self.assertIn(self._push_branch_lists(wf),
+        assert_in(self, self._push_branch_lists(wf),
                       ([("main",)],
                        [("main", "audit-r7-remediation")]),
                       self._push_branch_lists(wf))
@@ -2033,22 +2036,25 @@ class TestWorkflowAndDocs(unittest.TestCase):
             self.assertEqual(
                 self._push_total_disablers(kit.read_text()),
                 [])
-        self.assertIn('RELEASE_CHECK_SKIP_UNIT_TESTS: "1"', wf)
+        assert_in(self, 'RELEASE_CHECK_SKIP_UNIT_TESTS: "1"', wf)
 
     def test_progress_latest_line_corrected_in_place(self):
-        progress = Path(ROOT, "PROGRESS.md").read_text()
+        progress = docpath("PROGRESS.md").read_text()
         line = [ln for ln in progress.splitlines()
                 if "رُقّي candidate-0001 إلى latest" in ln]
-        self.assertTrue(line)
+        self.assertTrue(line, "PROGRESS.md: candidate-0001 "
+                              "latest line absent")
         self.assertTrue(
             any("أُزيل" in ln or "لا latest" in ln for ln in line),
-            line)
+            f"PROGRESS.md: {len(line)} matching line(s), "
+            f"none carries the removal/no-latest correction "
+            f"(content not printed)")
 
     def test_readme_auditor_claim_attributed_not_in_repo_evidence(self):
         # Literal path (audit __31 DP-03): this file reads the
         # root readme and the inventory must list it.
         readme = Path(ROOT, "README.md").read_text()
-        self.assertNotIn("تحقق المدقق المستقل من كل ذلك", readme)
+        assert_not_in(self, "تحقق المدقق المستقل من كل ذلك", readme)
 
 
 if __name__ == "__main__":

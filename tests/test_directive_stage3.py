@@ -29,11 +29,13 @@ from uaoxxx.learning import KernelLearning
 from uaoxxx.unknown import UnknownOutcome
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
 
 def read(rel):
-    with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
-        return f.read()
+    return doc_text(rel)
 
 
 class TestContractsPinned(unittest.TestCase):
@@ -46,16 +48,16 @@ class TestContractsPinned(unittest.TestCase):
                 self.assertEqual(
                     hashlib.sha256(f.read()).hexdigest(), digest, rel)
         for name in M1_CONTRACTS + OUTSIDE_M1_CONTRACTS:
-            self.assertIn(f"schemas/{name}.schema.json",
+            assert_in(self, f"schemas/{name}.schema.json",
                           pinned["files"])
 
     def test_jsonschema_pinned_dev_only_and_ci_step(self):
-        self.assertIn("jsonschema==4.23.0",
+        assert_in(self, "jsonschema==4.23.0",
                       read("requirements-dev.txt"))
-        self.assertNotIn("jsonschema", read("requirements.txt"))
+        assert_not_in(self, "jsonschema", read("requirements.txt"))
         ci = read(".github/workflows/training.yml")
-        self.assertIn("scripts/verify_roadmap.py", ci)
-        self.assertIn("PYTHONPATH=src:. .venv/bin/python "
+        assert_in(self, "scripts/verify_roadmap.py", ci)
+        assert_in(self, "PYTHONPATH=src:. .venv/bin/python "
                       "scripts/verify_roadmap.py",
                       read("scripts/verify_roadmap.py"))
 
@@ -126,49 +128,51 @@ class TestDocsStage3(unittest.TestCase):
         for rel in ("README.md", "docs/ROADMAP.md",
                     "docs/cards/model-dataset-card-addendum.md"):
             text = read(rel)
-            self.assertIn("ليس تعلم v3", text, rel)
-            self.assertIn("Governed Authority", text, rel)
+            assert_in(self, "ليس تعلم v3", text, rel)
+            assert_in(self, "Governed Authority", text, rel)
 
     def test_conflict_table_l0_and_outside_m1(self):
         text = read("docs/V3_CONFLICTS.md")
-        self.assertIn("تعارض تام", text)
-        self.assertIn("learning-record", text)
-        self.assertIn("shell-mutation", text)
-        self.assertIn("خارج M1", text)
-        self.assertIn("86400", text)
+        assert_in(self, "تعارض تام", text)
+        assert_in(self, "learning-record", text)
+        assert_in(self, "shell-mutation", text)
+        assert_in(self, "خارج M1", text)
+        assert_in(self, "86400", text)
 
     def test_gates_all_metrics_and_no_go(self):
         manifest = json.loads(
             read("contracts/v3/schemas/metrics-manifest.json"))
         gates = read("docs/GATES.md")
         for key in manifest["metrics"]:
-            self.assertIn(key, gates)
+            assert_in(self, key, gates)
         for m in range(9):
-            self.assertIn(f"M{m} ", gates)
-        self.assertIn("لم يقس", gates)
+            assert_in(self, f"M{m} ", gates)
+        assert_in(self, "لم يقس", gates)
 
     def test_m0_drafts_unsigned_complete(self):
         for i in range(1, 13):
             text = read(f"docs/adr/ADR-{i:03d}.md")
-            self.assertIn("مسودة — غير موقّعة", text)
+            assert_in(self, "مسودة — غير موقّعة", text)
         signoff = read("docs/M0_OWNER_SIGNOFF.md")
         for i in range(1, 16):
-            self.assertIn(f"### {i}.", signoff)
-        self.assertIn("المنفّذ لم يوقّع", signoff)
+            assert_in(self, f"### {i}.", signoff)
+        assert_in(self, "المنفّذ لم يوقّع", signoff)
         golden = json.loads(
             read("docs/golden/gs-v1.0-draft.manifest.json"))
-        self.assertEqual(golden["cases"], 1000)
-        self.assertIn("DRAFT", golden["status"])
+        self.assertTrue(golden["cases"] == 1000,
+                        "golden draft case count mismatch "
+                        "(content not printed)")
+        assert_in(self, "DRAFT", golden["status"])
         # N-07/N-08: label source is the implementer formula, and
         # novel cases are self-labelled with no reference
         # distribution -- neither may regress to the old claims.
         self.assertTrue(golden["label_source"].startswith(
             "implementer formula repeating policy rules"))
-        self.assertNotIn("independent", golden["label_source"])
-        self.assertIn(
+        assert_not_in(self, "independent", golden["label_source"])
+        assert_in(self, 
             "self_labelled_novel_cases_"
             "no_reference_distribution", golden)
-        self.assertNotIn("ood_cases", golden)
+        assert_not_in(self, "ood_cases", golden)
 
 
 class TestMeasurementsAndD3(unittest.TestCase):
@@ -196,15 +200,15 @@ class TestMeasurementsAndD3(unittest.TestCase):
 
     def test_d3_candidates_not_activated_labels_not_kernel(self):
         report = json.loads(read("artifacts/stage3/stage3_report.json"))
-        self.assertIn("not_activated", report["status"])
-        self.assertIn("no kernel decision", report["label_source"])
+        assert_in(self, "not_activated", report["status"])
+        assert_in(self, "no kernel decision", report["label_source"])
         self.assertTrue(report["label_source"].startswith(
             "implementer formula repeating policy rules"))
-        self.assertNotIn("independent", report["label_source"])
+        assert_not_in(self, "independent", report["label_source"])
         self.assertFalse(os.path.exists(
             os.path.join(ROOT, "artifacts/stage3/latest")))
         src = read("training/stage3_candidates.py")
-        self.assertNotIn("gateway.submit", src)
+        assert_not_in(self, "gateway.submit", src)
         # Published dataset form: 12 text parts (single-file push
         # returned HTTP 413). Reassembly must reproduce the exact
         # bytes the report's dataset_sha256 was computed over, and a
@@ -232,7 +236,7 @@ class TestMeasurementsAndD3(unittest.TestCase):
         tampered = bytes([blob[0] ^ 1]) + blob[1:]
         self.assertNotEqual(
             hashlib.sha256(tampered).hexdigest(), manifest["sha256"])
-        self.assertNotIn("upload", src.split("No activation")[0]
+        assert_not_in(self, "upload", src.split("No activation")[0]
                          .lower().replace("no hf upload", ""))
 
 
@@ -244,10 +248,10 @@ class TestD4Deletion(unittest.TestCase):
             learn.delete_record(r.record_id)
         with self.assertRaises(LearningError):
             learn.delete_record(r.record_id, decision={"reason": "x"})
-        self.assertIn(r.record_id, learn.records)
+        assert_in(self, r.record_id, learn.records)
         learn.delete_record(r.record_id, decision={
             "reason": "superseded", "approver_human_id": "human-bob"})
-        self.assertNotIn(r.record_id, learn.records)
+        assert_not_in(self, r.record_id, learn.records)
         self.assertEqual(len(learn.deletion_decisions), 1)
         self.assertEqual(learn.deletion_decisions[0]["decision"],
                          "human:human-bob")

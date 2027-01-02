@@ -34,6 +34,9 @@ from uaoxxx.kernel import Kernel
 from uaoxxx.shell import DEFAULT_CONTEXTS, ContextPack
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
 
 def write_kernel():
@@ -255,7 +258,7 @@ class TestH02AuditSpoofEviction(unittest.TestCase):
         new = k.audit.entries[n0:]
         self.assertTrue(new)  # refusals still audited
         self.assertFalse([x for x in new if x.actor == "alice"])
-        self.assertIn(legit_id, k.learning.decisions)
+        assert_in(self, legit_id, k.learning.decisions)
         self.assertFalse([d for d in k.learning.decisions.values()
                           if d.get("principal_id") == "alice"
                           and d["decision_id"] != legit_id])
@@ -270,7 +273,7 @@ class TestH02AuditSpoofEviction(unittest.TestCase):
         for _i in range(1000):
             learning.record_decision(
                 "reject", "echo", principal_id="mallory")
-        self.assertIn(legit["decision_id"], learning.decisions)
+        assert_in(self, legit["decision_id"], learning.decisions)
 
     def test_h02_ipc_preauth_deny_not_attributed_to_claimed(self):
         k, key, alice, bob, auth = make_kernel()
@@ -295,8 +298,8 @@ class TestL19L20HistoricalDeclaration(unittest.TestCase):
             {"records": 3320, "sha256": "fdcdd7f9"})
         self.assertIs(ev["signature_valid"], False)
         self.assertIs(ev["signature_present"], False)
-        self.assertIn("signed_message_canonical_json", ev)
-        self.assertIn("signature", ev)
+        assert_in(self, "signed_message_canonical_json", ev)
+        assert_in(self, "signature", ev)
         # A real signed object: computed True and independently
         # recomputable from the evidence alone.
         from training.data import canonical
@@ -331,7 +334,7 @@ class TestL19L20HistoricalDeclaration(unittest.TestCase):
         # computed value cannot be True here.
         self.assertIs(prev["signature_valid"], False)
         self.assertIs(prev["signature_present"], False)
-        self.assertNotIn("formerly dataset/dataset_digest.json",
+        assert_not_in(self, "formerly dataset/dataset_digest.json",
                          prev["location"])
         # Outer signature still verifies against the pinned key.
         from training.signing import verify_signed_dict
@@ -340,39 +343,38 @@ class TestL19L20HistoricalDeclaration(unittest.TestCase):
         with open(os.path.join(ROOT, "training",
                                "remediate_audit.py")) as f:
             src = f.read()
-        self.assertNotIn('"signature_valid": True', src)
-        self.assertNotIn("formerly dataset/dataset_digest.json", src)
+        assert_not_in(self, '"signature_valid": True', src)
+        assert_not_in(self, "formerly dataset/dataset_digest.json", src)
 
 
 class TestDocsStage1(unittest.TestCase):
     def _read(self, rel):
-        with open(os.path.join(ROOT, rel)) as f:
-            return f.read()
+        return doc_text(rel)
 
     def test_l02_main_protection_docs_match_measured(self):
         for rel in ("SECURITY.md", "CHANGELOG.md", "OWNER_QUESTIONS.md"):
             text = self._read(rel)
-            self.assertNotIn("لا فحوص حالة إلزامية", text, rel)
-            self.assertNotIn("بلا فحوص إلزامية بعد", text, rel)
-            self.assertNotIn("غير إلزامية** (H-06", text, rel)
+            assert_not_in(self, "لا فحوص حالة إلزامية", text, rel)
+            assert_not_in(self, "بلا فحوص إلزامية بعد", text, rel)
+            assert_not_in(self, "غير إلزامية** (H-06", text, rel)
         sec = self._read("SECURITY.md")
-        self.assertIn("enforce_admins", sec)
-        self.assertIn("3.11", sec)
+        assert_in(self, "enforce_admins", sec)
+        assert_in(self, "3.11", sec)
 
     def test_revocation_docs_match_implementation(self):
         sec = self._read("SECURITY.md")
-        self.assertNotIn("لا إلغاء مفاتيح", sec)
-        self.assertIn("revoke", sec)
+        assert_not_in(self, "لا إلغاء مفاتيح", sec)
+        assert_in(self, "revoke", sec)
         gaps = self._read(os.path.join("docs", "GAPS.md"))
-        self.assertNotIn("لا جلسات/إلغاء مفاتيح بعد", gaps)
+        assert_not_in(self, "لا جلسات/إلغاء مفاتيح بعد", gaps)
 
     def test_l07_api_text_matches_signed_approval(self):
         api = self._read(os.path.join("src", "uaoxxx", "api.py"))
         head = api[:2000]
-        self.assertIn("approve nothing", head)
+        assert_in(self, "approve nothing", head)
         # The claim is now backed by an all-risk signature rule;
         # the docstring must say approvals are signed at every risk.
-        self.assertIn("every risk", head)
+        assert_in(self, "every risk", head)
 
 
 try:

@@ -43,6 +43,9 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "tests"))
+from _docpaths import docpath, doc_text
 sys.path.insert(0, str(ROOT / "src"))
 
 try:
@@ -193,7 +196,7 @@ def main():
     check(not viol, f"DAG phase-monotonic {viol or ''}")
     manifest = json.loads(
         (CONTRACTS / "schemas" / "metrics-manifest.json").read_text())
-    gates = (ROOT / "docs" / "GATES.md").read_text(encoding="utf-8")
+    gates = doc_text("docs/GATES.md")
     for key in manifest["metrics"]:
         check(key in gates, f"metric named in docs/GATES.md: {key}")
 
@@ -367,7 +370,7 @@ def main():
         check(not errs,
               f"registered-object M1 output passes {name} {errs or ''}")
 
-    conflicts = (ROOT / "docs" / "V3_CONFLICTS.md").read_text(
+    conflicts = docpath("docs/V3_CONFLICTS.md").read_text(
         encoding="utf-8")
     for name in OUTSIDE_M1_CONTRACTS:
         check(name in conflicts and "خارج M1" in conflicts,

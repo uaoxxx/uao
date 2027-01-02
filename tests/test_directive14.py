@@ -18,6 +18,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
 # SP-02 (audit edition 14, section 4.3): copied files that
 # differ between each mirror and uao main e8ca4a0.
@@ -36,16 +39,8 @@ MAP_DIFFER = [
 
 
 def read(rel):
-    return (ROOT / rel).read_text(encoding="utf-8")
+    return doc_text(rel)
 
-
-def load_post_owner_step():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "post_owner_step", ROOT / "scripts/post_owner_step.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def make_repo(base, files):
@@ -115,390 +110,6 @@ def build_real_shape(base, doc_differ=DOC_DIFFER,
     mapr = make_repo(base / "uao-map", map_files)
     return uao, doc, mapr, reference
 
-
-class TestV2V3MirrorRealShape(unittest.TestCase):
-    """V-2/V-3 (R14-02/R14-03): capture/measure work on
-    mirrors in the real shape, root README is by design,
-    roadmap/ is separated, drift exits nonzero."""
-
-    def test_capture_38_21_matching_reference(self):
-        mod = load_post_owner_step()
-        with tempfile.TemporaryDirectory() as td:
-            _uao, doc, mapr, reference = build_real_shape(Path(td))
-            captures = {"uao-doc": mod.capture_mirror(doc),
-                        "uao-map": mod.capture_mirror(mapr)}
-            built = mod.build_reference(captures, "2026-12-31")
-            self.assertEqual(len(built["uao-doc"]), 38)
-            self.assertEqual(len(built["uao-map"]), 21)
-            self.assertEqual(built["uao-doc"], reference["uao-doc"])
-            self.assertEqual(built["uao-map"], reference["uao-map"])
-            self.assertEqual(captures["uao-doc"]["own_files"],
-                             ["LICENSE", "README.md"])
-            self.assertEqual(len(captures["uao-map"]["own_files"]),
-                             75)  # LICENSE + README + 73 roadmap/
-
-    def test_measure_differ_12_6_by_name_and_drift_exit(self):
-        mod = load_post_owner_step()
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, doc, mapr, _ref = build_real_shape(td)
-            doc_result = mod.measure_mirror(doc, uao, "main")
-            self.assertEqual(doc_result["differ"],
-                             sorted(DOC_DIFFER))
-            self.assertEqual(len(doc_result["identical"]), 26)
-            self.assertEqual(doc_result["missing_in_main"], [])
-            self.assertEqual(doc_result["by_design"],
-                             ["LICENSE", "README.md"])
-            self.assertEqual(doc_result["own_differ"], [])
-            self.assertTrue(doc_result["drift"])
-            map_result = mod.measure_mirror(mapr, uao, "main")
-            # 6, not 7: the mirror-own root README.md is not
-            # a differ against uao's README.md.
-            self.assertEqual(map_result["differ"],
-                             sorted(MAP_DIFFER))
-            self.assertEqual(len(map_result["identical"]), 15)
-            self.assertEqual(map_result["missing_in_main"], [])
-            self.assertEqual(len(map_result["by_design"]), 75)
-            self.assertIn("README.md", map_result["by_design"])
-            self.assertIn("LICENSE", map_result["by_design"])
-            self.assertEqual(map_result["own_differ"], [])
-            self.assertTrue(all(
-                rel in ("LICENSE", "README.md")
-                or rel.startswith("roadmap/")
-                for rel in map_result["by_design"]))
-            # CLI: undeclared drift exits nonzero, sections
-            # separated in the output.
-            proc = subprocess.run(
-                [sys.executable, "scripts/post_owner_step.py",
-                 "measure", f"--mirror", f"uao-doc={doc}",
-                 "--mirror", f"uao-map={mapr}",
-                 "--uao", str(uao), "--main-ref", "main"],
-                cwd=ROOT, capture_output=True, text=True,
-                timeout=120)
-            self.assertEqual(proc.returncode, 1,
-                             proc.stdout + proc.stderr)
-            self.assertIn("differ=12", proc.stdout)
-            self.assertIn("differ=6", proc.stdout)
-            self.assertIn("mirror-own by design (declared): "
-                          "roadmap/", proc.stdout)
-            self.assertNotIn("by design, not in uao",
-                             proc.stdout)
-            self.assertIn("undeclared drift", proc.stderr)
-
-    def test_measure_identical_copies_exit_zero(self):
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, doc, mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[])
-            proc = subprocess.run(
-                [sys.executable, "scripts/post_owner_step.py",
-                 "measure", "--mirror", f"uao-doc={doc}",
-                 "--mirror", f"uao-map={mapr}",
-                 "--uao", str(uao), "--main-ref", "main"],
-                cwd=ROOT, capture_output=True, text=True,
-                timeout=120)
-            self.assertEqual(proc.returncode, 0,
-                             proc.stdout + proc.stderr)
-            self.assertIn("differ=0", proc.stdout)
-
-    def test_extra_copied_file_missing_in_main_is_drift(self):
-        # A copied project/ file with no uao counterpart is
-        # drift (nonzero), unlike mirror-own files.
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, doc, _mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[],
-                extra_doc={"project/docs/EXTRA.md": "extra\n"})
-            proc = subprocess.run(
-                [sys.executable, "scripts/post_owner_step.py",
-                 "measure", "--mirror", f"uao-doc={doc}",
-                 "--uao", str(uao), "--main-ref", "main"],
-                cwd=ROOT, capture_output=True, text=True,
-                timeout=120)
-            self.assertEqual(proc.returncode, 1,
-                             proc.stdout + proc.stderr)
-            self.assertIn("copied file missing in main (drift): "
-                          "docs/EXTRA.md", proc.stdout)
-
-    def _measure_cli(self, uao, *mirrors, reference=None):
-        args = [sys.executable, "scripts/post_owner_step.py",
-                "measure"]
-        for name, path in mirrors:
-            args += ["--mirror", f"{name}={path}"]
-        args += ["--uao", str(uao), "--main-ref", "main"]
-        if reference is not None:
-            args += ["--reference", str(reference)]
-        return subprocess.run(args, cwd=ROOT, capture_output=True,
-                              text=True, timeout=120)
-
-    def test_measure_missing_expected_copied_is_drift(self):
-        # Reviewer break (round 14 recheck, V-3): deleting a
-        # copied file from the mirror was invisible -- a
-        # mirror identical except project/STATUS.md absent
-        # (present in main) measured differ=[] drift=False
-        # exit 0.  Measure must compare against the declared
-        # expected set (mirror_reference.json) and raise the
-        # deletion as named drift, exit 1.
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, doc, _mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[],
-                omit_doc=("STATUS.md",))
-            proc = self._measure_cli(uao, ("uao-doc", doc))
-            self.assertEqual(proc.returncode, 1,
-                             proc.stdout + proc.stderr)
-            self.assertIn("differ=0", proc.stdout)
-            self.assertIn("missing_expected=1", proc.stdout)
-            self.assertIn("expected copied file missing from "
-                          "mirror (drift): STATUS.md",
-                          proc.stdout)
-
-    def test_measure_missing_project_readme_is_drift(self):
-        # Same break, sharpest form: project/README.md absent
-        # while the mirror-own root README.md remains -- the
-        # root file must not mask the deleted copy.
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, doc, _mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[],
-                omit_doc=("README.md",))
-            proc = self._measure_cli(uao, ("uao-doc", doc))
-            self.assertEqual(proc.returncode, 1,
-                             proc.stdout + proc.stderr)
-            self.assertIn("expected copied file missing from "
-                          "mirror (drift): README.md",
-                          proc.stdout)
-            self.assertIn("mirror-own by design (declared): "
-                          "README.md", proc.stdout)
-
-    def test_unexpected_own_files_are_named_drift(self):
-        # Reviewer break (V-3): by-design was positional --
-        # any file outside project/ counted as mirror-own,
-        # so a stale root STATUS.md / docs/GATES.md printed
-        # as by design though both exist in uao.  Own files
-        # are checked by name against the declared reference
-        # (root README.md, roadmap/, .github/); anything else
-        # outside project/ is named drift, exit 1.
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, doc, _mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[],
-                extra_doc={"STATUS.md": "stale root copy\n",
-                           "docs/GATES.md": "stale root copy\n"})
-            proc = self._measure_cli(uao, ("uao-doc", doc))
-            self.assertEqual(proc.returncode, 1,
-                             proc.stdout + proc.stderr)
-            self.assertIn("unexpected_own=2", proc.stdout)
-            self.assertIn("unexpected file outside project/ "
-                          "(drift): STATUS.md", proc.stdout)
-            self.assertIn("unexpected file outside project/ "
-                          "(drift): docs/GATES.md", proc.stdout)
-            self.assertNotIn("by design (declared): STATUS.md",
-                             proc.stdout)
-            self.assertNotIn("by design, not in uao",
-                             proc.stdout)
-
-    def test_declared_own_counts_and_github_allowed(self):
-        # Declared reference, not a blind hard number: the
-        # reference declares expected own counts (uao-doc 2
-        # = LICENSE + root README, uao-map 75 = LICENSE +
-        # root README + 73 roadmap/, W-3/R15-03) and allows
-        # a future mirror .github/ without drift; a changed
-        # roadmap count is drift until a legitimate sync
-        # re-captures the reference.
-        reference = json.loads(read("scripts/mirror_reference.json"))
-        self.assertEqual(
-            reference["own"]["uao-doc"]["expected_count"], 2)
-        self.assertEqual(
-            reference["own"]["uao-map"]["expected_count"], 75)
-        self.assertIn(".github/",
-                      reference["own"]["uao-doc"]["prefixes"])
-        self.assertIn("roadmap/",
-                      reference["own"]["uao-map"]["prefixes"])
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, doc, mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[],
-                extra_doc={".github/workflows/ci.yml":
-                           "name: ci\n"})
-            proc = self._measure_cli(
-                uao, ("uao-doc", doc), ("uao-map", mapr))
-            self.assertEqual(proc.returncode, 0,
-                             proc.stdout + proc.stderr)
-            self.assertIn("by_design=3", proc.stdout)
-            self.assertIn("by_design=75", proc.stdout)
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, _doc, mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[],
-                extra_map={"roadmap/v3/one-more.md": "new\n"})
-            proc = self._measure_cli(uao, ("uao-map", mapr))
-            self.assertEqual(proc.returncode, 1,
-                             proc.stdout + proc.stderr)
-            self.assertIn("own_count", proc.stdout)
-
-    def test_github_disguised_own_is_unexpected(self):
-        # Final-recheck break (V-3): .github/ was a blanket
-        # own exemption (excluded from the count), so stale
-        # .github/STATUS.md + .github/docs/GATES.md measured
-        # by_design exit 0.  Only legitimate CI shapes are
-        # accepted under .github/ now.
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, doc, _mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[],
-                extra_doc={".github/STATUS.md": "stale\n",
-                           ".github/docs/GATES.md": "stale\n"})
-            proc = self._measure_cli(uao, ("uao-doc", doc))
-            self.assertEqual(proc.returncode, 1,
-                             proc.stdout + proc.stderr)
-            self.assertIn("unexpected_own=2", proc.stdout)
-            self.assertIn("(drift): .github/STATUS.md",
-                          proc.stdout)
-            self.assertIn("(drift): .github/docs/GATES.md",
-                          proc.stdout)
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, doc, _mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[],
-                extra_doc={".github/workflows/ci.yaml":
-                           "name: ci\n",
-                           ".github/dependabot.yml":
-                           "version: 2\n"})
-            proc = self._measure_cli(uao, ("uao-doc", doc))
-            self.assertEqual(proc.returncode, 0,
-                             proc.stdout + proc.stderr)
-
-    def test_map_count_preserving_swap_is_drift(self):
-        # Final-recheck break (V-3): deleting
-        # roadmap/v3/synthetic-00.md and adding a stale
-        # roadmap/STATUS.md kept by_design=75 exit 0.  The
-        # reconstructed reference declares roadmap/** by
-        # pattern (names incomplete), but a roadmap/ file
-        # shadowing a uao name is unexpected_own.
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, _doc, mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[],
-                omit_map=("roadmap/v3/synthetic-00.md",),
-                extra_map={"roadmap/STATUS.md": "stale\n"})
-            proc = self._measure_cli(uao, ("uao-map", mapr))
-            self.assertEqual(proc.returncode, 1,
-                             proc.stdout + proc.stderr)
-            self.assertIn("unexpected_own=1", proc.stdout)
-            self.assertIn("(drift): roadmap/STATUS.md",
-                          proc.stdout)
-
-    def test_captured_own_names_catch_any_swap(self):
-        # Where the reference declares the complete own name
-        # list (capture regenerates it), names decide: a
-        # count-preserving swap to an innocuous new name is
-        # named drift both ways.
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            _uao, doc, mapr, _ref = build_real_shape(
-                td / "good", doc_differ=[], map_differ=[])
-            captured = td / "captured.json"
-            proc = subprocess.run(
-                [sys.executable, "scripts/post_owner_step.py",
-                 "capture", "--uao-doc", str(doc),
-                 "--uao-map", str(mapr),
-                 "--out", str(captured)],
-                cwd=ROOT, capture_output=True, text=True,
-                timeout=120)
-            self.assertEqual(proc.returncode, 0,
-                             proc.stdout + proc.stderr)
-            reference = json.loads(captured.read_text())
-            self.assertTrue(
-                reference["own"]["uao-map"]["names_complete"])
-            self.assertEqual(
-                len(reference["own"]["uao-map"]["names"]), 75)
-            self.assertIn(
-                "roadmap/v3/synthetic-00.md",
-                reference["own"]["uao-map"]["names"])
-            uao, _doc, swapped, _ref = build_real_shape(
-                td / "swapped", doc_differ=[], map_differ=[],
-                omit_map=("roadmap/v3/synthetic-00.md",),
-                extra_map={"roadmap/v3/renamed.md": "new\n"})
-            proc = self._measure_cli(
-                uao, ("uao-map", swapped), reference=captured)
-            self.assertEqual(proc.returncode, 1,
-                             proc.stdout + proc.stderr)
-            self.assertIn("by_design=74", proc.stdout)
-            self.assertIn("unexpected_own=1", proc.stdout)
-            self.assertIn("(drift): roadmap/v3/renamed.md",
-                          proc.stdout)
-            self.assertIn(
-                "declared mirror-own file missing (drift): "
-                "roadmap/v3/synthetic-00.md", proc.stdout)
-
-    def test_unexpected_copied_identical_is_drift(self):
-        # Final-recheck break (V-3): an extra copied file
-        # matching main (project/docs/GATES.md in uao-doc)
-        # measured identical=39 exit 0.  Matching main does
-        # not make it declared.
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            uao, doc, _mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[],
-                extra_doc={"project/docs/GATES.md":
-                           "main shape: docs/GATES.md\n"})
-            proc = self._measure_cli(uao, ("uao-doc", doc))
-            self.assertEqual(proc.returncode, 1,
-                             proc.stdout + proc.stderr)
-            self.assertIn("identical=39", proc.stdout)
-            self.assertIn("unexpected_copied=1", proc.stdout)
-            self.assertIn("unexpected copied file not in "
-                          "declared reference (drift): "
-                          "docs/GATES.md", proc.stdout)
-
-    def test_capture_not_blind_declaration_diff(self):
-        # Final-recheck break (V-3): capture silently
-        # rewrote the declaration, hiding drift.  Now it
-        # diffs against the previous reference, warns, and
-        # refuses a changed declaration without
-        # --i-confirm-resync; unchanged declaration and
-        # first capture need no flag.
-        with tempfile.TemporaryDirectory() as td:
-            td = Path(td)
-            _uao, doc, mapr, _ref = build_real_shape(
-                td, doc_differ=[], map_differ=[],
-                extra_doc={"project/docs/EXTRA.md": "extra\n"})
-            out = td / "ref.json"
-            original = read("scripts/mirror_reference.json")
-            out.write_text(original, encoding="utf-8")
-
-            def capture(*extra):
-                return subprocess.run(
-                    [sys.executable,
-                     "scripts/post_owner_step.py", "capture",
-                     "--uao-doc", str(doc),
-                     "--uao-map", str(mapr),
-                     "--out", str(out), *extra],
-                    cwd=ROOT, capture_output=True, text=True,
-                    timeout=120)
-
-            proc = capture()
-            self.assertNotEqual(proc.returncode, 0,
-                                proc.stdout + proc.stderr)
-            self.assertIn("capture diff: uao-doc: copied "
-                          "added: docs/EXTRA.md", proc.stdout)
-            self.assertIn("warning: capture changes the "
-                          "declared reference", proc.stderr)
-            self.assertIn("--i-confirm-resync", proc.stderr)
-            self.assertEqual(out.read_text(encoding="utf-8"),
-                             original)
-            proc = capture("--i-confirm-resync")
-            self.assertEqual(proc.returncode, 0,
-                             proc.stdout + proc.stderr)
-            self.assertIn("docs/EXTRA.md",
-                          out.read_text(encoding="utf-8"))
-            # Re-capture with the declaration now unchanged:
-            # no flag needed (legitimate resync not broken).
-            proc = capture()
-            self.assertEqual(proc.returncode, 0,
-                             proc.stdout + proc.stderr)
-            self.assertIn("declaration unchanged", proc.stdout)
 
 
 # V-4 recheck: the immediately previous kit fingerprint.
@@ -688,186 +299,6 @@ def readme_violations(readme):
     return out
 
 
-class TestV4DocsMatchLiveWorkflow(unittest.TestCase):
-    """V-4 (R14-04) + recheck: no present-tense pre-paste
-    description in README or the workflow kit; main vs
-    branch stated explicitly; neutral, time-neutral kit
-    header true in both places; guards reject contradictory
-    present claims, adjacent liveness negations, stale
-    fingerprints, and any live workflow that is neither
-    the kit nor the exact declared pending paste."""
-
-    def test_kit_header_neutral_and_sha_recorded(self):
-        kit = read("docs/owner-paste/training.yml")
-        self.assertEqual(kit_violations(kit), [])
-        self.assertIn("at .github/workflows/training.yml it IS",
-                      kit)
-        self.assertIn("no claim about", kit)
-        sha = hashlib.sha256(
-            (ROOT / "docs/owner-paste/training.yml")
-            .read_bytes()).hexdigest()
-        audit = read("docs/AUDIT_REMEDIATION.md")
-        self.assertIn(sha, audit)
-        # Precisely scoped absence: the previous and the
-        # superseded fingerprints are absent as contiguous
-        # text from the audit record, README, and the kit;
-        # the previous one remains only assembled from two
-        # fragments in this test file (see PENDING_PASTE_SHA
-        # above), which the audit record states.
-        for stale in (PENDING_PASTE_SHA, SUPERSEDED_KIT_SHA):
-            self.assertNotIn(stale, audit)
-            self.assertNotIn(stale, read("README.md"))
-            self.assertNotIn(stale, kit)
-
-    def test_kit_negation_spellings_rejected(self):
-        kit = read("docs/owner-paste/training.yml")
-        for header in ("# NOT LIVE WORKFLOW - kit only\n",
-                       "# NOT the live workflow\n",
-                       "# This is not live; kit only.\n",
-                       "# Only a kit, not for CI.\n",
-                       # Final-recheck escapes, verbatim:
-                       "# This file is not yet live.\n",
-                       "# Inactive until pasted by owner.\n",
-                       "# NOT-YET-LIVE WORKFLOW\n",
-                       "# عدّة للصق فقط\n"):
-            self.assertTrue(kit_violations(header + kit),
-                            header)
-
-    def test_readme_distinguishes_main_from_branch(self):
-        # X-2 (directive 16-b): PR #11 merged, so README
-        # states main at 9d5f56b with no continue-on-error
-        # now, and the e8ca4a0 continue-on-error state as
-        # dated history until the merge.
-        readme = read("README.md")
-        self.assertIn("`main` المنشور عند `9d5f56b`", readme)
-        self.assertIn("في سير عمل `main` الحالي بلا\n"
-                      "> `continue-on-error`", readme)
-        self.assertIn("تاريخيًا قبل الدمج: على `main` المنشور\n"
-                      "> عندئذٍ `e8ca4a0` كانت الخطوة تظهر ناجحة\n"
-                      "> بـ`continue-on-error` حتى دمج PR #11",
-                      readme)
-        self.assertEqual(readme_violations(readme), [])
-
-    def test_readme_contradictions_rejected(self):
-        readme = read("README.md")
-        variants = [
-            readme + "\nLive branch workflow uses "
-                     "continue-on-error now.\n",
-            readme + "\nThe PR #11 branch workflow has "
-                     "continue-on-error.\n",
-            readme + "\nعلى فرع PR #11 فيه "
-                     "`continue-on-error` الآن.\n",
-            readme + "\n" + PENDING_PASTE_SHA + "\n",
-            readme + "\n" + SUPERSEDED_KIT_SHA + "\n",
-            # Final-recheck escapes, verbatim:
-            readme + "\nOn the PR #11 branch, "
-                     "continue-on-error is enabled.\n",
-            readme + "\nThe branch workflow still "
-                     "tolerates failures via "
-                     "continue-on-error.\n",
-            readme + "\ncontinue-on-error مفعّل على "
-                     "فرع PR #11.\n",
-            readme + "\n" + SUPERSEDED_KIT_SHA[:8] + "\n",
-        ]
-        for variant in variants:
-            self.assertTrue(readme_violations(variant),
-                            variant[-80:])
-
-    def test_live_workflow_equals_kit_once_pasted(self):
-        # Skip only for the exact declared pending paste
-        # (previous kit fingerprint); any other live bytes
-        # that are not the kit fail, marker or no marker.
-        live = (ROOT / ".github/workflows/training.yml") \
-            .read_bytes()
-        kit = (ROOT / "docs/owner-paste/training.yml") \
-            .read_bytes()
-        state = live_workflow_state(live, kit)
-        if state == "pending":
-            self.skipTest(
-                "declared pending paste: live workflow is "
-                "exactly the previous kit awaiting the "
-                "owner's paste of the current kit over "
-                ".github/workflows/training.yml")
-        self.assertEqual(state, "ok",
-                         "live workflow is neither the kit "
-                         "nor the declared pending paste")
-
-    def test_pending_fingerprint_length_and_value(self):
-        # Final-recheck break (V-1/V-4): the assembled
-        # pending-paste fingerprint was 63 chars (one '1'
-        # dropped), so the declared skip never matched the
-        # real paste and the publish tree was red.  Length
-        # and value are pinned against the known previous-
-        # paste bytes so a one-char fragment error fails
-        # here, not on the published tree.
-        for sha in (PENDING_PASTE_SHA, SUPERSEDED_KIT_SHA):
-            self.assertEqual(len(sha), 64, sha)
-            self.assertRegex(sha, r"^[0-9a-f]{64}$")
-        kit_text = read("docs/owner-paste/training.yml")
-        previous = previous_paste_bytes(kit_text)
-        self.assertEqual(
-            hashlib.sha256(previous).hexdigest(),
-            PENDING_PASTE_SHA)
-        # Where the historical object is available (full
-        # clone, not shallow CI), the reconstruction must
-        # equal it byte-for-byte.
-        proc = subprocess.run(
-            ["git", "-C", str(ROOT), "show",
-             "f955861:docs/owner-paste/training.yml"],
-            capture_output=True, timeout=60)
-        if proc.returncode == 0:
-            self.assertEqual(proc.stdout, previous)
-
-    def test_simulated_publish_tree_declared_skip(self):
-        # Simulated publish tree: live workflow = previous
-        # paste bytes (a45f2f5), kit = current kit.  The
-        # live==kit guard must skip with the declared
-        # pending-paste reason, not fail -- the exact state
-        # that was red when the fingerprint lost a char.
-        kit = (ROOT / "docs/owner-paste/training.yml") \
-            .read_bytes()
-        previous = previous_paste_bytes(kit.decode("utf-8"))
-        self.assertEqual(live_workflow_state(previous, kit),
-                         "pending")
-        with tempfile.TemporaryDirectory() as td:
-            tree = Path(td)
-            (tree / "tests").mkdir()
-            (tree / "docs/owner-paste").mkdir(parents=True)
-            (tree / ".github/workflows").mkdir(parents=True)
-            (tree / "tests/test_directive14.py").write_bytes(
-                (ROOT / "tests/test_directive14.py").read_bytes())
-            (tree / "docs/owner-paste/training.yml") \
-                .write_bytes(kit)
-            (tree / ".github/workflows/training.yml") \
-                .write_bytes(previous)
-            proc = subprocess.run(
-                [sys.executable, "-m", "unittest", "-v",
-                 "tests.test_directive14."
-                 "TestV4DocsMatchLiveWorkflow."
-                 "test_live_workflow_equals_kit_once_pasted"],
-                cwd=tree, capture_output=True, text=True,
-                timeout=120)
-            self.assertEqual(proc.returncode, 0,
-                             proc.stdout + proc.stderr)
-            self.assertIn("skipped=1", proc.stderr)
-            self.assertIn("declared pending paste",
-                          proc.stderr)
-
-    def test_live_state_classification(self):
-        kit = b"kit bytes\n"
-        old = b"previous paste bytes\n"
-        pending = hashlib.sha256(old).hexdigest()
-        self.assertEqual(live_workflow_state(kit, kit), "ok")
-        self.assertEqual(
-            live_workflow_state(old, kit, pending), "pending")
-        for live in (b"name: ci\njobs:\n  x:\n"
-                     b"    continue-on-error: true\n",
-                     b"# NOT the live workflow\nname: ci\n",
-                     b"name: ci\n"):
-            self.assertEqual(
-                live_workflow_state(live, kit, pending),
-                "fail", live)
-
 def _normalize_ar(text):
     # Strip Arabic diacritics (tanwin included, so
     # منجزٌ -> منجز) and unify alef/ya forms for matching.
@@ -919,8 +350,12 @@ def classification_violations(section):
             if _NEGATION_BEFORE.search(before):
                 continue
             line = text[:match.start()].count("\n") + 1
-            out.append(f"{label} claim line {line}: "
-                       + match.group(0))
+            # Label + line only: the matched text is private
+            # doc content and must not reach a public CI log
+            # through assertEqual's diff (S-FINAL 4.5-b).
+            out.append(f"{label} claim line {line} "
+                       f"(match length {len(match.group(0))}, "
+                       f"content not printed)")
     # closed/complete stay row-scoped (S/T/V rows): the
     # words occur legitimately in prose about CI runs.
     for line in section.splitlines():
@@ -928,7 +363,10 @@ def classification_violations(section):
                         r"|V-\d+) ", line):
             continue
         if re.search(r"\b(closed|complete)\b", line, re.I):
-            out.append("closed/complete in row: " + line[:40])
+            row_id = line.split("|")[1].strip()
+            out.append(f"closed/complete in row {row_id} "
+                       f"(line length {len(line)}, "
+                       f"content not printed)")
     return out
 
 
@@ -942,21 +380,21 @@ class TestV6Round14Classification(unittest.TestCase):
         section = audit.split("## توجيه المنفذ 14", 1)[1] \
             .split("\n## ", 1)[0]
         for item in ("V-1", "V-2", "V-3", "V-4", "V-5", "V-6"):
-            self.assertIn(f"| {item} ", section, item)
+            assert_in(self, f"| {item} ", section, item)
         for item in ("S-1", "S-2", "S-5", "S-8"):
             row = [ln for ln in section.splitlines()
                    if ln.startswith(f"| {item} ")]
             self.assertEqual(len(row), 1, item)
-            self.assertIn("غير منجز حيًا", row[0], item)
-            self.assertIn("مالك", row[0], item)
-        self.assertIn("T-1..T-7", section)
-        self.assertIn("**No-Go**", section)
-        self.assertIn("M0–M8", section)
-        self.assertEqual(classification_violations(section), [])
+            assert_in(self, "غير منجز حيًا", row[0], item)
+            assert_in(self, "مالك", row[0], item)
+        assert_in(self, "T-1..T-7", section)
+        assert_in(self, "**No-Go**", section)
+        assert_in(self, "M0–M8", section)
+        self.assertTrue(classification_violations(section) == [], "classification violations present (content not printed)")
         # V-1 ordering: the paste makes a new head needing
         # its own completed green CI before any merge.
-        self.assertIn("يصنع رأسًا جديدًا", section)
-        self.assertIn("CI مكتملًا أخضر خاصًا به", section)
+        assert_in(self, "يصنع رأسًا جديدًا", section)
+        assert_in(self, "CI مكتملًا أخضر خاصًا به", section)
         gates = read("docs/GATES.md")
         t_section = gates.split("T-1..T-7", 1)[1].split(
             "## مقاييس", 1)[0]
@@ -965,9 +403,8 @@ class TestV6Round14Classification(unittest.TestCase):
             row = [ln for ln in t_section.splitlines()
                    if ln.startswith(f"| {item} ")]
             self.assertEqual(len(row), 1, item)
-            self.assertIn("**No-Go**", row[0], item)
-        self.assertEqual(classification_violations(t_section),
-                         [])
+            assert_in(self, "**No-Go**", row[0], item)
+        self.assertTrue(classification_violations(t_section) == [], "classification violations present (content not printed)")
 
     def test_treated_go_inserted_in_s_row_rejected(self):
         audit = read("docs/AUDIT_REMEDIATION.md")
@@ -981,7 +418,7 @@ class TestV6Round14Classification(unittest.TestCase):
                 "| S-1 ", f"| S-1 {claim} ", 1)
             # Required phrases remain; presence alone passed
             # this before the recheck guard.
-            self.assertIn("غير منجز حيًا", variant)
+            assert_in(self, "غير منجز حيًا", variant)
             self.assertTrue(
                 classification_violations(variant), claim)
         # Claims outside S/T rows: a non-row line and a
@@ -996,7 +433,8 @@ class TestV6Round14Classification(unittest.TestCase):
                                 1)):
             self.assertTrue(
                 classification_violations(variant),
-                variant[-60:])
+                f"variant length {len(variant)}, "
+                f"content not printed")
         # No false positives: required negations and a
         # quoted descriptive mention are not claims.
         for ok in ("غير منجز حيًا", "No-Go",

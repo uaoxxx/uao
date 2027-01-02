@@ -85,6 +85,9 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "tests"))
+from _docpaths import docpath, doc_text
 TABLE_DOC = "docs/COMMIT_MAP.md"
 TABLE_START = "<!-- commit-references:start -->"
 TABLE_END = "<!-- commit-references:end -->"
@@ -305,9 +308,21 @@ def check(root=ROOT, docs=None, read=None):
     if docs is None:
         docs = {}
         for rel in tracked_docs(root):
+            if rel.startswith("ext/"):
+                continue
             with open(os.path.join(root, rel),
                       encoding="utf-8") as fh:
                 docs[rel] = fh.read()
+        # Owned documents live in the pinned submodules
+        # (S-FINAL); scan them under their old uao paths.
+        import json as _json
+        with open(os.path.join(root, "ownership.json"),
+                  encoding="utf-8") as fh:
+            owned = _json.load(fh)["files"]
+        for entry in owned:
+            rel = entry["path"]
+            if rel.endswith((".md", ".txt")):
+                docs[rel] = doc_text(rel)
     if TABLE_DOC not in docs:
         return [f"{TABLE_DOC} missing from scanned docs"], {}
     rows, problems = parse_table(docs[TABLE_DOC])
@@ -422,19 +437,48 @@ def check(root=ROOT, docs=None, read=None):
     return problems, counts
 
 
+# Problem kinds are static phrases from this file; the
+# problem strings themselves name commit identifiers, doc
+# paths and reason phrases from private owned documents, so
+# main() prints only kind + count, never a problem string
+# (S-FINAL 4.5-b: public CI log, private docs).
+_PROBLEM_KINDS = (
+    "unclassified", "stale row", "duplicate row",
+    "unknown category", "empty reason", "counterpart",
+    "marked-outside-history row",
+    "auditor-measured correction", "without pointing at",
+    "classification table markers missing",
+    "missing from scanned docs")
+
+
 def main(argv):
     try:
         problems, counts = check()
     except (RuntimeError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        # The exception message can quote a private doc
+        # path/content; print its type only.
+        print(f"error: {type(exc).__name__} "
+              f"(message not printed: may quote private "
+              f"doc content)", file=sys.stderr)
         return 2
     print("commit references: "
-          + ", ".join(f"{key}={value}"
-                      for key, value in sorted(counts.items()))
+          + ", ".join(
+              f"{key}={int(counts.get(key, 0))}"
+              for key in ("ancestor-declared",
+                          "counterpart-mapped",
+                          "marked-outside-history",
+                          "mentioned", "rows"))
           + " (declared classification, not a live "
             "merge-base check)")
+    kinds = {}
     for problem in problems:
-        print(problem)
+        kind = next((k for k in _PROBLEM_KINDS
+                     if k in problem), "other")
+        kinds[kind] = kinds.get(kind, 0) + 1
+    for kind in sorted(kinds):
+        print(f"problem kind={kind} count={kinds[kind]} "
+              f"(problem text not printed: private doc "
+              f"identifiers/paths)")
     return 1 if problems else 0
 
 

@@ -26,6 +26,9 @@ from uaoxxx.kernel import Kernel
 from uaoxxx.shell import ContextPack
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _docpaths import assert_in, assert_not_in, docpath, doc_text
 COMPANY = ContextPack("company", "company", ["company", "mock"],
                       ["echo", "read", "write", "pay", "execute"])
 
@@ -75,7 +78,7 @@ class TestQ01SignedMaturation(unittest.TestCase):
         refusals = [e for e in k.audit.entries[before:]
                     if e.event == "capability_maturation_refused"]
         self.assertEqual(len(refusals), 1)
-        self.assertIn("Q-01", refusals[0].detail["why"])
+        assert_in(self, "Q-01", refusals[0].detail["why"])
         # Positive control: bob's real signature matures + audits digest.
         mature_capability(k, bob_key, bob, "internal:pay",
                           resources=["r1"], test_evidence=run_capability_check(k, "internal:pay", ["r1"]))
@@ -213,7 +216,7 @@ class TestQ04MaturationGuards(unittest.TestCase):
         with self.assertRaises(ValidationError) as cm:
             mature_capability(k, alice_key, alice, "internal:pay",
                               resources=["r1"], test_evidence=run_capability_check(k, "internal:pay", ["r1"]))
-        self.assertIn("attested human", str(cm.exception))
+        assert_in(self, "attested human", str(cm.exception))
         self.assertEqual(k.inbox.get("internal:pay").stage, "proposed")
 
     def test_human_admin_cannot_approve_even_signed(self):
@@ -224,7 +227,7 @@ class TestQ04MaturationGuards(unittest.TestCase):
         with self.assertRaises(ValidationError) as cm:
             mature_capability(k, admin_key, admin, "internal:pay",
                               resources=["r1"], test_evidence=run_capability_check(k, "internal:pay", ["r1"]))
-        self.assertIn("genesis admin", str(cm.exception))
+        assert_in(self, "genesis admin", str(cm.exception))
         self.assertEqual(k.inbox.get("internal:pay").stage, "proposed")
 
 
@@ -244,7 +247,7 @@ class TestGatewayResourceLessHighRisk(unittest.TestCase):
                                        ap.approval_id, deployment_id=k.deployment_id),
             approval_id=ap.approval_id)
         self.assertEqual(r.status, "denied")
-        self.assertIn("capability", r.reason)
+        assert_in(self, "capability", r.reason)
         # Same pay naming the approved resource executes.
         e2 = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {}, 5.0,
                     "R3")
@@ -260,11 +263,11 @@ class TestGatewayResourceLessHighRisk(unittest.TestCase):
 
 class TestQ05Q06DeclaredLimits(unittest.TestCase):
     def test_limits_documented_not_claimed_fixed(self):
-        status = open(os.path.join(ROOT, "STATUS.md")).read()
-        arch = open(os.path.join(ROOT, "docs", "ARCHITECTURE.md")).read()
+        status = open(str(docpath("STATUS.md"))).read()
+        arch = open(str(docpath("docs/ARCHITECTURE.md"))).read()
         for doc in (status, arch):
-            self.assertIn("Q-05", doc)
-            self.assertIn("Q-06", doc)
+            assert_in(self, "Q-05", doc)
+            assert_in(self, "Q-06", doc)
 
 
 # R5-1: isolate config/state (anchor key, high-water marks,

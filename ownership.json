@@ -1,0 +1,368 @@
+{
+  "version": 1,
+  "source_repo": "uaoxxx/uao",
+  "source_commit": "f59082a47e56432cb5163e0e508884699dd9a589",
+  "files": [
+    {
+      "path": "CHANGELOG.md",
+      "owner": "uao-doc",
+      "sha256": "9f11a627afa54dae2bc523c92310b7f200f85a8ef8a49cd1ba4589d21a61948a",
+      "owner_path": "project/CHANGELOG.md"
+    },
+    {
+      "path": "DELIVERY.md",
+      "owner": "uao-doc",
+      "sha256": "42ccfe5eb0e8af97c8bcf8df063693b6be82200093ff83b71e8caff8acdba238",
+      "owner_path": "project/DELIVERY.md"
+    },
+    {
+      "path": "LEARNING.md",
+      "owner": "uao-doc",
+      "sha256": "d9b455e1241ac728ae5b45fe200eae14980df66a2cc40157687e2293a8770db5",
+      "owner_path": "project/LEARNING.md"
+    },
+    {
+      "path": "METRICS.md",
+      "owner": "uao-doc",
+      "sha256": "7ca6baf4d4ca4c5ea48fde731f6e028cf7be228a7d3376696a8c9c215d16095a",
+      "owner_path": "project/METRICS.md"
+    },
+    {
+      "path": "PROGRESS.md",
+      "owner": "uao-doc",
+      "sha256": "999dd45e48ac668492369ab18edbe2bb08369cc8577ff893ed2687e3ffd2cf42",
+      "owner_path": "project/PROGRESS.md"
+    },
+    {
+      "path": "SECURITY.md",
+      "owner": "uao-doc",
+      "sha256": "b17e6d383b4f2bf7b69c1cd626e89b912d67b7fdf60a37e70696d83d5e97a0b5",
+      "owner_path": "project/SECURITY.md"
+    },
+    {
+      "path": "STATUS.md",
+      "owner": "uao-doc",
+      "sha256": "8ebe6f9a3ae753b5b5dc9acf85ead45441a1a75816448b6b837b13bf521e374d",
+      "owner_path": "project/STATUS.md"
+    },
+    {
+      "path": "docs/ADVERSARIAL_AUDIT_2026-12-25.md",
+      "owner": "uao-doc",
+      "sha256": "65ec0877062414874ab8c7e6ed6810927e3d0081624efede328f8dde796f60f4",
+      "owner_path": "project/docs/ADVERSARIAL_AUDIT_2026-12-25.md"
+    },
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "owner": "uao-doc",
+      "sha256": "303cf0e4b2795d692c9a9a814efb29be98f0fc79f2ae5d55da004ec2acc7e5d5",
+      "owner_path": "project/docs/ARCHITECTURE.md"
+    },
+    {
+      "path": "docs/AUDIT_REMEDIATION.md",
+      "owner": "uao-doc",
+      "sha256": "3054d4b03e05aa52dc50b683cb6f54d0989e506585b75374c55b7ae0bf06d2af",
+      "owner_path": "project/docs/AUDIT_REMEDIATION.md"
+    },
+    {
+      "path": "docs/COMMIT_MAP.md",
+      "owner": "uao-doc",
+      "sha256": "0fdac2e96e4ce0ed2520139ff7a4b55ee7f9e2df7ac02a6576fa531932ce1c1a",
+      "owner_path": "project/docs/COMMIT_MAP.md"
+    },
+    {
+      "path": "docs/CONTRADICTIONS.md",
+      "owner": "uao-doc",
+      "sha256": "d2bbfc6b0929897744bbafcaaca3574a95579581eaf9b449b05963c7da7f0235",
+      "owner_path": "project/docs/CONTRADICTIONS.md"
+    },
+    {
+      "path": "docs/DESIGN_KERNEL.md",
+      "owner": "uao-doc",
+      "sha256": "5b245a9cb6039fe69a0100fc99dfc5f9e0c376fb6fe694b8b9ac8f5556e6cd12",
+      "owner_path": "project/docs/DESIGN_KERNEL.md"
+    },
+    {
+      "path": "docs/DESIGN_LEARNING.md",
+      "owner": "uao-doc",
+      "sha256": "cc9390e3de173c4a2069448387f9b62ffd386ad69a3d1c95874125e847535cd6",
+      "owner_path": "project/docs/DESIGN_LEARNING.md"
+    },
+    {
+      "path": "docs/DESIGN_METRICS.md",
+      "owner": "uao-doc",
+      "sha256": "51c30afdb507980a6bdf1ef829e519caedfe8359b11abc92f86f030a096e3446",
+      "owner_path": "project/docs/DESIGN_METRICS.md"
+    },
+    {
+      "path": "docs/DESIGN_SHELL.md",
+      "owner": "uao-doc",
+      "sha256": "b47223f6e58db65b19871d9a4c7e6eacc85c94480b41842a744ef31fc990b810",
+      "owner_path": "project/docs/DESIGN_SHELL.md"
+    },
+    {
+      "path": "docs/LEARNING_AND_EVOLUTION.md",
+      "owner": "uao-doc",
+      "sha256": "550320cb62d05d5a1beefc6ea9fd046bcb62bbba564ebd9fa066e19658d3b06c",
+      "owner_path": "project/docs/LEARNING_AND_EVOLUTION.md"
+    },
+    {
+      "path": "docs/OWNER_GITHUB_STEPS.md",
+      "owner": "uao-doc",
+      "sha256": "77b4989869c9b221aa4a8adf443946ea78122bcab495a5922ef9f2ea9c99cc68",
+      "owner_path": "project/docs/OWNER_GITHUB_STEPS.md"
+    },
+    {
+      "path": "docs/REPO_SPLIT_PLAN.md",
+      "owner": "uao-doc",
+      "sha256": "ed3b3ced309afa117c86471a7acaad55268c216622ea589892aa4551e14c6038",
+      "owner_path": "project/docs/REPO_SPLIT_PLAN.md",
+      "modified_in_owner_pr": "one closing line appended: نُفّذ بـS-FINAL"
+    },
+    {
+      "path": "docs/REVIEW_LOG.md",
+      "owner": "uao-doc",
+      "sha256": "fc546d16f4b7131bca6395eabb4e3020f81adddcdd56005d158600a0cc98f767",
+      "owner_path": "project/docs/REVIEW_LOG.md"
+    },
+    {
+      "path": "docs/TEST_PROGRAM.md",
+      "owner": "uao-doc",
+      "sha256": "6c607adb41582d3375801e38541e42e2391278e5ce56a62632957ee00751c290",
+      "owner_path": "project/docs/TEST_PROGRAM.md"
+    },
+    {
+      "path": "docs/cards/model-dataset-card-addendum.md",
+      "owner": "uao-doc",
+      "sha256": "4bf845e86e2074bc605ece4a679777835dbfea890d04341086e2dfb8ce7a6b6a",
+      "owner_path": "project/docs/cards/model-dataset-card-addendum.md"
+    },
+    {
+      "path": "docs/measurements/release-check.log",
+      "owner": "uao-doc",
+      "sha256": "37f5df1b7b8af86174de81d40251779c05f8e96554116a8e8f1ae39810dc4dae",
+      "owner_path": "project/docs/measurements/release-check.log"
+    },
+    {
+      "path": "docs/measurements/stage3-measurements.json",
+      "owner": "uao-doc",
+      "sha256": "5a490a43b26893b1381d97d247fc39af3b24c45e2c4846d65d86772f7fafcbba",
+      "owner_path": "project/docs/measurements/stage3-measurements.json"
+    },
+    {
+      "path": "docs/measurements/stage3-suite.log",
+      "owner": "uao-doc",
+      "sha256": "72808aa21c96668b3e0d7fe1d9805c1dd28066feb863c318527f9e870bfc535d",
+      "owner_path": "project/docs/measurements/stage3-suite.log"
+    },
+    {
+      "path": "docs/measurements/stage4-measurements.json",
+      "owner": "uao-doc",
+      "sha256": "98b191087980a54ac319a2ebf13ce2f228def23beacbe791e5c1e557037c3ee4",
+      "owner_path": "project/docs/measurements/stage4-measurements.json"
+    },
+    {
+      "path": "docs/measurements/stage4-release-check.log",
+      "owner": "uao-doc",
+      "sha256": "36fe27d888cb6036a836f6adcfef28bfe1da50623864e2f39eef109541f2a23b",
+      "owner_path": "project/docs/measurements/stage4-release-check.log"
+    },
+    {
+      "path": "docs/measurements/stage4-suite.log",
+      "owner": "uao-doc",
+      "sha256": "ab16162992607ddd292173d65ef6bcd9dfbb5ffdf57863ddd23d9d5826fdb404",
+      "owner_path": "project/docs/measurements/stage4-suite.log"
+    },
+    {
+      "path": "docs/measurements/verify-roadmap.log",
+      "owner": "uao-doc",
+      "sha256": "58b0ecef42b70f6cbd5f6a9d5f7b2d9e122058e402a88ee5cabac04e32eb2a2a",
+      "owner_path": "project/docs/measurements/verify-roadmap.log"
+    },
+    {
+      "path": "docs/mirror-kits/hf/dataset-card-addendum.md.txt",
+      "owner": "uao-doc",
+      "sha256": "ffb53aabe721856db10d8d5347e2ab995e473238f56c53e6e4615cd3a03d28ff",
+      "owner_path": "project/kits/hf/dataset-card-addendum.md.txt"
+    },
+    {
+      "path": "docs/mirror-kits/hf/model-card-addendum.md.txt",
+      "owner": "uao-doc",
+      "sha256": "36e10fc298e2600432f75f7e38a4718a1dbabbf7186a0521ecb91c4994b098f7",
+      "owner_path": "project/kits/hf/model-card-addendum.md.txt"
+    },
+    {
+      "path": "infra/README.md",
+      "owner": "uao-doc",
+      "sha256": "c75645d8d5d41fb6fc8eb198ec9319992807b2a8622a3c7b9b42143e61a423db",
+      "owner_path": "project/infra/README.md"
+    },
+    {
+      "path": "infra/containers/README.md",
+      "owner": "uao-doc",
+      "sha256": "1c2c3729b975d20bde06a830812c5301f4f3ad118329652da696dd02b1733d28",
+      "owner_path": "project/infra/containers/README.md"
+    },
+    {
+      "path": "infra/ha/README.md",
+      "owner": "uao-doc",
+      "sha256": "b29c5500069b9e0c9a179de5d808b625fdba3544ba3b8a4d2546b565f5031830",
+      "owner_path": "project/infra/ha/README.md"
+    },
+    {
+      "path": "infra/idp/README.md",
+      "owner": "uao-doc",
+      "sha256": "5ccc5040360fe8c1280a9e98aade809a3316af5dc41f9ad934afbace7044a162",
+      "owner_path": "project/infra/idp/README.md"
+    },
+    {
+      "path": "infra/kms/README.md",
+      "owner": "uao-doc",
+      "sha256": "0bee17292a5e10b66316c15141ae556b82f662e5ca057b9bc22d8dd6d2515583",
+      "owner_path": "project/infra/kms/README.md"
+    },
+    {
+      "path": "training/OPERATIONAL.md",
+      "owner": "uao-doc",
+      "sha256": "0d01f8edea6117ee12bacb7da1e1da21abca5f85229a3cfc7144e9ca1bb0ff32",
+      "owner_path": "project/training/OPERATIONAL.md"
+    },
+    {
+      "path": "training/README.md",
+      "owner": "uao-doc",
+      "sha256": "1437eb2aca9d3bc3992322e150e745ae635850365af4ea91df4e0afdd3fa940f",
+      "owner_path": "project/training/README.md"
+    },
+    {
+      "path": "MILESTONES.md",
+      "owner": "uao-map",
+      "sha256": "47c881aff121b217eee7c5b2a2c10c17d293e9b95b51226abb0a2c776de24ca5",
+      "owner_path": "project/MILESTONES.md"
+    },
+    {
+      "path": "OWNER_QUESTIONS.md",
+      "owner": "uao-map",
+      "sha256": "23bc68e9b754de575e1120ba52bba8fd9b69a4f182f86135aa09801a39c0b155",
+      "owner_path": "project/OWNER_QUESTIONS.md"
+    },
+    {
+      "path": "docs/GAPS.md",
+      "owner": "uao-map",
+      "sha256": "74435d3a674eddb67df6cd19698c50e8308381440e4cccfc0188d6654293760b",
+      "owner_path": "project/docs/GAPS.md"
+    },
+    {
+      "path": "docs/GATES.md",
+      "owner": "uao-map",
+      "sha256": "d74060296ed98540ace4590ea1b4219345da6c874cc84e949e7c4dc4ab3f6d70",
+      "owner_path": "project/docs/GATES.md"
+    },
+    {
+      "path": "docs/M0_OWNER_SIGNOFF.md",
+      "owner": "uao-map",
+      "sha256": "57f5f1c175025311e9bf7162fa71e39bae4f08a44654d3e1e490ede7204e793d",
+      "owner_path": "project/docs/M0_OWNER_SIGNOFF.md"
+    },
+    {
+      "path": "docs/M0_PACKAGE.md",
+      "owner": "uao-map",
+      "sha256": "4c8d4923bb4742f1001d60084ce312137b8bd0d435cc1843fcfd4e0f5d9ab0f3",
+      "owner_path": "project/docs/M0_PACKAGE.md"
+    },
+    {
+      "path": "docs/ROADMAP.md",
+      "owner": "uao-map",
+      "sha256": "e056eb33e3acd7c955f470895eae13806525ec67a6f7b860e7eedf98697edf7e",
+      "owner_path": "project/docs/ROADMAP.md"
+    },
+    {
+      "path": "docs/V3_CONFLICTS.md",
+      "owner": "uao-map",
+      "sha256": "4b7edc11bd024f016ef100a15d857822962a49a87170af4ec5989efd6e026147",
+      "owner_path": "project/docs/V3_CONFLICTS.md"
+    },
+    {
+      "path": "docs/adr/ADR-001.md",
+      "owner": "uao-map",
+      "sha256": "d19a772475f9aefe4fda5cf08758d5b133c81439ef9b4a87b6cfa10303875223",
+      "owner_path": "project/docs/adr/ADR-001.md"
+    },
+    {
+      "path": "docs/adr/ADR-002.md",
+      "owner": "uao-map",
+      "sha256": "e903b8d279810b806e8a83d027a8f99dd862dd3f558a0f4d47697ac563c52196",
+      "owner_path": "project/docs/adr/ADR-002.md"
+    },
+    {
+      "path": "docs/adr/ADR-003.md",
+      "owner": "uao-map",
+      "sha256": "7afd13bea38af1a1e57050c8000070c14f2a0887fed704825110d74f984f5f8a",
+      "owner_path": "project/docs/adr/ADR-003.md"
+    },
+    {
+      "path": "docs/adr/ADR-004.md",
+      "owner": "uao-map",
+      "sha256": "0ad4e129cdc04b7f416968b9822854df957b846433835b2cafbca70748a9ea0d",
+      "owner_path": "project/docs/adr/ADR-004.md"
+    },
+    {
+      "path": "docs/adr/ADR-005.md",
+      "owner": "uao-map",
+      "sha256": "50e8c28e3ed24b5d4498b93813ba08b8c0c5af41959b16f3f2b6279eb364b98f",
+      "owner_path": "project/docs/adr/ADR-005.md"
+    },
+    {
+      "path": "docs/adr/ADR-006.md",
+      "owner": "uao-map",
+      "sha256": "43cacfc0cc43743e20e8615867d6db756ea582b5adb3784e65aa81e5d8af3048",
+      "owner_path": "project/docs/adr/ADR-006.md"
+    },
+    {
+      "path": "docs/adr/ADR-007.md",
+      "owner": "uao-map",
+      "sha256": "f481d7ebe33307a29b11f438a6009043af0a7039399a12cee77fc4ea0ab728d0",
+      "owner_path": "project/docs/adr/ADR-007.md"
+    },
+    {
+      "path": "docs/adr/ADR-008.md",
+      "owner": "uao-map",
+      "sha256": "f512935bf56d3e2c839b9a2f6671721cb2d6714bc4cb97f8e925a7a34f9ddc79",
+      "owner_path": "project/docs/adr/ADR-008.md"
+    },
+    {
+      "path": "docs/adr/ADR-009.md",
+      "owner": "uao-map",
+      "sha256": "3aff8de57fc0805ac0179fe1a81395604481e290850b9b5ee17e5a1592a8f5b0",
+      "owner_path": "project/docs/adr/ADR-009.md"
+    },
+    {
+      "path": "docs/adr/ADR-010.md",
+      "owner": "uao-map",
+      "sha256": "8a8f851d4e3f608e70ad87adecece4bf3d4a1f991087e9990872bff2d09339c8",
+      "owner_path": "project/docs/adr/ADR-010.md"
+    },
+    {
+      "path": "docs/adr/ADR-011.md",
+      "owner": "uao-map",
+      "sha256": "70dae640f653e62e64974733a171ca27c39bce15d3a8e840e543a747dc510f26",
+      "owner_path": "project/docs/adr/ADR-011.md"
+    },
+    {
+      "path": "docs/adr/ADR-012.md",
+      "owner": "uao-map",
+      "sha256": "6bf7a8141c55dbfcd34f128f7cbee4db18f8eb1fa91086ad4eb54eadfb72d063",
+      "owner_path": "project/docs/adr/ADR-012.md"
+    },
+    {
+      "path": "docs/golden/gs-v1.0-draft.jsonl",
+      "owner": "uao-map",
+      "sha256": "95d296fd32fecf1dffe366cac4c587446df804353f6ad6b5e57f4040ed80c0d9",
+      "owner_path": "project/docs/golden/gs-v1.0-draft.jsonl"
+    },
+    {
+      "path": "docs/golden/gs-v1.0-draft.manifest.json",
+      "owner": "uao-map",
+      "sha256": "21890ff109e33623d698866d87660f23fb2a0bef066667e7ebec166e3fd45741",
+      "owner_path": "project/docs/golden/gs-v1.0-draft.manifest.json"
+    }
+  ]
+}

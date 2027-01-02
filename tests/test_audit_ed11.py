@@ -44,8 +44,8 @@ class TestW06GatesTail(unittest.TestCase):
         gates = (docpath("docs/GATES.md")).read_text()
         for section in ("sequential", "concurrent"):
             lat = meas["serve_ipc"][section]["latency_ms"]
-            assert_in(self, f"max {lat['max']}ms", gates, section)
-            assert_in(self, f"{lat['p95']}ms", gates, section)
+            self.assertTrue(f"max {lat['max']}ms" in gates, section)
+            self.assertTrue(f"{lat['p95']}ms" in gates, section)
         # Published throughput is one machine's measurement, not a floor.
         assert_in(self, "ليست حدًا أدنى", gates)
         assert_in(self, "عتاد آخر", gates)

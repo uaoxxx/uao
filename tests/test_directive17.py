@@ -71,7 +71,7 @@ class TestY1AuditorMeasuredRows(unittest.TestCase):
 
     def test_tree_rows_and_counts(self):
         problems, counts = self.ccr.check()
-        self.assertEqual(problems, [])
+        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
         self.assertEqual(counts, {
             "ancestor-declared": 22,
             "counterpart-mapped": 2,
@@ -80,17 +80,15 @@ class TestY1AuditorMeasuredRows(unittest.TestCase):
             "rows": 163})
         rows, parse_problems = self.ccr.parse_table(
             read("docs/COMMIT_MAP.md"))
-        self.assertEqual(parse_problems, [])
-        self.assertEqual(rows["9497901"][0],
-                         "counterpart-mapped")
-        self.assertEqual(rows["9497901"][1].strip("` "),
-                         "f315714")
+        self.assertTrue(parse_problems == [], f"{len(parse_problems)} problems (content not printed)")
+        self.assertTrue(rows["9497901"][0] == "counterpart-mapped", "9497901")
+        self.assertTrue(
+            rows["9497901"][1].strip("` ") == "f315714",
+            "9497901 counterpart")
         assert_in(self, "خارج تاريخ main",
                       rows["9497901"][2])
-        self.assertEqual(rows["411b8c9"][0],
-                         "ancestor-declared")
-        self.assertEqual(rows["f315714"][0],
-                         "ancestor-declared")
+        self.assertTrue(rows["411b8c9"][0] == "ancestor-declared", "411b8c9")
+        self.assertTrue(rows["f315714"][0] == "ancestor-declared", "f315714")
         self.assertEqual(
             self.ccr.AUDITOR_CORRECTIONS,
             {"9497901": ("counterpart-mapped", "f315714",
@@ -133,7 +131,7 @@ class TestY1AuditorMeasuredRows(unittest.TestCase):
         # below must now fail by name.
         problems, _counts = self.ccr.check(
             docs=self.synthetic(self.GOOD_ROWS))
-        self.assertEqual(problems, [])
+        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
         reverts = (
             ("9497901 ancestor again",
              self.GOOD_ROWS.replace(
@@ -509,12 +507,12 @@ class TestY2CiAnnouncement(unittest.TestCase):
         block = audit.split(marker, 1)[1]
         assert_in(self, "```", block)
         fenced = block.split("```", 2)[1]
-        self.assertEqual(pr_block_problems(fenced), [])
+        self.assertTrue(pr_block_problems(fenced) == [], "PR block problems present (content not printed)")
 
     def test_hidden_announcement_in_pr_block_fails(self):
         full = ("يُحدَّث عند الدفع بموافقة المالك "
                 + " ".join(ANNOUNCEMENT_PHRASES))
-        self.assertEqual(pr_block_problems(full), [])
+        self.assertTrue(pr_block_problems(full) == [], "PR block problems present (content not printed)")
         for name, shape in self.HIDING_SHAPES:
             problems = pr_block_problems(shape.format(full))
             self.assertTrue(problems, (name, problems))
@@ -547,8 +545,7 @@ class TestY3Round17Classification(unittest.TestCase):
         assert_in(self, "**No-Go**", section)
         assert_in(self, "M0–M8", section)
         assert_in(self, "52893819211", section)
-        self.assertEqual(
-            classification_violations(section), [])
+        self.assertTrue(classification_violations(section) == [], "classification violations present (content not printed)")
 
 
 if __name__ == "__main__":

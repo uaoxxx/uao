@@ -37,7 +37,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "tests"))
-from _docpaths import docpath, doc_text
 sys.path.insert(0, str(ROOT / "src"))
 
 # --- implementer formula repeating policy rules (label source;
@@ -304,10 +303,42 @@ def run_ipc(n=2000):
                          "in-process kernel (non-durable)"}
 
 
-def main():
+def _output_dir(argv_out=None):
+    """Local measurement output directory (S-FINAL).
+
+    Measurements are never written into ext/: the golden
+    draft and measurement JSON are owned by uao-map /
+    uao-doc, and editing them from uao would break the
+    one-owner rule.  Default is measurements-out/ in this
+    repo (untracked); --out may name another local dir,
+    but a path inside ext/ is refused explicitly.
+    Publishing a new measurement is a PR in the owning
+    repo, then a pin raise here.
+    """
+    out = Path(argv_out) if argv_out else ROOT / "measurements-out"
+    if not out.is_absolute():
+        out = ROOT / out
+    ext = (ROOT / "ext").resolve()
+    try:
+        out.resolve().relative_to(ext)
+    except ValueError:
+        return out
+    raise SystemExit(
+        "refused: measurement output inside ext/ would edit "
+        "another repo's files from uao; use a local --out "
+        "and publish via a PR in the owning repo")
+
+def main(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", default=None,
+                        help="local output dir (default "
+                             "measurements-out/; ext/ refused)")
+    args = parser.parse_args(argv)
+    out_dir = _output_dir(args.out)
     cases = generate_cases()
     # Golden-set draft: first 1000 shuffled cases, labels by oracle.
-    golden_dir = docpath("docs/golden/gs-v1.0-draft.jsonl").parent
+    golden_dir = out_dir / "golden"
     golden_dir.mkdir(parents=True, exist_ok=True)
     draft = cases[:1000]
     with open(golden_dir / "gs-v1.0-draft.jsonl", "w",
@@ -352,7 +383,7 @@ def main():
         "ipc": run_ipc(),
         "golden_draft_sha256": digest,
     }
-    out = docpath("docs/measurements/stage3-measurements.json")
+    out = out_dir / "stage3-measurements.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))

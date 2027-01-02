@@ -1011,11 +1011,14 @@ class TestVerifyBundleScopeRound2(unittest.TestCase):
                 window = text[max(0, m.start() - 700):
                               m.end() + 700]
                 assert_in(self, "9d5f56b", window,
-                              (rel, m.group(), window[:200]))
+                              f"{rel}: offset {m.start()}, "
+                              f"content not printed")
                 assert_in(self, "e8ca4a0", window,
-                              (rel, m.group(), window[:200]))
+                              f"{rel}: offset {m.start()}, "
+                              f"content not printed")
                 assert_in(self, "__35", window,
-                              (rel, m.group(), window[:200]))
+                              f"{rel}: offset {m.start()}, "
+                              f"content not printed")
         # The three spots the re-review named, pinned
         # directly so a window coincidence cannot pass.
         gates = " ".join(read("docs/GATES.md").split())
@@ -1034,11 +1037,14 @@ class TestVerifyBundleScopeRound2(unittest.TestCase):
 
 
 class TestCoverageScopeRound2(unittest.TestCase):
-    """Re-review round 2 item 3: the 80% coverage figure
-    is the 2026-12-29 measurement on 756 tests, never a
-    current-tree claim; the ~80%/TOTAL gate-floor figures
-    are the CI total on published c04a5b7.  Historical
-    round snapshots in AUDIT_REMEDIATION carry their own
+    """Coverage scope: docnum coverage markers are
+    computed in CI from its own coverage run
+    (--coverage-json) on the current tree (S-FINAL round
+    3) and must say so beside the marker; the ~80%/TOTAL
+    gate-floor figures and the GATES saved measurement
+    remain the 2026-12-29 measurement on 756 tests / CI
+    total on published c04a5b7.  Historical round
+    snapshots in AUDIT_REMEDIATION carry their own
     section scope and are not swept here."""
 
     DOCS = ("STATUS.md", "README.md", "DELIVERY.md",
@@ -1052,15 +1058,17 @@ class TestCoverageScopeRound2(unittest.TestCase):
             text = " ".join(read(rel).split())
             for m in re.finditer(r"docnum:coverage_pct", text):
                 window = text[m.start():m.end() + 400]
-                assert_in(self, "2026-12-29", window, rel)
-                assert_in(self, "756", window, rel)
+                assert_in(self, "--coverage-json", window, rel)
+                assert_in(self, "الشجرة الحالية", window, rel)
             for m in re.finditer(r"~80%|TOTAL ‏80%", text):
                 window = text[max(0, m.start() - 400):
                               m.end() + 400]
                 self.assertTrue(
                     "c04a5b7" in window
                     or "2026-12-29" in window,
-                    (rel, window[:200]))
+                    f"{rel}: coverage figure without scope "
+                    f"at offset {m.start()} (window length "
+                    f"{len(window)}, content not printed)")
             # Final re-review: the GATES saved-measurement
             # figures are not docnum markers and carry no
             # ~, so the sweeps above never saw them; the
@@ -1073,12 +1081,13 @@ class TestCoverageScopeRound2(unittest.TestCase):
                 window = text[max(0, m.start() - 400):
                               m.end() + 400]
                 assert_in(self, "2026-12-29", window,
-                              (rel, m.group()))
+                          f"{rel}: offset {m.start()}")
                 assert_in(self, "756", window,
-                              (rel, m.group()))
+                          f"{rel}: offset {m.start()}")
         metrics = " ".join(read("METRICS.md").split())
-        assert_in(self, "الرقم من قياس 2026-12-29 على 756 "
-                      "اختبارًا، لا من الشجرة الحالية", metrics)
+        assert_in(self, "يُحسب في CI من تشغيل التغطية نفسه "
+                      "(--coverage-json) على الشجرة الحالية",
+                      metrics)
         # Pin the two GATES spellings directly so the
         # sweep cannot silently stop matching them.
         gates = " ".join(read("docs/GATES.md").split())
@@ -1115,8 +1124,8 @@ class TestReviewerBreakDocs(unittest.TestCase):
         assert_in(self, "يُحدَّث أو يُحذف في PR حذف", closed)
         assert_in(self, "حتى لا يحمر", closed)
         # Break 6: T-3 row carries audit __35 numbers on
-        # published main; coverage 80% scoped to the
-        # 2026-12-29 measurement on 756 tests; skipped
+        # published main; coverage markers scoped to the
+        # CI coverage run on the current tree; skipped
         # difference explained where the count is quoted.
         gates = read("docs/GATES.md")
         t3 = [ln for ln in gates.splitlines()
@@ -1126,10 +1135,8 @@ class TestReviewerBreakDocs(unittest.TestCase):
             assert_in(self, number, t3, number)
         for rel in ("STATUS.md", "DELIVERY.md"):
             text = read(rel)
-            assert_in(self, "قياس 2026-12-29 على 756 اختبارًا",
-                          text, rel)
-            assert_in(self, "شجرة 766 التي قاسها المراجع",
-                          text, rel)
+            assert_in(self, "--coverage-json", text, rel)
+            assert_in(self, "على الشجرة الحالية", text, rel)
             assert_in(self, "skipped=1", text, rel)
             assert_in(self, "skipped=4", text, rel)
             assert_in(self, 

@@ -192,7 +192,7 @@ def present_state_violations(text):
     out = []
     flat = " ".join(_normalize_ar(text).split())
     for clause in re.split(r"[؛\n]", flat):
-        for pattern in _FALSE_PRESENT:
+        for idx, pattern in enumerate(_FALSE_PRESENT):
             match = pattern.search(clause)
             if not match:
                 continue
@@ -202,7 +202,11 @@ def present_state_violations(text):
                     _PRESENT.search(window) and not \
                     _PRESENT_IN_MATCH.search(match.group(0)):
                 continue
-            out.append(match.group(0))
+            # Pattern index + length only: match text is
+            # private doc content (S-FINAL 4.5-b).
+            out.append(f"false-present pattern {idx} "
+                       f"(match length {len(match.group(0))}, "
+                       f"content not printed)")
     return out
 
 
@@ -389,7 +393,7 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
 
     def test_tree_classification_complete(self):
         problems, counts = self.ccr.check()
-        self.assertEqual(problems, [])
+        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
         self.assertEqual(counts["mentioned"], counts["rows"])
         self.assertGreaterEqual(counts["ancestor-declared"], 1)
         self.assertGreaterEqual(counts["counterpart-mapped"], 1)
@@ -398,22 +402,18 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
     def test_named_branch_commits_marked(self):
         rows, problems = self.ccr.parse_table(
             read("docs/COMMIT_MAP.md"))
-        self.assertEqual(problems, [])
-        self.assertEqual(rows["25a8347"][0],
-                         "counterpart-mapped")
+        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
+        self.assertTrue(rows["25a8347"][0] == "counterpart-mapped", "25a8347")
         assert_in(self, "9d5f56b", rows["25a8347"][1])
-        self.assertEqual(rows["9d5f56b"][0],
-                         "ancestor-declared")
-        self.assertEqual(rows["e8ca4a0"][0],
-                         "ancestor-declared")
+        self.assertTrue(rows["9d5f56b"][0] == "ancestor-declared", "9d5f56b")
+        self.assertTrue(rows["e8ca4a0"][0] == "ancestor-declared", "e8ca4a0")
         for ident in ("4f0eeaa", "ebcf2c8", "a45f2f5",
                       "fc4f1a8", "e554bdd", "3365131",
                       "286c252", "58ad5a0", "0dc8e60",
                       "4e97c63", "03e449a", "163b6af",
                       "fade0e0", "62d1dab", "f955861",
                       "9a4300b", "583ed69"):
-            self.assertEqual(rows[ident][0],
-                             "marked-outside-history", ident)
+            self.assertTrue(rows[ident][0] == "marked-outside-history", ident)
             assert_in(self, "خارج تاريخ main",
                           rows[ident][1] + rows[ident][2],
                           ident)
@@ -518,7 +518,7 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
         # under the widened extraction (no real
         # fingerprint/blob/run token newly captured).
         problems, counts = self.ccr.check()
-        self.assertEqual(problems, [])
+        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
         self.assertEqual(counts["mentioned"],
                          counts["rows"])
 
@@ -530,24 +530,19 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
         # only declared non-commits.
         rows, problems = self.ccr.parse_table(
             read("docs/COMMIT_MAP.md"))
-        self.assertEqual(problems, [])
-        self.assertEqual(rows["9039909"][0],
-                         "ancestor-declared")
+        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
+        self.assertTrue(rows["9039909"][0] == "ancestor-declared", "9039909")
         # Round 17 (Y-1): the auditor's merge-base run on
         # published main measured 9497901 as a PR #4
         # branch commit, not an ancestor; its same-message
         # counterpart on main is f315714.
-        self.assertEqual(rows["9497901"][0],
-                         "counterpart-mapped")
+        self.assertTrue(rows["9497901"][0] == "counterpart-mapped", "9497901")
         assert_in(self, "f315714", rows["9497901"][1])
-        self.assertEqual(rows["f315714"][0],
-                         "ancestor-declared")
-        self.assertEqual(rows["411b8c9"][0],
-                         "ancestor-declared")
+        self.assertTrue(rows["f315714"][0] == "ancestor-declared", "f315714")
+        self.assertTrue(rows["411b8c9"][0] == "ancestor-declared", "411b8c9")
         for ident in ("1506530", "4162542", "7810585",
                       "2646818", "2663789", "5412117"):
-            self.assertEqual(rows[ident][0],
-                             "marked-outside-history", ident)
+            self.assertTrue(rows[ident][0] == "marked-outside-history", ident)
             assert_in(self, "خارج تاريخ main",
                           rows[ident][1] + rows[ident][2],
                           ident)
@@ -571,10 +566,8 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
             "التزام `1234567` و`E8CA4A0`؛ "
             "docs/COMMIT_MAP.md\n")
         problems, _counts = self.ccr.check(docs=docs)
-        self.assertTrue(any("unclassified: 1234567" in p
-                            for p in problems), problems)
-        self.assertTrue(any("unclassified: e8ca4a0" in p
-                            for p in problems), problems)
+        self.assertTrue(any("unclassified: 1234567" in p for p in problems), f"{len(problems)} problems (content not printed)")
+        self.assertTrue(any("unclassified: e8ca4a0" in p for p in problems), f"{len(problems)} problems (content not printed)")
 
     def test_local_objects_match_declared_chain(self):
         # Where local objects exist, no row may carry a
@@ -592,22 +585,18 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
         ancestors = probe.stdout.split()
         rows, problems = self.ccr.parse_table(
             read("docs/COMMIT_MAP.md"))
-        self.assertEqual(problems, [])
+        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
         for ident in ("14b3252", "194b7c3", "32e6d79",
                       "346edda", "6d55bc9", "749ac71",
                       "7d4afe6", "84277ab", "8c88d46",
                       "9c39b9d", "a973677", "abafe7f",
                       "bf75dc7", "9039909"):
-            self.assertEqual(rows[ident][0],
-                             "ancestor-declared", ident)
-        for ident, (category, _mark, _reason) in \
+            self.assertTrue(rows[ident][0] == "ancestor-declared", ident)
+        for row_ident, (category, _mark, _reason) in \
                 rows.items():
-            if any(full.startswith(ident)
+            if any(full.startswith(row_ident)
                    for full in ancestors):
-                self.assertEqual(
-                    category, "ancestor-declared",
-                    f"{ident} is a local ancestor of "
-                    "62d7c44 but marked " + category)
+                self.assertTrue(category == "ancestor-declared", "local ancestor row not ancestor-declared (content not printed)")
 
     def test_declared_all_digit_commit_tracked(self):
         # 3365131 is an all-digit branch commit: excluded
@@ -619,7 +608,7 @@ class TestX3CommitReferencesClassified(unittest.TestCase):
         docs = self.synthetic(
             rows, "رأس الفرع `3365131`؛ docs/COMMIT_MAP.md\n")
         problems, counts = self.ccr.check(docs=docs)
-        self.assertEqual(problems, [])
+        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
         self.assertEqual(counts["mentioned"], 1)
         docs = self.synthetic(rows, "لا ذكر هنا\n")
         problems, _counts = self.ccr.check(docs=docs)
@@ -657,5 +646,4 @@ class TestX5Round16Classification(unittest.TestCase):
         assert_in(self, "**No-Go**", section)
         assert_in(self, "M0–M8", section)
         assert_in(self, "52876670307", section)
-        self.assertEqual(classification_violations(section),
-                         [])
+        self.assertTrue(classification_violations(section) == [], "classification violations present (content not printed)")

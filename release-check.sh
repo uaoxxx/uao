@@ -41,10 +41,14 @@ else
 fi
 
 echo "== roadmap v3 verifier via ext/uao-map =="
-if "$PY" ext/uao-map/roadmap/v3/tools/verify_roadmap_v3.py >/dev/null; then
+# stderr is discarded, never printed: a traceback would quote
+# private roadmap source lines, and this script's output is
+# pasted into public CI logs (S-FINAL 4.5-b).  Only the exit
+# status is reported.
+if "$PY" ext/uao-map/roadmap/v3/tools/verify_roadmap_v3.py >/dev/null 2>/dev/null; then
   echo "verify_roadmap_v3 ok (exit 0)"
 else
-  echo "verify_roadmap_v3 FAILED (submodules initialised?)"
+  echo "verify_roadmap_v3 FAILED (submodules initialised? stderr withheld)"
   FAILURES+=("verify-roadmap-v3")
 fi
 

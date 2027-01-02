@@ -223,10 +223,16 @@ class TestWorkflowDocsMatchTree(unittest.TestCase):
                               match.end() + 200]
                 self.assertTrue(
                     "حزم" in window or "package" in window,
-                    f"{rel}: 179 claim without package scope: "
-                    f"{window!r}")
+                    f"{rel}: 179 claim without package scope "
+                    f"at offset {match.start()} "
+                    f"(window length {len(window)}, "
+                    f"content not printed)")
         gates = read("docs/GATES.md")
-        assert_in(self, "غير مستوفى (N-05)", gates)
+        # Round 6: the N-05 claim is conditional/dated
+        # (unmet before S-FINAL completion, measured via
+        # ext/ after it), not a present-tense claim.
+        assert_in(self, "لم يكن مستوفى قبل اكتمال S-FINAL (N-05",
+                  gates)
 
 
 class TestMeasurementHonesty(unittest.TestCase):
@@ -251,7 +257,9 @@ class TestMeasurementHonesty(unittest.TestCase):
             prefix = gates[max(0, match.start() - 30):match.start()]
             self.assertTrue(
                 "ليست" in prefix or "لا " in prefix,
-                f"unnegated truth claim: ...{prefix!r}")
+                f"docs/GATES.md: unnegated truth claim at "
+                f"offset {match.start()} (prefix length "
+                f"{len(prefix)}, content not printed)")
         self.assertTrue(
             near(gates, "N-07", "ليست «حقيقة مستقلة»"),
             "N-07 tag detached from its negation")
@@ -282,8 +290,8 @@ class TestMeasurementHonesty(unittest.TestCase):
                 assert_in(self, 
                     "skip-kernel-lock", window,
                     f"{rel}:{text[:match.start()].count(chr(10)) + 1} "
-                    f"quotes {match.group()} without the N-16 "
-                    "qualifier nearby")
+                    "quotes a serve figure without the N-16 "
+                    "qualifier nearby (content not printed)")
 
     def test_stale_throughput_numbers_not_current(self):
         gaps = read("docs/GAPS.md")

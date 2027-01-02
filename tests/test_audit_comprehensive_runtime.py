@@ -909,8 +909,11 @@ class TestMediumLowItems(unittest.TestCase):
                 text = f.read()
             if path.endswith("README.md"):
                 readme = text
-            self.assertIsNone(
-                direct.search(text),
+            # assertTrue, not assertIsNone: text may be a
+            # private owned doc and assertIsNone would
+            # print the match (doc content) on failure.
+            self.assertTrue(
+                direct.search(text) is None,
                 f"{os.path.relpath(path, ROOT)} invokes "
                 "./release-check.sh directly; official invocations "
                 "must use `bash release-check.sh` so the published "
@@ -918,8 +921,8 @@ class TestMediumLowItems(unittest.TestCase):
         assert_in(self, "bash release-check.sh", readme,
                       "README must document bash release-check.sh")
         with open(os.path.join(ROOT, "requirements.txt"),
-                  encoding="utf-8") as f:
-            req = f.read()
+                  encoding="utf-8") as req_f:
+            req = req_f.read()
         self.assertRegex(req, r"(?m)^cryptography==\d",
                          "cryptography must be pinned (L-10)")
 

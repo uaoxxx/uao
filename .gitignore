@@ -2,7 +2,9 @@
 __pycache__/
 *.pyc
 .coverage
+.coverage-docnums.json
 *.db
 
 # Generated locally by training/stage3_candidates.py; published as 12 parts (see artifacts/stage3/stage3_dataset_parts/README.md)
 artifacts/stage3/stage3_dataset.jsonl
+measurements-out/

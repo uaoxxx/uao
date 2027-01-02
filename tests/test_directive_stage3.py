@@ -159,7 +159,9 @@ class TestDocsStage3(unittest.TestCase):
         assert_in(self, "المنفّذ لم يوقّع", signoff)
         golden = json.loads(
             read("docs/golden/gs-v1.0-draft.manifest.json"))
-        self.assertEqual(golden["cases"], 1000)
+        self.assertTrue(golden["cases"] == 1000,
+                        "golden draft case count mismatch "
+                        "(content not printed)")
         assert_in(self, "DRAFT", golden["status"])
         # N-07/N-08: label source is the implementer formula, and
         # novel cases are self-labelled with no reference

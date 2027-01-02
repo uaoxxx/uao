@@ -2042,10 +2042,13 @@ class TestWorkflowAndDocs(unittest.TestCase):
         progress = docpath("PROGRESS.md").read_text()
         line = [ln for ln in progress.splitlines()
                 if "رُقّي candidate-0001 إلى latest" in ln]
-        self.assertTrue(line)
+        self.assertTrue(line, "PROGRESS.md: candidate-0001 "
+                              "latest line absent")
         self.assertTrue(
             any("أُزيل" in ln or "لا latest" in ln for ln in line),
-            line)
+            f"PROGRESS.md: {len(line)} matching line(s), "
+            f"none carries the removal/no-latest correction "
+            f"(content not printed)")
 
     def test_readme_auditor_claim_attributed_not_in_repo_evidence(self):
         # Literal path (audit __31 DP-03): this file reads the

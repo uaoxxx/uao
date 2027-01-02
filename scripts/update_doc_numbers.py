@@ -1,38 +1,51 @@
-#!/usr/bin/env python3
-"""Regenerate the measured numbers quoted in the docs (audit L-01/L-02/L-03).
+"""Check the measured numbers quoted in the docs (L-01/L-02/L-03).
 
 Docs carry tagged values like:
 
     <!-- docnum:tests -->240<!-- /docnum -->
 
-This script recomputes each key from the tree itself and rewrites the
-tagged values in place, so STATUS/DELIVERY/METRICS cannot silently drift
-apart again.  Historical snapshots in cycle appendices are deliberately
-NOT tagged; they are labelled as snapshots in the docs.
+This script recomputes each key from the tree itself and
+--check compares it against the tagged value in the pinned
+uao-doc copy.  It never rewrites anything: since S-FINAL
+the tagged docs are owned by uao-doc (ext/uao-doc), write
+mode is refused (rc=2), and changing a number means a PR
+in uao-doc updating the marker, then raising the submodule
+pin here.  Historical snapshots in cycle appendices are
+deliberately NOT tagged; they are labelled as snapshots.
 
 Keys:
-  tests         unittest discovery count (imports the test suite)
+  tests         unittest discovery count (imports the suite)
   src_modules   number of .py files in src/uaoxxx/
   src_lines     total lines in src/uaoxxx/*.py
-  contexts      len(DEFAULT_CONTEXTS) parsed from src/uaoxxx/shell.py
-  statements    coverage statement total (src/uaoxxx + training)
+  contexts      len(DEFAULT_CONTEXTS) parsed from shell.py
+  statements    coverage statement total (src/uaoxxx+training)
   coverage_pct  coverage percent, rounded to a whole number
 
-statements/coverage_pct need a coverage run, which executes the whole
-suite (~1 min), so they are only computed with --run-coverage (or read
-from an existing coverage JSON report with --coverage-json).  Without
-either, those markers are left untouched and reported as skipped --
+statements/coverage_pct are computed only with
+--run-coverage (runs the whole suite under coverage) or
+read from an existing coverage JSON report with
+--coverage-json.  CI passes --coverage-json from its own
+coverage step, so in CI every marker is checked and none
+is skipped.  A local --check without either reports those
+two markers as skipped in its JSON output -- declared,
 never silently filled with a stale or invented value.
+Stale markers are reported by file and key only; marker
+values from the private doc are not printed, and neither
+is an unknown marker key's name (it is doc content too).
+An unknown marker key, a malformed marker (numeric or
+otherwise non-[a-z_] key, a value that is not a short
+single-line number, a duplicate marker, or an opening
+marker with no closing marker), or a required marker
+missing from its file, fails the check (rc=1): deleting,
+renaming or deforming a marker must not make a stale
+number pass by absence.  Only the two coverage keys may
+be skipped, and only when neither --run-coverage nor
+--coverage-json computed them.
 
 Usage:
-  python scripts/update_doc_numbers.py --check         # exit 1 if stale
-
-S-FINAL 4.4-d: the tagged docs live in uao-doc (ext/uao-doc).
-This script is --check ONLY against the pinned copy; write mode
-is refused, because writing into ext/ from a uao change would
-edit another repo's files inside this repo's PR.  To change a
-number: PR in uao-doc updating the marker, merge, then raise
-the submodule pin in a uao PR.
+  python scripts/update_doc_numbers.py --check
+  python scripts/update_doc_numbers.py --check \
+      --coverage-json .coverage-docnums.json
 """
 from __future__ import annotations
 
@@ -56,7 +69,84 @@ DOC_FILES = [
     os.path.join("docs", "AUDIT_REMEDIATION.md"),
 ]
 MARKER = re.compile(r"(<!-- docnum:([a-z_]+) -->)(.*?)(<!-- /docnum -->)")
+# Broad shape, to catch deformed markers the strict
+# pattern would silently skip: numeric keys, multiline
+# or oversized values, unclosed openings.
+MARKER_BROAD = re.compile(
+    r"<!--\s*docnum:([^\s>]*)\s*-->(.*?)<!--\s*/docnum\s*-->",
+    re.DOTALL)
+MARKER_OPEN = re.compile(r"<!--\s*docnum:")
+MARKER_VALUE = re.compile(r"^[0-9]{1,12}$")
 COVERAGE_KEYS = ("statements", "coverage_pct")
+KNOWN_KEYS = ("tests", "src_modules", "src_lines",
+              "contexts", "statements", "coverage_pct")
+# Markers each tagged file must carry; a missing one is a
+# failure, not a skip (S-FINAL round 4).
+REQUIRED_MARKERS = {
+    "STATUS.md": ("tests", "src_modules", "src_lines",
+                  "statements", "coverage_pct"),
+    "DELIVERY.md": ("tests", "src_modules", "src_lines",
+                    "contexts", "statements",
+                    "coverage_pct"),
+    "METRICS.md": ("tests", "contexts", "statements",
+                   "coverage_pct"),
+    os.path.join("docs", "AUDIT_REMEDIATION.md"):
+        ("tests", "src_modules", "src_lines",
+         "statements", "coverage_pct"),
+}
+
+
+def check_markers(texts, values):
+    """(stale, skipped, errors) for {rel: text} vs values.
+
+    Errors (unknown key, missing required marker) and
+    stale markers fail; only uncomputed coverage keys
+    skip.  Reports name file and key only, never the
+    marker value from the private doc.
+    """
+    stale, skipped, errors = [], [], []
+    for rel, text in texts.items():
+        seen = set()
+        broad = list(MARKER_BROAD.finditer(text))
+        if len(MARKER_OPEN.findall(text)) != len(broad):
+            errors.append(
+                f"{rel}: malformed docnum marker "
+                f"(unclosed opening; content not printed)")
+        for match in broad:
+            key, current = match.group(1), match.group(2)
+            if key not in KNOWN_KEYS:
+                # The key name is private doc content:
+                # never printed (round 5).
+                errors.append(
+                    f"{rel}: unknown docnum key "
+                    f"(name not printed)")
+                continue
+            if key in seen:
+                errors.append(
+                    f"{rel}: duplicate docnum marker {key}")
+                continue
+            seen.add(key)
+            if not MARKER_VALUE.match(current):
+                errors.append(
+                    f"{rel}: malformed docnum value for "
+                    f"{key} (not a short single-line "
+                    f"number; value not printed)")
+            elif key not in values:
+                if key in COVERAGE_KEYS:
+                    skipped.append(
+                        f"{rel}: {key} (not computed "
+                        f"this run)")
+                else:
+                    errors.append(
+                        f"{rel}: {key} not computed")
+            elif current != values[key]:
+                stale.append(f"{rel}: {key} stale "
+                             f"(values not printed)")
+        for key in REQUIRED_MARKERS.get(rel, ()):
+            if key not in seen:
+                errors.append(f"{rel}: required docnum "
+                              f"marker {key} missing")
+    return stale, skipped, errors
 
 
 def count_tests() -> int:
@@ -139,32 +229,19 @@ def main() -> int:
     if args.run_coverage or args.coverage_json:
         values.update(coverage_numbers(args.coverage_json))
 
-    stale, skipped, updated = [], [], []
+    texts = {}
     for rel in DOC_FILES:
         path = docpath(rel)  # pinned ext/uao-doc copy (S-FINAL 4.4-d)
-        text = open(path, encoding="utf-8").read()
-
-        def repl(match: re.Match) -> str:
-            key, current = match.group(2), match.group(3)
-            if key not in values:
-                skipped.append(f"{rel}: {key} (not computed this run)")
-                return match.group(0)
-            if current != values[key]:
-                stale.append(f"{rel}: {key} {current!r} -> {values[key]!r}")
-                updated.append(f"{rel}: {key}={values[key]}")
-            return f"{match.group(1)}{values[key]}{match.group(4)}"
-
-        new_text = MARKER.sub(repl, text)
-        if not args.check and new_text != text:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(new_text)
+        texts[rel] = open(path, encoding="utf-8").read()
+    stale, skipped, errors = check_markers(texts, values)
 
     print(json.dumps({"values": values, "stale": stale,
-                      "skipped": skipped}, ensure_ascii=False, indent=2))
-    if args.check and stale:
-        print("STALE doc numbers; update the marker in a "
-              "uao-doc PR, merge, then raise the ext/uao-doc pin",
-              file=sys.stderr)
+                      "skipped": skipped, "errors": errors},
+                     ensure_ascii=False, indent=2))
+    if stale or errors:
+        print("STALE/INVALID doc numbers; update the marker "
+              "in a uao-doc PR, merge, then raise the "
+              "ext/uao-doc pin", file=sys.stderr)
         return 1
     return 0
 

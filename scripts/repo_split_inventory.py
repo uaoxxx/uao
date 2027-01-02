@@ -12,20 +12,38 @@ Fails (rc=1, each problem named) when a tracked file in uao is:
   and added here explicitly -- there are none today.
 
 Tracked files only (git ls-files, staged included): a committed
-duplicate is what CI must catch.  ext/ submodules are excluded;
-their content is owned by the other repos and checked there.
+duplicate is what CI must catch.  Only the two submodule
+gitlinks ext/uao-doc and ext/uao-map are excluded, and only
+when git records them at mode 160000 (round 9: excluding all
+of ext/ hid a tracked ext/STATUS.md planted beside the
+gitlinks); any other tracked entry under ext/, a gitlink
+path tracked as a regular file/symlink, or a tracked symlink
+anywhere resolving into ext/ is a named problem.  Submodule
+content itself is owned by the other repos and checked there.
+
+A renamed copy is caught by content, not only by path
+(round 10): every tracked regular file no larger than
+the largest owned document is hashed, and a sha256
+matching an ownership.json digest (split-source bytes)
+or the current ext/<owner>/<owner_path> bytes (named
+intentional edits included) is a named duplicate
+however it is renamed, .md or not.
 
 Declared limits: (1) tracked only -- an untracked local .md is
 invisible to this check and to CI (it cannot be committed
 without becoming tracked, at which point it reddens); the one
 known local untracked file, docs/REPO_SPLIT_EXECUTION_PLAN.md,
 is excluded from the S-FINAL push explicitly and named in the
-PR.  (2) exact paths only -- the same content under a different
-path is caught only if it is a .md/.markdown outside the allowed
-list; a renamed non-md duplicate is a declared residual, judged
-by the auditor on the published tree.  (3) .md matching is
+PR.  (2) content matching is exact-byte sha256 against
+ownership.json and, when the submodules are present,
+the current owner bytes; an edited or excerpted copy
+whose bytes differ is not named by the fingerprint
+(the .md allowlist still names a renamed .md), and
+when ext/ is absent only the split-source digests are
+compared.  (3) .md matching is
 case-insensitive and includes .markdown.
 """
+import hashlib
 import json
 import os
 import subprocess
@@ -40,28 +58,96 @@ ALLOWED_MD = {
 }
 
 
+GITLINKS = {"ext/uao-doc", "ext/uao-map"}
+
+
 def tracked_files(root=ROOT):
     out = subprocess.run(
-        ["git", "-C", root, "ls-files", "-z"],
+        ["git", "-C", root, "ls-files", "-s", "-z"],
         capture_output=True, timeout=60)
     if out.returncode != 0:
         raise RuntimeError("git ls-files failed; tracked-only "
                            "check needs a git checkout")
-    return sorted(name for name in
-                  out.stdout.decode("utf-8", "replace").split("\0")
-                  if name and not name.startswith("ext/"))
+    names = []
+    for entry in out.stdout.decode(
+            "utf-8", "replace").split("\0"):
+        if not entry:
+            continue
+        meta, _, name = entry.partition("\t")
+        mode = meta.split(" ", 1)[0]
+        # Exclude exactly the two submodule gitlinks at
+        # mode 160000 (round 9); a tracked ext/STATUS.md,
+        # or ext/uao-doc tracked as a regular file, stays
+        # in the list and check() names it.
+        if name in GITLINKS and mode == "160000":
+            continue
+        names.append(name)
+    return sorted(names)
 
 
 def check(root=ROOT, files=None):
     with open(os.path.join(root, "ownership.json"),
               encoding="utf-8") as fh:
-        owned = {e["path"]: e["owner"]
-                 for e in json.load(fh)["files"]}
+        entries = json.load(fh)["files"]
+    owned = {e["path"]: e["owner"] for e in entries}
     if files is None:
         files = tracked_files(root)
+    # Content fingerprints (round 10): ownership
+    # split-source digests, plus the current owner
+    # bytes under ext/ when present (intentional
+    # edits change those bytes; a renamed copy of
+    # either version is a duplicate).  The size cap
+    # is the largest owned document: a renamed copy
+    # is exactly that size, so larger tracked files
+    # (model weights) are never hashed.
+    fingerprints = {}
+    max_owned_size = 0
+    for entry in entries:
+        fingerprints.setdefault(entry["sha256"],
+                                entry["path"])
+        owner_file = os.path.join(
+            root, "ext", entry["owner"],
+            entry["owner_path"])
+        if os.path.isfile(owner_file) and \
+                not os.path.islink(owner_file):
+            max_owned_size = max(
+                max_owned_size,
+                os.path.getsize(owner_file))
+            with open(owner_file, "rb") as fh:
+                digest = hashlib.sha256(
+                    fh.read()).hexdigest()
+            fingerprints.setdefault(digest,
+                                    entry["path"])
+    if not max_owned_size:
+        max_owned_size = 10 * 1024 * 1024
     problems = []
+    ext_root = os.path.realpath(os.path.join(root, "ext"))
     for rel in files:
-        if rel in owned:
+        # A tracked symlink into ext/ is a duplicate home
+        # for owned content however it is named (round 9);
+        # realpath resolves broken links lexically too.
+        path = os.path.join(root, rel)
+        if os.path.islink(path):
+            resolved = os.path.realpath(path)
+            if resolved == ext_root or resolved.startswith(
+                    ext_root + os.sep):
+                problems.append(
+                    f"{rel}: tracked symlink into ext/ "
+                    f"(target not printed)")
+                continue
+        if rel in GITLINKS:
+            # tracked_files() excludes these only at mode
+            # 160000, so reaching check() means the entry
+            # is a regular file/symlink wearing a gitlink
+            # path (or a synthetic list naming it plainly).
+            problems.append(
+                f"{rel}: tracked entry is not a mode-160000 "
+                f"submodule gitlink")
+        elif rel.startswith("ext/"):
+            problems.append(
+                f"{rel}: tracked file under ext/ is not one "
+                f"of the two submodule gitlinks")
+        elif rel in owned:
             problems.append(
                 f"{rel}: owned by {owned[rel]} "
                 f"(ext/{owned[rel]}/), duplicate in uao")
@@ -69,6 +155,20 @@ def check(root=ROOT, files=None):
                 and rel not in ALLOWED_MD:
             problems.append(
                 f"{rel}: .md outside the allowed list for uao")
+        elif os.path.isfile(path) and \
+                not os.path.islink(path) and \
+                os.path.getsize(path) <= max_owned_size:
+            # Renamed non-.md copy (round 10): exact
+            # bytes matching an owned document are a
+            # duplicate under any name.
+            with open(path, "rb") as fh:
+                digest = hashlib.sha256(
+                    fh.read()).hexdigest()
+            if digest in fingerprints:
+                problems.append(
+                    f"{rel}: content sha256 matches "
+                    f"owned {fingerprints[digest]} "
+                    f"(renamed duplicate in uao)")
     return problems
 
 

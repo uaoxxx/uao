@@ -124,8 +124,7 @@ class TestW5Round15Classification(unittest.TestCase):
         assert_in(self, "**No-Go**", section)
         assert_in(self, "M0–M8", section)
         assert_in(self, "52860422899", section)
-        self.assertEqual(classification_violations(section),
-                         [])
+        self.assertTrue(classification_violations(section) == [], "classification violations present (content not printed)")
 
 
 if __name__ == "__main__":

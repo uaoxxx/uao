@@ -350,8 +350,12 @@ def classification_violations(section):
             if _NEGATION_BEFORE.search(before):
                 continue
             line = text[:match.start()].count("\n") + 1
-            out.append(f"{label} claim line {line}: "
-                       + match.group(0))
+            # Label + line only: the matched text is private
+            # doc content and must not reach a public CI log
+            # through assertEqual's diff (S-FINAL 4.5-b).
+            out.append(f"{label} claim line {line} "
+                       f"(match length {len(match.group(0))}, "
+                       f"content not printed)")
     # closed/complete stay row-scoped (S/T/V rows): the
     # words occur legitimately in prose about CI runs.
     for line in section.splitlines():
@@ -359,7 +363,10 @@ def classification_violations(section):
                         r"|V-\d+) ", line):
             continue
         if re.search(r"\b(closed|complete)\b", line, re.I):
-            out.append("closed/complete in row: " + line[:40])
+            row_id = line.split("|")[1].strip()
+            out.append(f"closed/complete in row {row_id} "
+                       f"(line length {len(line)}, "
+                       f"content not printed)")
     return out
 
 
@@ -383,7 +390,7 @@ class TestV6Round14Classification(unittest.TestCase):
         assert_in(self, "T-1..T-7", section)
         assert_in(self, "**No-Go**", section)
         assert_in(self, "M0–M8", section)
-        self.assertEqual(classification_violations(section), [])
+        self.assertTrue(classification_violations(section) == [], "classification violations present (content not printed)")
         # V-1 ordering: the paste makes a new head needing
         # its own completed green CI before any merge.
         assert_in(self, "يصنع رأسًا جديدًا", section)
@@ -397,8 +404,7 @@ class TestV6Round14Classification(unittest.TestCase):
                    if ln.startswith(f"| {item} ")]
             self.assertEqual(len(row), 1, item)
             assert_in(self, "**No-Go**", row[0], item)
-        self.assertEqual(classification_violations(t_section),
-                         [])
+        self.assertTrue(classification_violations(t_section) == [], "classification violations present (content not printed)")
 
     def test_treated_go_inserted_in_s_row_rejected(self):
         audit = read("docs/AUDIT_REMEDIATION.md")
@@ -427,7 +433,8 @@ class TestV6Round14Classification(unittest.TestCase):
                                 1)):
             self.assertTrue(
                 classification_violations(variant),
-                variant[-60:])
+                f"variant length {len(variant)}, "
+                f"content not printed")
         # No false positives: required negations and a
         # quoted descriptive mention are not claims.
         for ok in ("غير منجز حيًا", "No-Go",

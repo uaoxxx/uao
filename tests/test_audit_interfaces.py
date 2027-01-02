@@ -55,7 +55,11 @@ def make_kernel(ops=("echo",), ceiling="R1", with_authority=True):
     return k, key, p, auth
 
 def effect(op="echo", risk="R1", cost=0.0, params=None):
-    return Effect(uuid.uuid4().hex, op, "alice", None, params or {}, cost, risk)
+    # R7-10 fixture conformance: financial effects carry the
+    # schema-declared amount field unless params are explicit.
+    if params is None:
+        params = {"amount": float(cost)} if op in ("pay", "transfer") else {}
+    return Effect(uuid.uuid4().hex, op, "alice", None, params, cost, risk)
 
 def raw_ipc(sock_path, raw: bytes) -> dict:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:

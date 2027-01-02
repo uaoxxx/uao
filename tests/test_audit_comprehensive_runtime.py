@@ -191,7 +191,7 @@ class TestC02C05DurableSecurityState(unittest.TestCase):
             make_kernel(state_path=state, mature_pay=True)
         # Unused approval created before restart must survive.
         e = Effect(uuid.uuid4().hex, "pay", "alice", "r1",
-                   {"amt": 5}, 5.0, "R3")
+                   {"amount": 5}, 5.0, "R3")
         sig = bob_key.sign(approval_signing_message(
             e, "alice", "bob", deployment_id=k.deployment_id))
         approval = k.approve_effect(e, alice, bob, signature_hex=sig)
@@ -441,7 +441,7 @@ class TestC04LiveHttpBootstrap(unittest.TestCase):
                         co_key=carol_key, co_principal=carol))
                 self.assertEqual(code, 200, body)
                 effect = Effect(uuid.uuid4().hex, "pay", "alice", "r1",
-                                {"amt": 5}, 5.0, "R3")
+                                {"amount": 5}, 5.0, "R3")
                 code, body = http(
                     port, "/api/approvals", "POST",
                     body=build_approval_payload(
@@ -720,8 +720,8 @@ class TestMediumLowItems(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             k, _ak, alice_key, bob_key, alice, bob, auth = make_kernel(
                 state_path=os.path.join(d, "s.db"), mature_pay=True)
-            e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {},
-                       5.0, "R3")
+            e = Effect(uuid.uuid4().hex, "pay", "alice", "r1",
+                       {"amount": 5.0}, 5.0, "R3")
             sig = bob_key.sign(approval_signing_message(
                 e, "alice", "bob", deployment_id=k.deployment_id))
             approval = k.approve_effect(e, alice, bob,
@@ -821,7 +821,8 @@ class TestMediumLowItems(unittest.TestCase):
         r = submit_echo(k, alice, auth, alice_key)
         self.assertEqual(r.status, "executed", r.reason)
         # Bound: relax never loosens the kernel R3 approval rule.
-        e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {}, 5.0,
+        e = Effect(uuid.uuid4().hex, "pay", "alice", "r1",
+                   {"amount": 5.0}, 5.0,
                    "R3")
         r = k.gateway.submit(
             alice, auth, e, "mock",

@@ -344,9 +344,16 @@ def _dry_run_capability(kernel, cap, scope, floor) -> dict:
                           "reason": result.reason})
         return effect, sig, approval_id, result
     def effect(eid, res):
+        # R7-10: a financial capability's dry-run effect must
+        # conform to the operation's declared schema (amount
+        # field carried, no undeclared fields), exactly like a
+        # real dispatch.
+        from .policy import FINANCIAL_OPERATIONS
+        parameters = ({"amount": 1.0, "reference": eid}
+                      if cap.operation in FINANCIAL_OPERATIONS
+                      else {"dry_run": True, "scenario": eid})
         return Effect(eid, cap.operation, alice.principal_id,
-                      resource=res,
-                      parameters={"dry_run": True, "scenario": eid},
+                      resource=res, parameters=parameters,
                       cost=1.0, risk=floor, idempotency_key=eid,
                       capability_id=cap.capability_id)
     needs_approval = RISK_LEVELS[floor] >= RISK_LEVELS["R2"]

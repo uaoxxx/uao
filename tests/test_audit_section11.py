@@ -234,7 +234,8 @@ class TestGatewayResourceLessHighRisk(unittest.TestCase):
             make_kernel()
         mature_capability(k, bob_key, bob, "internal:pay",
                           resources=["r1"], test_evidence=run_capability_check(k, "internal:pay", ["r1"]))
-        e = Effect(uuid.uuid4().hex, "pay", "alice", None, {}, 5.0, "R3")
+        e = Effect(uuid.uuid4().hex, "pay", "alice", None,
+                   {"amount": 5.0}, 5.0, "R3")
         sig = bob_key.sign(approval_signing_message(
             e, "alice", "bob", deployment_id=k.deployment_id))
         ap = k.approvals.approve(e, alice, bob, signature_hex=sig)
@@ -246,7 +247,8 @@ class TestGatewayResourceLessHighRisk(unittest.TestCase):
         self.assertEqual(r.status, "denied")
         self.assertIn("capability", r.reason)
         # Same pay naming the approved resource executes.
-        e2 = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {}, 5.0,
+        e2 = Effect(uuid.uuid4().hex, "pay", "alice", "r1",
+                    {"amount": 5.0}, 5.0,
                     "R3")
         sig2 = bob_key.sign(approval_signing_message(e2, "alice", "bob", deployment_id=k.deployment_id))
         ap2 = k.approvals.approve(e2, alice, bob, signature_hex=sig2)

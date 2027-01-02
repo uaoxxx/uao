@@ -476,6 +476,34 @@ class TestTrainingKeyPassphrase(unittest.TestCase):
                     signing.sign(b"msg", key_path=path)
 
 
+class TestR716SigningSecretFatal(unittest.TestCase):
+    """R7-16: no signing-key secret outside dev mode is fatal,
+    at generation and at use of an unencrypted key.  Mutation:
+    removing the _dev_mode checks makes both succeed silently."""
+
+    def test_r7_16_no_secret_fatal_outside_dev_mode(self):
+        sys.path.insert(0, ROOT)
+        from training import signing
+
+        env = {k: v for k, v in os.environ.items()
+               if k not in (signing.ENV_KEY_PASSPHRASE,
+                            signing.ENV_DEV_MODE)}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key.pem")
+            with mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(Exception):
+                    signing.generate_key(path)
+                self.assertFalse(os.path.exists(path))
+            # Dev mode explicitly: generation + use allowed.
+            signing.generate_key(path, allow_unencrypted=True)
+            with mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path)
+            result = signing.sign(b"msg", key_path=path,
+                                  allow_unencrypted=True)
+            self.assertEqual(len(result["signature_hex"]), 128)
+
+
 class TestAdapterSecretEnvPop(unittest.TestCase):
     def test_pop_adapter_env_removes_secret_from_environ(self):
         from uaoxxx.cli import pop_adapter_env

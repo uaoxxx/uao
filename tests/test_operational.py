@@ -31,7 +31,7 @@ from training.operational import (
 _FIXTURE_TMP = tempfile.TemporaryDirectory(prefix="uaoxxx-test-signing-")
 from training.signing import generate_key as _generate_key
 _FIXTURE_KEY = os.path.join(_FIXTURE_TMP.name, "training_key.pem")
-_generate_key(_FIXTURE_KEY)
+_generate_key(_FIXTURE_KEY, allow_unencrypted=True)  # R7-16 dev fixture
 os.environ["UAOXXX_TRAINING_KEY_PATH"] = _FIXTURE_KEY
 _FIXTURE_SALT = os.path.join(_FIXTURE_TMP.name, "operational_salt")
 _fd = os.open(_FIXTURE_SALT, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

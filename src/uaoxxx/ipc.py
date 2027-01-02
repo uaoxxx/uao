@@ -229,6 +229,14 @@ class SignedSubmitter:
                         transport_nonce, f"ipc:{principal_id}", "",
                         now):
                     return False
+                # R7-15: age-based eviction of the durable table
+                # (retention past every replayable instant).
+                try:
+                    from .store import NONCE_RETENTION_SECONDS
+                    store.evict_outcome_nonces(
+                        now - NONCE_RETENTION_SECONDS)
+                except Exception:
+                    pass
                 # Stage 2 reviewer break: pin the consumed
                 # transport nonce in the audit chain and persist
                 # BEFORE dispatch.  Deleting its row from

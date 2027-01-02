@@ -31,6 +31,13 @@ ENV_ALLOW_GENERATION = "UAOXXX_ALLOW_KEY_GENERATION"
 # or rotates it -- that is an owner step, never done silently
 # here, and TPM/HSM (v3) remains unmet.
 ENV_KEY_PASSPHRASE = "UAOXXX_TRAINING_KEY_PASSPHRASE"
+# R7-16: absence of the signing-key secret is fatal outside
+# development mode.  Dev mode is explicit only: the
+# allow_unencrypted=True parameter or UAOXXX_DEV_MODE=1 (test
+# fixtures with throwaway keys).  Production generation without
+# a passphrase, and production use of an unencrypted key, both
+# refuse instead of silently continuing at mode-600-only.
+ENV_DEV_MODE = "UAOXXX_DEV_MODE"
 
 
 class SigningKeyMissing(RuntimeError):
@@ -42,18 +49,26 @@ def resolve_key_path(key_path: str | None = None) -> str:
     return key_path or os.environ.get(ENV_KEY_PATH) or KEY_PATH
 
 
+def _dev_mode(allow_unencrypted: bool = False) -> bool:
+    return bool(allow_unencrypted) or \
+        os.environ.get(ENV_DEV_MODE) == "1"
+
+
 def _generation_allowed(allow_generation: bool) -> bool:
     return bool(allow_generation) or \
         os.environ.get(ENV_ALLOW_GENERATION) == "1"
 
 
 def generate_key(key_path: str | None = None,
-                 passphrase: str | None = None) -> str:
+                 passphrase: str | None = None,
+                 allow_unencrypted: bool = False) -> str:
     """Explicitly generate a new key. Refuses to overwrite an existing one.
 
     ``passphrase`` (or UAOXXX_TRAINING_KEY_PASSPHRASE) encrypts
-    the PEM at rest (M-06); without one the key is unencrypted
-    and protected by mode 600 only, as declared."""
+    the PEM at rest (M-06).  R7-16: without a secret this is
+    fatal outside development mode (allow_unencrypted=True or
+    UAOXXX_DEV_MODE=1); an unencrypted production key is never
+    created silently."""
     path = resolve_key_path(key_path)
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -65,9 +80,16 @@ def generate_key(key_path: str | None = None,
     if os.path.exists(path):
         raise SigningKeyMissing(
             f"signing key already exists at {path}; refusing to overwrite")
+    secret = passphrase or os.environ.get(ENV_KEY_PASSPHRASE)
+    if not secret and not _dev_mode(allow_unencrypted):
+        raise SigningKeyMissing(
+            f"refusing to generate an unencrypted signing key at "
+            f"{path}: no secret provided (pass passphrase= or set "
+            f"{ENV_KEY_PASSPHRASE}); unencrypted keys are "
+            f"development-only (allow_unencrypted=True or "
+            f"{ENV_DEV_MODE}=1) (fail closed, R7-16)")
     os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
     key = Ed25519PrivateKey.generate()
-    secret = passphrase or os.environ.get(ENV_KEY_PASSPHRASE)
     encryption = (serialization.BestAvailableEncryption(
                       secret.encode())
                   if secret else serialization.NoEncryption())
@@ -80,7 +102,8 @@ def generate_key(key_path: str | None = None,
     return path
 
 
-def _load_key(key_path: str | None = None, allow_generation: bool = False):
+def _load_key(key_path: str | None = None, allow_generation: bool = False,
+              allow_unencrypted: bool = False):
     try:
         from cryptography.hazmat.primitives import serialization
     except ImportError as e:
@@ -96,10 +119,21 @@ def _load_key(key_path: str | None = None, allow_generation: bool = False):
                 "explicitly with allow_generation=True / "
                 "UAOXXX_ALLOW_KEY_GENERATION=1 / "
                 "`python -m training.signing --generate-key`.")
-        generate_key(path)
+        generate_key(path, allow_unencrypted=allow_unencrypted)
     with open(path, "rb") as f:
         raw = f.read()
     secret = os.environ.get(ENV_KEY_PASSPHRASE)
+    if b"ENCRYPTED" not in raw[:64] and not secret and \
+            not _dev_mode(allow_unencrypted):
+        # R7-16: an existing unencrypted key is not silently
+        # usable in production; the owner re-encrypts/rotates
+        # it, or explicitly runs in development mode.
+        raise RuntimeError(
+            f"training signing key at {path} is unencrypted and "
+            f"no secret is set ({ENV_KEY_PASSPHRASE}); refusing "
+            f"to sign outside development mode "
+            f"(allow_unencrypted=True or {ENV_DEV_MODE}=1) "
+            f"(fail closed, R7-16)")
     try:
         return serialization.load_pem_private_key(
             raw, password=secret.encode() if secret else None)
@@ -114,9 +148,11 @@ def _load_key(key_path: str | None = None, allow_generation: bool = False):
 
 
 def sign(message: bytes, key_path: str | None = None,
-         allow_generation: bool = False) -> dict:
+         allow_generation: bool = False,
+         allow_unencrypted: bool = False) -> dict:
     from cryptography.hazmat.primitives import serialization
-    key = _load_key(key_path, allow_generation=allow_generation)
+    key = _load_key(key_path, allow_generation=allow_generation,
+                    allow_unencrypted=allow_unencrypted)
     pub = key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     return {"algorithm": "Ed25519", "public_key_hex": pub.hex(),
@@ -167,11 +203,13 @@ def load_pinned_public_key(path: str | None = None,
         return obj.get("public_key_hex") or obj.get("public_key_ed25519")
     return None
 
-def public_key_hex(key_path: str | None = None) -> str:
+def public_key_hex(key_path: str | None = None,
+                   allow_unencrypted: bool = False) -> str:
     """Public half of the existing signing key (never generates one,
     never exposes the private half)."""
     from cryptography.hazmat.primitives import serialization
-    key = _load_key(key_path, allow_generation=False)
+    key = _load_key(key_path, allow_generation=False,
+                    allow_unencrypted=allow_unencrypted)
     return key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
 
@@ -213,6 +251,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="training.signing")
     ap.add_argument("--generate-key", action="store_true",
                     help="explicitly generate a new signing key (T-13)")
+    ap.add_argument("--dev", action="store_true",
+                    help="development mode: allow an unencrypted "
+                         "key (R7-16); production requires "
+                         "UAOXXX_TRAINING_KEY_PASSPHRASE")
     ap.add_argument("--key-path", default=None,
                     help="key location (default: UAOXXX_TRAINING_KEY_PATH "
                          "or ~/workspace/uaoxxx-signing/...)")
@@ -220,7 +262,8 @@ def main(argv=None) -> int:
     if not args.generate_key:
         ap.error("nothing to do: pass --generate-key to create a key "
                  "explicitly; signing never generates one silently")
-    print(generate_key(args.key_path))
+    print(generate_key(args.key_path,
+                       allow_unencrypted=args.dev))
     return 0
 
 

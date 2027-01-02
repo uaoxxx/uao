@@ -71,6 +71,19 @@ from .errors import AuditError, StateLockedError
 
 _BUSY_TIMEOUT_MS = 30_000
 
+# R7-15: outcome/transport nonces guard signatures whose
+# issued_at freshness window is +/-300s (kernel.py, ipc.py).  A
+# nonce consumed at t can only be replayed while its signature
+# is fresh, i.e. until issued_at+300 <= t+600; retaining
+# consumed nonces for 660s therefore covers every replayable
+# instant, and older rows/entries are evicted instead of growing
+# without bound.  Grant/maturation nonces are NOT evicted: their
+# signatures carry an absolute expiry up to the grant TTL cap
+# and minting one requires an admin/approver signature, so their
+# count is bounded by signed grants, declared as such.
+NONCE_FRESHNESS_SECONDS = 300.0
+NONCE_RETENTION_SECONDS = 660.0
+
 
 def _connect(path: str, read_only: bool = False) -> sqlite3.Connection:
     if read_only:
@@ -331,8 +344,10 @@ class GatewayStateStore:
     """Durable gateway + kernel security state (N-03, C-01/C-02/C-05).
 
     Consumed fingerprints/idempotency keys, cumulative authority
-    usage, consumed grant/maturation/outcome nonces (H-01: outcome
-    nonces are never evicted and survive restart in this table),
+    usage, consumed grant/maturation/outcome nonces (H-01/R7-15:
+    outcome nonces survive restart in this table and are evicted
+    only once older than NONCE_RETENTION_SECONDS, past every
+    replayable freshness instant),
     the deployment identity,
     the full security-state snapshot and the audit hash chain all
     live in one SQLite file.  Reservation is one ``BEGIN IMMEDIATE``
@@ -653,7 +668,12 @@ class GatewayStateStore:
                 # H-01: signed outcome/evolution/shell operations
                 # record their consumed nonce in the chain, so
                 # deleting it from the table refuses boot.
-                exp_outcome_nonces.add(d["outcome_nonce"])
+                # R7-15: only inside the retention window -- an
+                # older nonce's signature is stale by freshness
+                # and its row may legitimately be evicted.
+                if e.timestamp >= time.time() - \
+                        NONCE_RETENTION_SECONDS:
+                    exp_outcome_nonces.add(d["outcome_nonce"])
         with self._lock:
             def rows(table, cols):
                 if not self._table_exists(table):
@@ -759,20 +779,38 @@ class GatewayStateStore:
                               signature_sha256: str, now: float) -> bool:
         """Atomically consume an outcome/transport nonce once (H-01).
 
-        Rows are never evicted: flooding fresh nonces cannot make a
-        consumed nonce reusable, in this process or after restart."""
+        Flooding fresh nonces cannot make a consumed nonce
+        reusable inside its freshness window, in this process or
+        after restart; rows are evicted only past the retention
+        window (R7-15), when the signature is stale anyway."""
         return self._consume_nonce("consumed_outcome_nonces", nonce,
                                    subject, signature_sha256, now)
 
     def outcome_nonce_consumed(self, nonce: str) -> bool:
         return self._nonce_consumed("consumed_outcome_nonces", nonce)
 
-    def consumed_outcome_nonces(self) -> set[str]:
+    def consumed_outcome_nonces(self) -> dict[str, float]:
+        """nonce -> consumed_at (R7-15: age drives eviction)."""
         with self._lock:
             if not self._table_exists("consumed_outcome_nonces"):
-                return set()
-            return {r[0] for r in self.conn.execute(
-                "SELECT nonce FROM consumed_outcome_nonces")}
+                return {}
+            return {r[0]: r[1] for r in self.conn.execute(
+                "SELECT nonce, consumed_at "
+                "FROM consumed_outcome_nonces")}
+
+    def evict_outcome_nonces(self, cutoff: float) -> int:
+        """R7-15: delete outcome/transport nonce rows consumed
+        before ``cutoff`` (outside the retention window; their
+        signatures are stale by freshness).  Returns row count."""
+        self._require_writer("evict outcome nonces")
+        with self._lock:
+            if not self._table_exists("consumed_outcome_nonces"):
+                return 0
+            with _immediate_tx(self.conn):
+                cur = self.conn.execute(
+                    "DELETE FROM consumed_outcome_nonces "
+                    "WHERE consumed_at < ?", (cutoff,))
+            return cur.rowcount
 
     # -- replay / usage reads -------------------------------------------
     def _table_exists(self, table: str) -> bool:

@@ -176,7 +176,9 @@ from .learning import KernelLearning
 from .evolution import EvolutionEngine, MetricTracker
 from .policy import OPERATION_MIN_RISK, PolicyEngine
 from .shell import Shell, default_adapters
-from .store import GatewayStateStore
+from .store import (GatewayStateStore,
+                    NONCE_FRESHNESS_SECONDS,
+                    NONCE_RETENTION_SECONDS)
 from .unknown import Reconciler
 
 DEFAULT_OPERATIONS = ("echo", "read", "list", "write", "update", "approve",
@@ -1238,7 +1240,7 @@ class Kernel:
         self._hwm_snapshot: dict | None = None
         self._hwm_legacy_path: str | None = None
         self._legacy_state = False
-        self._consumed_outcome_nonces: dict[str, float] = {}  # nonce->at; NEVER evicted (H-01)
+        self._consumed_outcome_nonces: dict[str, float] = {}  # nonce->at; evicted past retention window (R7-15)
         # N-R1: read-only kernels (uaoxxx status) never write state,
         # chain or anchor and refuse every mutation/execution.
         self.read_only = read_only
@@ -1780,13 +1782,13 @@ class Kernel:
                     "config": dict(self.shell.context.config)},
                 "shell_learning": {k: dict(v) for k, v in
                                    self.shell.learning.stats.items()},
-                # H-01: with a durable store the consumed-nonce
-                # TABLE is the record (never truncated); the
-                # snapshot carries the full list only for ephemeral
-                # rollback, never a last-10000 window.
+                # H-01/R7-15: with a durable store the consumed-
+                # nonce TABLE is the record; the snapshot carries
+                # nonce->consumed_at only for ephemeral rollback,
+                # so age-based eviction survives a restart too.
                 "consumed_outcome_nonces":
-                    ([] if self.state_store is not None
-                     else list(self._consumed_outcome_nonces)),
+                    ({} if self.state_store is not None
+                     else dict(self._consumed_outcome_nonces)),
             }
 
     def _verify_snapshot_provenance(self, snap, chain) -> None:
@@ -2193,14 +2195,23 @@ class Kernel:
         self.shell.learning.stats = {
             k: dict(v) for k, v in
             snap.get("shell_learning", {}).items()}
-        self._consumed_outcome_nonces = {
-            n: 0.0 for n in snap.get("consumed_outcome_nonces", [])}
+        _snap_nonces = snap.get("consumed_outcome_nonces", {})
+        if isinstance(_snap_nonces, dict):
+            self._consumed_outcome_nonces = {
+                str(n): float(at) for n, at in _snap_nonces.items()
+                if isinstance(at, (int, float))
+                and not isinstance(at, bool)}
+        else:  # legacy list: age unknown, retain from boot
+            self._consumed_outcome_nonces = {
+                n: time.time() for n in _snap_nonces}
         if self.state_store is not None:
-            # H-01: union with the durable table (the snapshot list
-            # is empty in durable mode; pre-H-01 snapshots may carry
+            # H-01: union with the durable table (the snapshot is
+            # empty in durable mode; pre-H-01 snapshots may carry
             # a truncated list, the table + chain check govern).
-            for n in self.state_store.consumed_outcome_nonces():
-                self._consumed_outcome_nonces.setdefault(n, 0.0)
+            for n, at in \
+                    self.state_store.consumed_outcome_nonces().items():
+                self._consumed_outcome_nonces.setdefault(n, at)
+        self._prune_outcome_nonces()
 
     def _seed_learning_persist_trackers(self) -> None:
         self._persisted_decision_hashes = {
@@ -2296,6 +2307,32 @@ class Kernel:
                 self._persisting = False
                 self._persist_cond.notify_all()
 
+    def _prune_outcome_nonces(self, now: float | None = None) -> int:
+        """R7-15: evict consumed outcome/transport nonces older
+        than the retention window, in memory and in the store.
+
+        A nonce consumed at t guards a signature with issued_at
+        within +/-NONCE_FRESHNESS_SECONDS of t, so the last
+        replayable instant is t + 2*freshness; retention
+        (660s > 600s) covers it with margin, and anything older
+        is stale by the freshness check at every call site
+        regardless of the nonce table.  Eviction is by AGE only,
+        never by count: flooding fresh nonces cannot evict a
+        still-replayable one (the H-01 failure this replaces).
+        Returns the number evicted from memory."""
+        cutoff = (time.time() if now is None else now) \
+            - NONCE_RETENTION_SECONDS
+        stale = [n for n, at in self._consumed_outcome_nonces.items()
+                 if at < cutoff]
+        for n in stale:
+            del self._consumed_outcome_nonces[n]
+        if self.state_store is not None and not self.read_only:
+            try:
+                self.state_store.evict_outcome_nonces(cutoff)
+            except Exception:
+                pass  # eviction is hygiene; refusal paths govern
+        return len(stale)
+
     def _nonce_consumed(self, nonce: str) -> bool:
         if nonce in self._consumed_outcome_nonces:
             return True
@@ -2304,18 +2341,17 @@ class Kernel:
 
     def _consume_nonce(self, nonce: str, subject: str = "",
                        signature_hex: str | None = None) -> None:
-        """H-01: consume exactly once, NEVER evict.
+        """H-01/R7-15: consume exactly once; evict only by age.
 
         The old 10,000-entry cap evicted the oldest nonce, so any
         registered key-holder flooding 10,001 signed proposals made
-        a human's consumed nonce reusable inside its 300s freshness
-        window.  Now the in-memory set only grows and, with durable
-        state, the store table records the nonce atomically before
-        the operation proceeds, so replay is refused after any
-        number of intervening requests and after restart.  Growth
-        is the declared cost (same as grant/maturation nonces);
-        flooding can grow storage, it cannot resurrect a signature.
+        a human's consumed nonce reusable inside its freshness
+        window.  Eviction is now purely by age past the retention
+        window (see _prune_outcome_nonces), so replay is refused
+        after any number of intervening requests and after
+        restart, while storage stays bounded by the window.
         Raises ValidationError on replay (atomic store refusal)."""
+        self._prune_outcome_nonces()
         if nonce in self._consumed_outcome_nonces:
             raise ValidationError(
                 "nonce already consumed (replay refused, H-01)")
@@ -3560,7 +3596,7 @@ class Kernel:
             raise ValidationError(
                 "outcome recorder is not a registered key-holding "
                 "principal")
-        if not nonce or abs(time.time() - float(issued_at)) > 300:
+        if not nonce or abs(time.time() - float(issued_at)) > NONCE_FRESHNESS_SECONDS:
             raise ValidationError(
                 "outcome recording requires a fresh nonce/issued_at")
         if self._nonce_consumed(nonce):
@@ -3629,7 +3665,7 @@ class Kernel:
             raise ValidationError(
                 "evolution proposer is not a registered key-holding "
                 "principal")
-        if not nonce or abs(time.time() - float(issued_at)) > 300:
+        if not nonce or abs(time.time() - float(issued_at)) > NONCE_FRESHNESS_SECONDS:
             raise ValidationError(
                 "evolution proposal requires a fresh nonce/issued_at")
         if self._nonce_consumed(nonce):
@@ -3683,7 +3719,7 @@ class Kernel:
         if step.status != "proposed":
             raise ValidationError(
                 f"evolution step is {step.status}, not proposed")
-        if not nonce or abs(time.time() - float(issued_at)) > 300:
+        if not nonce or abs(time.time() - float(issued_at)) > NONCE_FRESHNESS_SECONDS:
             raise ValidationError(
                 "evolution activation requires a fresh nonce/issued_at")
         if self._nonce_consumed(nonce):
@@ -3736,7 +3772,7 @@ class Kernel:
         if target is None:
             raise ValidationError(
                 f"unknown shell context {context_name!r} (fail closed)")
-        if not nonce or abs(time.time() - float(issued_at)) > 300:
+        if not nonce or abs(time.time() - float(issued_at)) > NONCE_FRESHNESS_SECONDS:
             raise ValidationError(
                 "shell mutation requires a fresh nonce/issued_at")
         if self._nonce_consumed(nonce):

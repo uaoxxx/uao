@@ -165,5 +165,12 @@ class TestVerifyBundlePinnedKey(unittest.TestCase):
             self.assertFalse(result["passed"])  # missing pin reported
 
 
+# R5-1/R7-16: isolate config/state and declare dev mode for
+# throwaway fixture keys.
+try:
+    from _isolation import setUpModule, tearDownModule  # noqa: F401
+except ImportError:
+    from tests._isolation import setUpModule, tearDownModule  # noqa: F401
+
 if __name__ == "__main__":
     unittest.main()

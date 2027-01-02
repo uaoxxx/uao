@@ -1152,8 +1152,8 @@ class TestVerifyBundleScopeRound2(unittest.TestCase):
 
 class TestCoverageScopeRound2(unittest.TestCase):
     """Re-review round 2 item 3, scope renewed at gate 4
-    round 2: the docnum coverage figure is the local
-    2027-01-02 measurement on this tree (910 tests under
+    round 3: the docnum coverage figure is the local
+    2027-01-02 measurement on this tree (912 tests under
     coverage, Python 3.12), scoped as such wherever the
     marker appears; the ~80%/TOTAL gate-floor figures
     are the CI total on published c04a5b7.  Historical
@@ -1172,7 +1172,7 @@ class TestCoverageScopeRound2(unittest.TestCase):
             for m in re.finditer(r"docnum:coverage_pct", text):
                 window = text[m.start():m.end() + 400]
                 self.assertIn("2027-01-02", window, rel)
-                self.assertIn("910", window, rel)
+                self.assertIn("912", window, rel)
             for m in re.finditer(r"~80%|TOTAL ‏80%", text):
                 window = text[max(0, m.start() - 400):
                               m.end() + 400]
@@ -1197,7 +1197,7 @@ class TestCoverageScopeRound2(unittest.TestCase):
                               (rel, m.group()))
         metrics = " ".join(read("METRICS.md").split())
         self.assertIn("الرقم من قياس محلي 2027-01-02 على "
-                      "شجرة هذا الرأس نفسها: 910 اختبارات",
+                      "شجرة هذا الرأس نفسها: 912 اختبارًا",
                       metrics)
         # Pin the two GATES spellings directly so the
         # sweep cannot silently stop matching them.
@@ -1235,9 +1235,12 @@ class TestReviewerBreakDocs(unittest.TestCase):
         self.assertIn("يُحدَّث أو يُحذف في PR حذف", closed)
         self.assertIn("حتى لا يحمر", closed)
         # Break 6: T-3 row carries audit __35 numbers on
-        # published main; coverage 80% scoped to the
-        # 2026-12-29 measurement on 756 tests; skipped
-        # difference explained where the count is quoted.
+        # published main; the docnum coverage figure scoped
+        # to the renewed local 2027-01-02 measurement on
+        # this tree (912 tests, gate 4 round 3; the older
+        # 2026-12-29-on-756 scope was superseded when the
+        # figure was re-measured); skipped difference
+        # explained where the count is quoted.
         gates = read("docs/GATES.md")
         t3 = [ln for ln in gates.splitlines()
               if ln.startswith("| T-3 ")][0]
@@ -1246,9 +1249,10 @@ class TestReviewerBreakDocs(unittest.TestCase):
             self.assertIn(number, t3, number)
         for rel in ("STATUS.md", "DELIVERY.md"):
             text = read(rel)
-            self.assertIn("قياس 2026-12-29 على 756 اختبارًا",
-                          text, rel)
-            self.assertIn("شجرة 766 التي قاسها المراجع",
+            self.assertIn(
+                "قياس محلي 2027-01-02 على شجرة هذا الرأس",
+                text, rel)
+            self.assertIn("912 اختبارًا تحت coverage",
                           text, rel)
             self.assertIn("skipped=1", text, rel)
             self.assertIn("skipped=4", text, rel)

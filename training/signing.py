@@ -111,7 +111,9 @@ def _require_single_pem_block(raw: bytes, path: str) -> None:
     block and ignored the plain copy exposing the key to any
     reader.  A second block (or unheaded key material outside
     the one block) refuses outright, in dev mode too; only
-    blank/comment lines may surround the block."""
+    blank lines may surround the block -- a comment line can
+    carry the plain key headerless (base64/hex), so comments
+    are material too and refuse like any other outside line."""
     import re
     begins = list(re.finditer(rb"-----BEGIN ([A-Z0-9 ]+)-----", raw))
     ends = list(re.finditer(rb"-----END ([A-Z0-9 ]+)-----", raw))
@@ -126,7 +128,7 @@ def _require_single_pem_block(raw: bytes, path: str) -> None:
     outside = raw[:begins[0].start()] + raw[ends[0].end():]
     for line in outside.splitlines():
         stripped = line.strip()
-        if stripped and not stripped.startswith(b"#"):
+        if stripped:
             raise RuntimeError(
                 f"training signing key at {path} carries "
                 f"material outside its single PEM block; "

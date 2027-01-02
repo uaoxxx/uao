@@ -156,8 +156,8 @@
   مفتوح، وHF بلا تحديث (R-10). لقطة الإصدار 8 التاريخية:
   الرأس `e4ac68d` كان أحمر بأربعة فشلات من 612 والقفل عندئذٍ
   غير موقّع. التفصيل: `docs/AUDIT_REMEDIATION.md` قسم الإصدار 9.
-- الكود: <!-- docnum:src_modules -->25<!-- /docnum --> وحدة Python، <!-- docnum:src_lines -->17868<!-- /docnum --> سطرًا (`src/uaoxxx/`).
-- الاختبارات: **<!-- docnum:tests -->910<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية؛
+- الكود: <!-- docnum:src_modules -->25<!-- /docnum --> وحدة Python، <!-- docnum:src_lines -->17869<!-- /docnum --> سطرًا (`src/uaoxxx/`).
+- الاختبارات: **<!-- docnum:tests -->912<!-- /docnum --> اختبارًا** (unittest discovery من الشجرة الحالية؛
   فرق التخطي مقاس محليًا `.venv` Python 3.12.3: الشجرة
   العاملة `skipped=1` وهو
   `test_start_joinable_thread_spelling_cut_under_guard`
@@ -170,7 +170,7 @@
   الأول)؛ غياب التوقيع نفسه لا يخطّي اختبارًا).
 - التغطية: **<!-- docnum:coverage_pct -->79<!-- /docnum -->%** (coverage على src+training، <!-- docnum:statements -->11133<!-- /docnum --> عبارة؛
   الرقم من قياس محلي 2027-01-02 على شجرة هذا الرأس
-  نفسها: 910 اختبارات تحت coverage، Python 3.12).
+  نفسها: 912 اختبارًا تحت coverage، Python 3.12).
 - **تدقيق F المستقل (2026-12-26، 45 عيبًا على main قبل دمج R6):**
   ما أُصلح أصلًا في R6 وما أُصلح الآن وما بقي قرار مالك موثق
   بأدلة تشغيل في `docs/AUDIT_REMEDIATION.md` قسم F. لا `latest`،

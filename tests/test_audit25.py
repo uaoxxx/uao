@@ -531,10 +531,12 @@ class TestR716SigningSecretFatal(unittest.TestCase):
                                  clear=True):
                 with self.assertRaises(Exception):
                     signing.sign(b"msg", key_path=path)
-            # Dev mode still loads it (declared development).
-            result = signing.sign(b"msg", key_path=path,
-                                  allow_unencrypted=True)
-            self.assertEqual(len(result["signature_hex"]), 128)
+            # Round 3: the '#' line itself is material outside
+            # the single PEM block and refuses in dev mode too,
+            # so this shape no longer loads anywhere.
+            with self.assertRaises(Exception):
+                signing.sign(b"msg", key_path=path,
+                             allow_unencrypted=True)
 
 
     def test_r7_16_second_plain_pem_block_refused(self):
@@ -582,6 +584,61 @@ class TestR716SigningSecretFatal(unittest.TestCase):
                 Path(path).write_bytes(plain + raw)
                 with self.assertRaises(Exception):
                     signing.sign(b"msg", key_path=path)
+
+    def test_r7_16_comment_carried_plain_key_refused(self):
+        # Reviewer break (round 3): the plain key beside the
+        # encrypted block need not carry PEM headers --
+        # headerless base64 or raw hex in '#' comment lines
+        # signed in production while exposing the key.  Any
+        # non-blank line outside the single block refuses,
+        # comments included, in production and dev alike;
+        # blank lines still sign.  Mutation: re-allowing
+        # comment lines outside the block signs here.
+        sys.path.insert(0, ROOT)
+        from training import signing
+        from cryptography.hazmat.primitives import serialization
+
+        env = {k: v for k, v in os.environ.items()
+               if k not in (signing.ENV_KEY_PASSPHRASE,
+                            signing.ENV_DEV_MODE)}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key.pem")
+            signing.generate_key(path, passphrase="audit25-test-pass")
+            env_secret = dict(env)
+            env_secret[signing.ENV_KEY_PASSPHRASE] = \
+                "audit25-test-pass"
+            with mock.patch.dict(os.environ, env_secret,
+                                 clear=True):
+                raw = Path(path).read_bytes()
+                key = serialization.load_pem_private_key(
+                    raw, password=b"audit25-test-pass")
+                plain = key.private_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PrivateFormat.PKCS8,
+                    serialization.NoEncryption())
+                body = b"".join(plain.splitlines()[1:-1])
+                raw_bytes = key.private_bytes(
+                    serialization.Encoding.Raw,
+                    serialization.PrivateFormat.Raw,
+                    serialization.NoEncryption())
+                # Legitimate: blank lines around the block sign.
+                Path(path).write_bytes(b"\n" + raw + b"\n\n")
+                result = signing.sign(b"msg", key_path=path)
+                self.assertEqual(len(result["signature_hex"]), 128)
+                for label, carried in (
+                        ("base64 comment after",
+                         raw + b"# " + body + b"\n"),
+                        ("hex comment after",
+                         raw + b"# " + raw_bytes.hex().encode()
+                         + b"\n"),
+                        ("base64 comment before",
+                         b"# " + body + b"\n" + raw)):
+                    Path(path).write_bytes(carried)
+                    with self.assertRaises(Exception, msg=label):
+                        signing.sign(b"msg", key_path=path)
+                    with self.assertRaises(Exception, msg=label):
+                        signing.sign(b"msg", key_path=path,
+                                     allow_unencrypted=True)
 
 
 class TestAdapterSecretEnvPop(unittest.TestCase):

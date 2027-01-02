@@ -433,6 +433,51 @@ class TestKernelLockCli(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _load_signing_key(pem_path, "temp-passphrase")
 
+    def test_r7_16_cli_comment_carried_plain_key_refused(self):
+        # R7-16 (round 3): the plain key beside the encrypted
+        # block need not carry PEM headers -- headerless base64
+        # or raw hex in '#' comment lines exposed it while the
+        # loader signed.  Any non-blank line outside the single
+        # block refuses, comments included; blank lines still
+        # load.  Temporary key only.  Mutation: re-allowing
+        # comment lines outside the block loads this.
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey)
+        from uaoxxx.cli import _load_signing_key
+        with tempfile.TemporaryDirectory() as d:
+            key = Ed25519PrivateKey.generate()
+            encrypted = key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.BestAvailableEncryption(
+                    b"temp-passphrase"))
+            plain = key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption())
+            body = b"".join(plain.splitlines()[1:-1])
+            raw = key.private_bytes(
+                serialization.Encoding.Raw,
+                serialization.PrivateFormat.Raw,
+                serialization.NoEncryption())
+            pem_path = os.path.join(d, "temp-key.pem")
+            # Legitimate: blank lines around the block load.
+            with open(pem_path, "wb") as f:
+                f.write(b"\n\n" + encrypted + b"\n")
+            _load_signing_key(pem_path, "temp-passphrase")
+            for label, carried in (
+                    ("base64 comment after",
+                     encrypted + b"# " + body + b"\n"),
+                    ("hex comment after",
+                     encrypted + b"# " + raw.hex().encode() + b"\n"),
+                    ("base64 comment before",
+                     b"# " + body + b"\n" + encrypted)):
+                with open(pem_path, "wb") as f:
+                    f.write(carried)
+                with self.assertRaises(ValueError, msg=label):
+                    _load_signing_key(pem_path, "temp-passphrase")
+
 
 # R5-1: isolate config/state (anchor key, high-water marks,
 # default state path) from the real HOME for this module.

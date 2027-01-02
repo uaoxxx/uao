@@ -127,7 +127,9 @@ def _load_signing_key(pem_path: str, password: str):
     # Exactly one PEM block (same rule as training/signing.py,
     # R7-16): a second, plain block for the same key beside an
     # encrypted first block must refuse, never load-and-ignore
-    # while the plain copy exposes the key.
+    # while the plain copy exposes the key.  Any non-blank line
+    # outside the block refuses, comment lines included: a
+    # comment can carry the plain key headerless.
     import re
     begins = list(re.finditer(rb"-----BEGIN ([A-Z0-9 ]+)-----", data))
     ends = list(re.finditer(rb"-----END ([A-Z0-9 ]+)-----", data))
@@ -138,8 +140,7 @@ def _load_signing_key(pem_path: str, password: str):
             "signing key file must contain exactly one PEM "
             "block; additional key material refused (R7-16)")
     outside = data[:begins[0].start()] + data[ends[0].end():]
-    if any(line.strip() and not line.strip().startswith(b"#")
-           for line in outside.splitlines()):
+    if any(line.strip() for line in outside.splitlines()):
         raise ValueError(
             "signing key file carries material outside its "
             "single PEM block; refused (R7-16)")

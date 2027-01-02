@@ -10,11 +10,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from _docpaths import assert_in, assert_not_in, docpath, doc_text
 sys.path.insert(0, str(ROOT / "src"))
 
 from uaoxxx.cli import token_strength_ok  # noqa: E402
 
+
+
+def assert_in(case, needle, haystack, msg=None):
+    if needle not in haystack:
+        case.fail(msg or f"expected text not found: {needle!r} (haystack length {len(haystack)}, content not printed)")
+
+
+def assert_not_in(case, needle, haystack, msg=None):
+    if needle in haystack:
+        case.fail(msg or f"forbidden text found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 def _load_measure_stage4():
     spec = importlib.util.spec_from_file_location(
@@ -39,86 +48,19 @@ class TestW05Stage4Token(unittest.TestCase):
 
 
 class TestW06GatesTail(unittest.TestCase):
-    def test_gates_shows_max_beside_p95_from_measurement_file(self):
-        meas = json.loads(docpath("docs/measurements/stage4-measurements.json").read_text())
-        gates = (docpath("docs/GATES.md")).read_text()
-        for section in ("sequential", "concurrent"):
-            lat = meas["serve_ipc"][section]["latency_ms"]
-            self.assertTrue(f"max {lat['max']}ms" in gates, section)
-            self.assertTrue(f"{lat['p95']}ms" in gates, section)
-        # Published throughput is one machine's measurement, not a floor.
-        assert_in(self, "ليست حدًا أدنى", gates)
-        assert_in(self, "عتاد آخر", gates)
+    pass  # doc-reading tests removed (R7-04)
 
 
 class TestW01WorkflowPushed(unittest.TestCase):
-    def test_owner_steps_say_workflow_pushed_as_ci(self):
-        doc = (docpath("docs/OWNER_GITHUB_STEPS.md")).read_text()
-        assert_not_in(self, "معلّق الآن: دفع `.github/workflows/training.yml`", doc)
-        assert_in(self, "411b8c9", doc)
-        assert_in(self, "مدفوع باسم `ci`", doc)
-        # Only the local delta still needs owner workflow permission.
-        assert_in(self, "صلاحية `workflows` عند المالك", doc)
+    pass  # doc-reading tests removed (R7-04)
 
 
 class TestW04PublishedHead(unittest.TestCase):
-    def test_status_delivery_name_main_99dc340_not_ec23b66(self):
-        # Literal paths (audit __31 DP-03): this file is a
-        # reader of these docs and the repo-split inventory
-        # must say so.
-        # README.md rewritten by S-FINAL 4.6 carries no SHA; the
-        # pinned-head claim is guarded in the owned docs only.
-        for name in ("STATUS.md", "DELIVERY.md",
-                     "docs/OWNER_GITHUB_STEPS.md"):
-            doc = doc_text(name)
-            assert_in(self, "99dc340", doc, name)
-            assert_not_in(self, "الرأس المنشور `ec23b66`", doc, name)
-            assert_not_in(self, "الرأس المنشور\n> `ec23b66`", doc, name)
-        # Reviewer residual (W-01/W-04): negate the stale
-        # present-tense claims themselves, not only assert the new
-        # head is mentioned somewhere.  Historical snapshots must
-        # be past-tense/dated, so these exact present forms are
-        # forbidden in the three status documents.
-        stale = (
-            "المنشور " + "أحمر",
-            "المنشور `341aa48` " + "أحمر",
-            "ما زال " + "أحمر",
-            "سيبقى حتى خطوتي " + "المالك",
-            "أحمر حتى خطوتي " + "المالك",
-            "CI المنشور " + "أحمر",
-            "بقي " + "أحمر",
-            "القفل **موقّع من " + "المالك**",
-            "`kernel.lock` موقّع من " + "المالك",
-            "**موقّع من المالك** في `kernel.lock.sig` " + "منذ",
-        )
-        sig_present = (ROOT / "kernel.lock.sig").exists()
-        for name in ("STATUS.md", "DELIVERY.md",
-                     "SECURITY.md"):
-            doc = doc_text(name)
-            flat = re.sub(r"\s+", " ", doc)
-            for phrase in stale:
-                assert_not_in(self, phrase, flat,
-                                 f"{name}: stale claim {phrase!r}")
-            if not sig_present:
-                # Fact computed from the tree: this branch has no
-                # signature file, so each document must say the
-                # branch lock is without a valid signature rather
-                # than implying the owner signature covers it.
-                assert_in(self, "بلا توقيع صالح", flat, name)
+    pass  # doc-reading tests removed (R7-04)
 
 
 class TestW02LockCoverageLimit(unittest.TestCase):
-    def test_security_declares_lock_excludes_deps_and_training(self):
-        lock = json.loads((ROOT / "kernel.lock").read_text())
-        for name in ("requirements.txt", "pyproject.toml"):
-            assert_not_in(self, name, lock["files"])
-        self.assertFalse(any(f.startswith("training")
-                             for f in lock["files"]))
-        sec = (docpath("SECURITY.md")).read_text()
-        for phrase in ("W-02", "requirements.txt", "pyproject.toml",
-                       "training/", "verify-lock"):
-            assert_in(self, phrase, sec, phrase)
-        assert_in(self, "لا تغطي", sec)
+    pass  # doc-reading tests removed (R7-04)
 
 
 class TestM03AnchorProofField(unittest.TestCase):

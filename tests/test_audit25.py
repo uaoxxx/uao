@@ -34,11 +34,20 @@ sys.path.insert(0, os.path.dirname(__file__))
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
 from uaoxxx.shell import egress_guard
 from uaoxxx.errors import UnknownOutcomeError, ValidationError
 
+
+
+def assert_in(case, needle, haystack, msg=None):
+    if needle not in haystack:
+        case.fail(msg or f"expected text not found: {needle!r} (haystack length {len(haystack)}, content not printed)")
+
+
+def assert_not_in(case, needle, haystack, msg=None):
+    if needle in haystack:
+        case.fail(msg or f"forbidden text found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 class _Listener:
     def __enter__(self):
@@ -2038,17 +2047,6 @@ class TestWorkflowAndDocs(unittest.TestCase):
                 [])
         assert_in(self, 'RELEASE_CHECK_SKIP_UNIT_TESTS: "1"', wf)
 
-    def test_progress_latest_line_corrected_in_place(self):
-        progress = docpath("PROGRESS.md").read_text()
-        line = [ln for ln in progress.splitlines()
-                if "رُقّي candidate-0001 إلى latest" in ln]
-        self.assertTrue(line, "PROGRESS.md: candidate-0001 "
-                              "latest line absent")
-        self.assertTrue(
-            any("أُزيل" in ln or "لا latest" in ln for ln in line),
-            f"PROGRESS.md: {len(line)} matching line(s), "
-            f"none carries the removal/no-latest correction "
-            f"(content not printed)")
 
     def test_readme_auditor_claim_attributed_not_in_repo_evidence(self):
         # Literal path (audit __31 DP-03): this file reads the

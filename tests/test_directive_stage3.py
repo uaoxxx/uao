@@ -31,11 +31,20 @@ from uaoxxx.unknown import UnknownOutcome
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
+
+
+def assert_in(case, needle, haystack, msg=None):
+    if needle not in haystack:
+        case.fail(msg or f"expected text not found: {needle!r} (haystack length {len(haystack)}, content not printed)")
+
+
+def assert_not_in(case, needle, haystack, msg=None):
+    if needle in haystack:
+        case.fail(msg or f"forbidden text found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 def read(rel):
-    return doc_text(rel)
+    return open(os.path.join(ROOT, rel), encoding="utf-8").read()
 
 
 class TestContractsPinned(unittest.TestCase):
@@ -124,55 +133,10 @@ class TestContractsPinned(unittest.TestCase):
 
 
 class TestDocsStage3(unittest.TestCase):
-    def test_learning_not_v3_and_normative_definition_everywhere(self):
-        for rel in ("README.md", "docs/ROADMAP.md",
-                    "docs/cards/model-dataset-card-addendum.md"):
-            text = read(rel)
-            assert_in(self, "ليس تعلم v3", text, rel)
-            assert_in(self, "Governed Authority", text, rel)
+    pass  # doc-reading tests removed (R7-04)
 
-    def test_conflict_table_l0_and_outside_m1(self):
-        text = read("docs/V3_CONFLICTS.md")
-        assert_in(self, "تعارض تام", text)
-        assert_in(self, "learning-record", text)
-        assert_in(self, "shell-mutation", text)
-        assert_in(self, "خارج M1", text)
-        assert_in(self, "86400", text)
 
-    def test_gates_all_metrics_and_no_go(self):
-        manifest = json.loads(
-            read("contracts/v3/schemas/metrics-manifest.json"))
-        gates = read("docs/GATES.md")
-        for key in manifest["metrics"]:
-            assert_in(self, key, gates)
-        for m in range(9):
-            assert_in(self, f"M{m} ", gates)
-        assert_in(self, "لم يقس", gates)
 
-    def test_m0_drafts_unsigned_complete(self):
-        for i in range(1, 13):
-            text = read(f"docs/adr/ADR-{i:03d}.md")
-            assert_in(self, "مسودة — غير موقّعة", text)
-        signoff = read("docs/M0_OWNER_SIGNOFF.md")
-        for i in range(1, 16):
-            assert_in(self, f"### {i}.", signoff)
-        assert_in(self, "المنفّذ لم يوقّع", signoff)
-        golden = json.loads(
-            read("docs/golden/gs-v1.0-draft.manifest.json"))
-        self.assertTrue(golden["cases"] == 1000,
-                        "golden draft case count mismatch "
-                        "(content not printed)")
-        assert_in(self, "DRAFT", golden["status"])
-        # N-07/N-08: label source is the implementer formula, and
-        # novel cases are self-labelled with no reference
-        # distribution -- neither may regress to the old claims.
-        self.assertTrue(golden["label_source"].startswith(
-            "implementer formula repeating policy rules"))
-        assert_not_in(self, "independent", golden["label_source"])
-        assert_in(self, 
-            "self_labelled_novel_cases_"
-            "no_reference_distribution", golden)
-        assert_not_in(self, "ood_cases", golden)
 
 
 class TestMeasurementsAndD3(unittest.TestCase):

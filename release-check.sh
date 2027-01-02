@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Release check: doc numbers + tests + kernel lock VERIFY
+# Release check: tests + kernel lock VERIFY
 # (fingerprint AND owner signature; never rewrites or signs the
 # lock -- relocking is the explicit separate command:
 # python -m uaoxxx.cli kernel-lock kernel.lock, then the OWNER
@@ -24,14 +24,6 @@ PY="${PYTHON:-.venv/bin/python}"
 export PYTHONPATH=src
 FAILURES=()
 
-echo "== doc numbers match the tree (R4-3) =="
-if "$PY" scripts/update_doc_numbers.py --check >/dev/null; then
-  echo "doc numbers ok"
-else
-  echo "doc numbers STALE"
-  FAILURES+=("doc-numbers")
-fi
-
 echo "== no duplication (S-FINAL ownership) =="
 if "$PY" scripts/repo_split_inventory.py >/dev/null; then
   echo "no duplication ok"
@@ -40,17 +32,10 @@ else
   FAILURES+=("no-duplication")
 fi
 
-echo "== roadmap v3 verifier via ext/uao-map =="
-# stderr is discarded, never printed: a traceback would quote
-# private roadmap source lines, and this script's output is
-# pasted into public CI logs (S-FINAL 4.5-b).  Only the exit
-# status is reported.
-if "$PY" ext/uao-map/roadmap/v3/tools/verify_roadmap_v3.py >/dev/null 2>/dev/null; then
-  echo "verify_roadmap_v3 ok (exit 0)"
-else
-  echo "verify_roadmap_v3 FAILED (submodules initialised? stderr withheld)"
-  FAILURES+=("verify-roadmap-v3")
-fi
+# R7-04/R7-55: verify_roadmap_v3.py lives only in uao-map
+# (roadmap/v3/tools/) and runs in uao-map CI; it does not
+# declare M0 fulfilled -- M0 closes only by owner signature
+# on docs/M0_OWNER_SIGNOFF.md in uao-map (R7-30).
 
 echo "== unit tests =="
 # L-09 (audit ed.6 sec.11): CI ran the suite twice (here, then

@@ -56,7 +56,7 @@ class TestReleaseCheckPushedN13(unittest.TestCase):
         self.assertNotIn("set -euo pipefail", script)
         self.assertIn("\nset -uo pipefail\n", script)
         self.assertIn("FAILURES=()", script)
-        for step in ("doc numbers", "unit tests", "kernel lock",
+        for step in ("no duplication", "unit tests", "kernel lock",  # doc numbers moved to uao-doc CI (R7-04)
                      "CLI demo", "benchmark smoke"):
             self.assertIn(step, script)
         self.assertIn("RELEASE CHECK FAILED: ${FAILURES[*]}", script)

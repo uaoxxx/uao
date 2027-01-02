@@ -18,8 +18,7 @@ What it actually verifies:
    the semantic invariants (delegation attenuation, SoD by
    human_identity_id, kernel hash equality, learning approver SoD).
 4. metrics-manifest.json + dependencies-dag.json: DAG acyclic and
-   phase-monotonic; every metric key is named in docs/GATES.md
-   (measured value or explicit not-measured).
+   phase-monotonic; metrics manifest non-empty (naming in GATES is uao-map).
 5. M1 outputs for the four contracts exported from objects
    REGISTERED in a real (development-mode) kernel in this run,
    with contract-body Ed25519 signatures the exporter verifies
@@ -43,9 +42,6 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "tests"))
-from _docpaths import docpath, doc_text
 sys.path.insert(0, str(ROOT / "src"))
 
 try:
@@ -196,9 +192,9 @@ def main():
     check(not viol, f"DAG phase-monotonic {viol or ''}")
     manifest = json.loads(
         (CONTRACTS / "schemas" / "metrics-manifest.json").read_text())
-    gates = doc_text("docs/GATES.md")
-    for key in manifest["metrics"]:
-        check(key in gates, f"metric named in docs/GATES.md: {key}")
+    # R7-04: metric naming in docs/GATES.md is uao-map's
+    # concern; this script checks contracts only.
+    check(bool(manifest["metrics"]), "metrics manifest non-empty")
 
     # 5. M1 outputs exported from objects REGISTERED in a real
     # kernel (stage 4 S-03): genesis admin + enrolled humans/agent,
@@ -370,11 +366,9 @@ def main():
         check(not errs,
               f"registered-object M1 output passes {name} {errs or ''}")
 
-    conflicts = docpath("docs/V3_CONFLICTS.md").read_text(
-        encoding="utf-8")
-    for name in OUTSIDE_M1_CONTRACTS:
-        check(name in conflicts and "خارج M1" in conflicts,
-              f"{name} explicitly outside M1 in docs/V3_CONFLICTS.md")
+    check(set(OUTSIDE_M1_CONTRACTS) ==
+          {"learning-record", "shell-mutation"},
+          "learning-record/shell-mutation outside M1 (code declaration)")
 
     print(f"\n=== verify_roadmap: {passed} passed, "
           f"{len(failures)} failed ===")

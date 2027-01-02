@@ -29,10 +29,19 @@ from uaoxxx.shell import ContextPack
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from _docpaths import assert_in, assert_not_in, docpath, doc_text
 COMPANY = ContextPack("company", "company", ["company", "mock"],
                       ["echo", "read", "write", "pay", "execute"])
 
+
+
+def assert_in(case, needle, haystack, msg=None):
+    if needle not in haystack:
+        case.fail(msg or f"expected text not found: {needle!r} (haystack length {len(haystack)}, content not printed)")
+
+
+def assert_not_in(case, needle, haystack, msg=None):
+    if needle in haystack:
+        case.fail(msg or f"forbidden text found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 def make_kernel(state_path=None, mature=True):
     """P-02 separation: root-admin trust root (never executes),
@@ -343,11 +352,7 @@ class TestP06RegistryReadOnly(unittest.TestCase):
 
 
 class TestP07WeightsManifestProvenance(unittest.TestCase):
-    def test_status_documents_retrospective_signature_limit(self):
-        with open(str(docpath("STATUS.md"))) as f:
-            status = f.read()
-        assert_in(self, "P-07", status)
-        assert_in(self, "بأثر رجعي", status)
+    pass  # doc-reading tests removed (R7-04)
 
 
 # R5-1: isolate config/state (anchor key, high-water marks,

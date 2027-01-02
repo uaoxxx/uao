@@ -115,6 +115,94 @@ def _kernel(args, read_only: bool = False) -> Kernel:
         deployment_id=getattr(args, "deployment_id", None),
         read_only=read_only, **common)
 
+def _require_canonical_pem_block(raw: bytes) -> None:
+    """Exactly one canonical PEM block, nothing else in the file.
+    Same rule as training/signing.py (R7-16); duplicated
+    because the cli cannot import the training package.
+
+    R7-16: the file must be the sole (encrypted) PKCS8 body and
+    nothing more.  Earlier rounds refused a second block and
+    material outside the block, but a PEM header line INSIDE the
+    block (``Comment: <base64 of the plain key>`` followed by a
+    blank line) still signed in production while exposing the
+    plain key to any reader, and equivalent carriers signed too:
+    several header lines splitting the plain key, whitespace
+    inserted in the base64 body lines, mixed LF/CRLF line
+    endings, blank-line counts around the block, and variable
+    base64 re-wrapping -- each encodes material the PEM parser
+    ignores.  The only accepted shape is therefore canonical:
+    one ``ENCRYPTED PRIVATE KEY`` or ``PRIVATE KEY`` block, no
+    header lines, base64 wrapped at exactly 64 columns with
+    canonical padding, a DER body whose top-level SEQUENCE
+    consumes every byte, uniform line endings (all LF or all
+    CRLF), exactly one final newline, and no blank lines or any
+    other byte anywhere.  Anything else refuses, in dev mode
+    too.  Extra fields inside the DER are refused by the key
+    parser itself (measured); the salt/IV/ciphertext inside the
+    encrypted body are the allowed sole encrypted body."""
+    import base64
+    import binascii
+    import re
+
+    def refuse(why: str):
+        raise ValueError(
+            f"signing key file is not a single canonical PEM "
+            f"block ({why}); additional key material refused "
+            f"(R7-16)")
+
+    crlf = raw.count(b"\r\n")
+    if b"\r" in raw.replace(b"\r\n", b""):
+        refuse("bare CR byte")
+    if crlf and crlf != raw.count(b"\n"):
+        refuse("mixed line endings")
+    ending = b"\r\n" if crlf else b"\n"
+    if not raw.endswith(ending) or raw.endswith(ending + ending):
+        refuse("exactly one final newline required")
+    lines = raw[:-len(ending)].split(ending)
+    if len(lines) < 3:
+        refuse("too few lines")
+    match = re.fullmatch(
+        rb"-----BEGIN (ENCRYPTED PRIVATE KEY|PRIVATE KEY)-----",
+        lines[0])
+    if match is None or lines[-1] != \
+            b"-----END " + match.group(1) + b"-----":
+        refuse("BEGIN/END markers are not the sole canonical "
+               "PKCS8 block")
+    body_lines = lines[1:-1]
+    for line in body_lines[:-1]:
+        if re.fullmatch(rb"[A-Za-z0-9+/]{64}", line) is None:
+            refuse("base64 body is not wrapped at exactly 64 "
+                   "columns with no other bytes")
+    if re.fullmatch(rb"[A-Za-z0-9+/]+={0,2}",
+                    body_lines[-1]) is None or \
+            not 1 <= len(body_lines[-1]) <= 64:
+        refuse("final base64 line is not canonical")
+    body = b"".join(body_lines)
+    try:
+        der = base64.b64decode(body, validate=True)
+    except (binascii.Error, ValueError):
+        refuse("base64 body does not decode")
+    if base64.b64encode(der) != body:
+        refuse("base64 body is not the canonical encoding")
+    if len(der) < 2 or der[0] != 0x30:
+        refuse("DER body is not a SEQUENCE")
+    length_byte = der[1]
+    if length_byte < 0x80:
+        header, length = 2, length_byte
+    elif length_byte == 0x80:
+        refuse("indefinite DER length")
+    else:
+        count = length_byte & 0x7F
+        if count > 4 or len(der) < 2 + count or der[2] == 0:
+            refuse("non-canonical DER length")
+        length = int.from_bytes(der[2:2 + count], "big")
+        if length < 128:
+            refuse("non-minimal DER length")
+        header = 2 + count
+    if header + length != len(der):
+        refuse("DER SEQUENCE does not consume the whole body")
+
+
 def _load_signing_key(pem_path: str, password: str):
     """Load an Ed25519 private key from a PEM file.  ``password``
     comes from getpass only (the caller never takes it from argv or
@@ -124,6 +212,7 @@ def _load_signing_key(pem_path: str, password: str):
         Ed25519PrivateKey)
     with open(pem_path, "rb") as f:
         data = f.read()
+    _require_canonical_pem_block(data)
     key = serialization.load_pem_private_key(
         data, password=password.encode() if password else None)
     if not isinstance(key, Ed25519PrivateKey):
@@ -298,8 +387,11 @@ def _kernel_process(args) -> int:
     from .ipc import KernelRPCServer
     from .shell import register_shell_adapters
     kernel = _kernel(args)
-    # M-07 mitigation: secrets leave os.environ at capture; the
-    # adapters holding them in this process is C-01/INV-01, open.
+    # M-07 mitigation: secrets leave os.environ at capture.
+    # R7-12: adapter configuration (incl. the provider key) is
+    # held here, but adapter code executes only in a separate
+    # OS-isolated process (adapter_process); a builtin worker's
+    # memory holds only its own adapter's config.
     register_shell_adapters(kernel, **pop_adapter_env())
     rpc = KernelRPCServer(args.socket_path, secret,
                           make_dispatch(kernel))

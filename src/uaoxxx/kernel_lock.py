@@ -68,7 +68,8 @@ from .crypto import verify_ed25519
 from .errors import MutationError
 
 KERNEL_ABI = "uaoxxx-kernel-abi/1"
-KERNEL_FILES = ["__init__.py", "api.py", "approvals.py", "audit.py",
+KERNEL_FILES = ["__init__.py", "adapter_process.py", "api.py",
+                "approvals.py", "audit.py",
                 "categories.py", "cli.py", "client.py", "contracts.py",
                 "crypto.py",
                 "delegation.py", "errors.py", "evolution.py", "gateway.py",

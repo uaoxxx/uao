@@ -148,7 +148,8 @@ class TestGateway(unittest.TestCase):
         self.assertEqual(r.status, "denied")
     def test_high_risk_requires_distinct_human_approval_single_use(self):
         k, key, alice, bob, auth = make_kernel()
-        e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {"amt": 5}, 5, "R3")
+        # R7-10 fixture conformance: declared amount field.
+        e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", {"amount": 5}, 5, "R3")
         r = k.gateway.submit(alice, auth, e, "mock", signature_hex=signed(key, e, deployment_id=k.deployment_id))
         self.assertEqual(r.status, "denied")  # no approval presented
         approval = approve_signed(k, e, alice, bob)

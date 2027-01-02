@@ -58,7 +58,10 @@ def make_kernel(context=None, budget=1000.0, max_calls=1000):
 
 def effect(op="echo", principal="alice", resource=None, cost=0.0, risk="R1",
            **kw):
-    return Effect(uuid.uuid4().hex, op, principal, resource, {}, cost, risk, **kw)
+    # R7-10 fixture conformance: financial effects carry the
+    # schema-declared amount field.
+    params = {"amount": float(cost)} if op in ("pay", "transfer") else {}
+    return Effect(uuid.uuid4().hex, op, principal, resource, params, cost, risk, **kw)
 
 def sign(key, e, adapter="mock", approval_id=None, chain=None, sigs=None,
          deployment_id=None):

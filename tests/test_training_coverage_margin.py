@@ -127,15 +127,19 @@ class TestSigningBranches(unittest.TestCase):
             key_path = os.path.join(tmp, "key.pem")
             out = io.StringIO()
             with redirect_stdout(out):
+                # R7-16 (gate 4): unencrypted generation is
+                # development-only, explicit --dev here.
                 rc = signing.main(
-                    ["--generate-key", "--key-path", key_path])
+                    ["--generate-key", "--dev",
+                     "--key-path", key_path])
             self.assertEqual(rc, 0)
             self.assertTrue(os.path.exists(key_path))
             self.assertEqual(
                 oct(os.stat(key_path).st_mode)[-3:], "600")
             # Generating over an existing key refuses.
             with self.assertRaises(signing.SigningKeyMissing):
-                signing.generate_key(key_path)
+                signing.generate_key(key_path,
+                                 allow_unencrypted=True)
             # No action requested: argparse refusal, rc=2.
             with redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as ctx:
@@ -145,7 +149,8 @@ class TestSigningBranches(unittest.TestCase):
             # tampered signed dict fails verification.
             signed = {"candidate": "synthetic"}
             signed["signature"] = signing.sign(
-                signing._canonical(signed), key_path=key_path)
+                signing._canonical(signed), key_path=key_path,
+                allow_unencrypted=True)
             self.assertTrue(signing.verify_signed_dict(signed))
             signed["candidate"] = "tampered"
             self.assertFalse(signing.verify_signed_dict(signed))
@@ -401,7 +406,8 @@ class TestPipelineAndResignBranches(unittest.TestCase):
         from training import resign_published
         with tempfile.TemporaryDirectory() as tmp:
             key_path = os.path.join(tmp, "key.pem")
-            signing.generate_key(key_path)
+            signing.generate_key(key_path,
+                                 allow_unencrypted=True)
             # A fresh temp key is not the pinned training
             # key: re-signing refuses before touching files.
             with self.assertRaises(RuntimeError):

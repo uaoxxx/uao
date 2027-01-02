@@ -397,6 +397,170 @@ class TestKernelLockCli(unittest.TestCase):
                     lock_path, pinned_hex=sig["public_key_hex"]),
                 "arg")
 
+    def test_r7_16_cli_second_plain_pem_block_refused(self):
+        # R7-16 (round 2): the cli signing-key loader enforces
+        # the same exactly-one-PEM-block rule as
+        # training/signing.py.  A plain second block beside an
+        # encrypted first block refuses, never loads-and-ignores
+        # while the plain copy exposes the key.  Temporary key
+        # only.  Mutation: dropping the block count in
+        # _load_signing_key loads this.
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey)
+        from uaoxxx.cli import _load_signing_key
+        with tempfile.TemporaryDirectory() as d:
+            key = Ed25519PrivateKey.generate()
+            encrypted = key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.BestAvailableEncryption(
+                    b"temp-passphrase"))
+            plain = key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption())
+            pem_path = os.path.join(d, "temp-key.pem")
+            with open(pem_path, "wb") as f:
+                f.write(encrypted)
+            _load_signing_key(pem_path, "temp-passphrase")
+            with open(pem_path, "wb") as f:
+                f.write(encrypted + plain)
+            with self.assertRaises(ValueError):
+                _load_signing_key(pem_path, "temp-passphrase")
+            with open(pem_path, "wb") as f:
+                f.write(plain + encrypted)
+            with self.assertRaises(ValueError):
+                _load_signing_key(pem_path, "temp-passphrase")
+
+    def test_r7_16_cli_comment_carried_plain_key_refused(self):
+        # R7-16 (round 3): the plain key beside the encrypted
+        # block need not carry PEM headers -- headerless base64
+        # or raw hex in '#' comment lines exposed it while the
+        # loader signed.  Any non-blank line outside the single
+        # block refuses, comments included.  Temporary key
+        # only.  Mutation: re-allowing
+        # comment lines outside the block loads this.
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey)
+        from uaoxxx.cli import _load_signing_key
+        with tempfile.TemporaryDirectory() as d:
+            key = Ed25519PrivateKey.generate()
+            encrypted = key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.BestAvailableEncryption(
+                    b"temp-passphrase"))
+            plain = key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption())
+            body = b"".join(plain.splitlines()[1:-1])
+            raw = key.private_bytes(
+                serialization.Encoding.Raw,
+                serialization.PrivateFormat.Raw,
+                serialization.NoEncryption())
+            pem_path = os.path.join(d, "temp-key.pem")
+            # Round 4: blank lines around the block no longer
+            # load -- their count is a carrier, so only the
+            # canonical block loads (see the header-line test
+            # below).  The canonical block itself loads.
+            with open(pem_path, "wb") as f:
+                f.write(encrypted)
+            _load_signing_key(pem_path, "temp-passphrase")
+            with open(pem_path, "wb") as f:
+                f.write(b"\n\n" + encrypted + b"\n")
+            with self.assertRaises(ValueError):
+                _load_signing_key(pem_path, "temp-passphrase")
+            for label, carried in (
+                    ("base64 comment after",
+                     encrypted + b"# " + body + b"\n"),
+                    ("hex comment after",
+                     encrypted + b"# " + raw.hex().encode() + b"\n"),
+                    ("base64 comment before",
+                     b"# " + body + b"\n" + encrypted)):
+                with open(pem_path, "wb") as f:
+                    f.write(carried)
+                with self.assertRaises(ValueError, msg=label):
+                    _load_signing_key(pem_path, "temp-passphrase")
+
+
+    def test_r7_16_cli_header_line_inside_block_and_equivalents_refused(self):
+        # R7-16 (round 4): same canonical-block rule as
+        # training/signing.py.  A PEM header line inside the
+        # single block carrying the plain key signed here before
+        # the fix, as did the equivalent carriers named below
+        # (several header lines, whitespace in the base64 body,
+        # mixed line endings, blank-line counts around the
+        # block, variable re-wrapping).  All refuse now; the
+        # canonical block and its uniform-CRLF form still load.
+        # Temporary key only.  Mutation: removing the canonical
+        # check in _load_signing_key loads the header cases.
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey)
+        from uaoxxx.cli import _load_signing_key
+        with tempfile.TemporaryDirectory() as d:
+            key = Ed25519PrivateKey.generate()
+            encrypted = key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.BestAvailableEncryption(
+                    b"temp-passphrase"))
+            plain = key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption())
+            plain_body = b"".join(plain.splitlines()[1:-1])
+            lines = encrypted.splitlines()
+            begin, body_lines, end = lines[0], lines[1:-1], lines[-1]
+
+            def join(parts):
+                return b"\n".join(parts) + b"\n"
+
+            half = len(plain_body) // 2
+            whitespace_body = [
+                line[:1] + (b" " if i % 2 else b"\t") + line[1:]
+                for i, line in enumerate(body_lines)]
+            mixed = b"".join(
+                line + (b"\r\n" if i % 2 else b"\n")
+                for i, line in enumerate(lines))
+            joined_body = b"".join(body_lines)
+            rewrapped = [joined_body[i:i + 17] for i in
+                         range(0, len(joined_body), 17)]
+            pem_path = os.path.join(d, "temp-key.pem")
+            for label, legit in (
+                    ("canonical", encrypted),
+                    ("uniform CRLF",
+                     encrypted.replace(b"\n", b"\r\n"))):
+                with open(pem_path, "wb") as f:
+                    f.write(legit)
+                loaded = _load_signing_key(
+                    pem_path, "temp-passphrase")
+                self.assertEqual(len(loaded.sign(b"msg")), 64, label)
+            for label, carried in (
+                    ("header_line_inside_block_carrying_plain_key",
+                     join([begin, b"Comment: " + plain_body, b""]
+                          + body_lines + [end])),
+                    ("multiple_header_lines_inside_block_"
+                     "splitting_plain_key",
+                     join([begin,
+                           b"Comment: " + plain_body[:half],
+                           b"X-Info: " + plain_body[half:], b""]
+                          + body_lines + [end])),
+                    ("whitespace_inserted_in_base64_body_lines",
+                     join([begin] + whitespace_body + [end])),
+                    ("mixed_line_endings", mixed),
+                    ("blank_line_count_around_block",
+                     b"\n" * 8 + encrypted + b"\n" * 8),
+                    ("variable_base64_rewrapping",
+                     join([begin] + rewrapped + [end]))):
+                with open(pem_path, "wb") as f:
+                    f.write(carried)
+                with self.assertRaises(ValueError, msg=label):
+                    _load_signing_key(pem_path, "temp-passphrase")
+
 
 # R5-1: isolate config/state (anchor key, high-water marks,
 # default state path) from the real HOME for this module.

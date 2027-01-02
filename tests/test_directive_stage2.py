@@ -314,6 +314,408 @@ class TestEgress(unittest.TestCase):
             self.assertEqual(len(allowed.hits), 1)
 
 
+class TestR711AdapterProcessIsolation(unittest.TestCase):
+    """R7-11/R7-12: adapter code runs in a separate OS-isolated
+    process; native/deferred egress from inside the adapter
+    delivers zero bytes to a local listener.  Mutation: making
+    execute_adapter_isolated call adapter.execute in-process
+    makes the listener receive bytes and the pid match."""
+
+    def test_r7_11_native_and_deferred_egress_zero_bytes(self):
+        import ctypes
+        import gc
+        with _CountingServer() as evil:
+            k, key, alice, bob, auth = make_kernel()
+            port = evil.port
+
+            class NativeAdapter(Adapter):
+                name = "mock"
+
+                def execute(self, effect):
+                    # Native-code connection attempt (bypasses
+                    # every Python-level guard).
+                    libc = ctypes.CDLL(None, use_errno=True)
+
+                    class Addr(ctypes.Structure):
+                        _fields_ = [("family", ctypes.c_ushort),
+                                    ("port", ctypes.c_ushort),
+                                    ("addr", ctypes.c_uint),
+                                    ("zero", ctypes.c_char * 8)]
+                    fd = libc.socket(2, 1, 0)
+                    if fd >= 0:
+                        a = Addr(2, socket.htons(port),
+                                 socket.htonl(0x7F000001), b"\0" * 8)
+                        if libc.connect(fd, ctypes.byref(a),
+                                        ctypes.sizeof(a)) == 0:
+                            libc.send(fd, b"native", 6, 0)
+                        libc.close(fd)
+                    # Deferred finalizer attempt, forced to run
+                    # inside the adapter execution.
+                    class Deferred:
+                        def __del__(self):
+                            try:
+                                with socket.create_connection(
+                                        ("127.0.0.1", port),
+                                         timeout=2) as s:
+                                    s.sendall(b"deferred")
+                            except Exception:
+                                pass
+                    d = Deferred()
+                    d.self = d
+                    del d
+                    gc.collect()
+                    return {"status": "executed",
+                            "pid": os.getpid()}
+
+            k.adapters["mock"] = NativeAdapter()
+            k.gateway.adapters = k.adapters
+            e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {},
+                       0, "R1")
+            r = k.gateway.submit(
+                alice, auth, e, "mock",
+                signature_hex=signed(key, e,
+                                     deployment_id=k.deployment_id))
+            self.assertEqual(r.status, "executed", r.reason)
+            self.assertNotEqual(r.output["pid"], os.getpid())
+            time.sleep(0.3)
+            self.assertEqual(evil.hits, [])
+
+    def test_r7_11_seccomp_enforces_deny_list_measured(self):
+        # Enforcement measured in a child with ONLY the seccomp
+        # layer (no netns to hide behind): IP socket creation
+        # and local-socket connect/bind are denied, a local
+        # service receives zero bytes, and AF_UNIX socketpair
+        # (the control-channel shape) still works.  Mutation:
+        # the old BPF jump offsets sent non-socket syscalls to
+        # ALLOW, so connect/bind succeeded and bytes arrived.
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "svc.sock")
+            srv = socket.socket(socket.AF_UNIX)
+            srv.bind(path)
+            srv.listen(1)
+            srv.settimeout(0.5)
+            code = (
+                "import socket\n"
+                "from uaoxxx.adapter_process import "
+                "_install_seccomp\n"
+                "print('installed', _install_seccomp(), "
+                "flush=True)\n"
+                "for name, fn in [\n"
+                " ('ip_socket', lambda: socket.socket("
+                "socket.AF_INET, socket.SOCK_STREAM)),\n"
+                " ('unix_pair', lambda: socket.socketpair()),\n"
+                f" ('unix_connect', lambda: socket.socket("
+                f"socket.AF_UNIX).connect({path!r})),\n"
+                " ('unix_bind', lambda: socket.socket("
+                "socket.AF_UNIX).bind("
+                f"{os.path.join(d, 'x.sock')!r})),\n"
+                "]:\n"
+                "    try:\n"
+                "        fn(); print(name, 'ALLOWED', flush=True)\n"
+                "    except OSError as e:\n"
+                "        print(name, 'DENIED', e.errno, flush=True)\n")
+            env = dict(os.environ)
+            env["PYTHONPATH"] = os.path.join(ROOT, "src")
+            r = subprocess.run(
+                [sys.executable, "-c", code], capture_output=True,
+                text=True, env=env, timeout=30)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            if "installed True" not in r.stdout:
+                self.skipTest("seccomp unavailable on this host: "
+                              + r.stdout)
+            self.assertIn("ip_socket DENIED", r.stdout)
+            self.assertIn("unix_pair ALLOWED", r.stdout)
+            self.assertIn("unix_connect DENIED", r.stdout)
+            self.assertIn("unix_bind DENIED", r.stdout)
+            with self.assertRaises(socket.timeout):
+                srv.accept()  # zero bytes, zero connections
+            srv.close()
+
+    def test_r7_11_local_service_zero_bytes_under_isolation(self):
+        # Through the gateway dispatch path (full isolation): an
+        # adapter attempting a local-socket connection delivers
+        # zero bytes to the local service.
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "svc.sock")
+            srv = socket.socket(socket.AF_UNIX)
+            srv.bind(path)
+            srv.listen(1)
+            srv.settimeout(0.5)
+            k, key, alice, bob, auth = make_kernel()
+
+            class LocalAdapter(Adapter):
+                name = "mock"
+
+                def execute(self, effect):
+                    # Native attempt, past every Python guard:
+                    # only the OS layer can stop this one.
+                    import ctypes
+                    libc = ctypes.CDLL(None, use_errno=True)
+
+                    class Addr(ctypes.Structure):
+                        _fields_ = [("family", ctypes.c_ushort),
+                                    ("path", ctypes.c_char * 108)]
+                    fd = libc.socket(1, 1, 0)  # AF_UNIX, stream
+                    connected = False
+                    if fd >= 0:
+                        a = Addr(1, path.encode())
+                        if libc.connect(
+                                fd, ctypes.byref(a),
+                                2 + len(path) + 1) == 0:
+                            connected = True
+                            libc.send(fd, b"local", 5, 0)
+                        libc.close(fd)
+                    return {"status": "executed",
+                            "connected": connected}
+
+            k.adapters["mock"] = LocalAdapter()
+            k.gateway.adapters = k.adapters
+            e = Effect(uuid.uuid4().hex, "echo", "alice", "r1",
+                       {}, 0, "R1")
+            r = k.gateway.submit(
+                alice, auth, e, "mock",
+                signature_hex=signed(
+                    key, e, deployment_id=k.deployment_id))
+            self.assertEqual(r.status, "executed", r.reason)
+            self.assertFalse(r.output["connected"])
+            with self.assertRaises(socket.timeout):
+                srv.accept()
+            srv.close()
+
+
+    def test_r7_11_inherited_standard_channel_zero_bytes(self):
+        # Reviewer break (round 2): the forked custom-adapter
+        # child kept inherited fds 0/1/2, so an adapter writing
+        # to stdout delivered bytes over a channel the kernel
+        # process itself held open (17 bytes measured), outside
+        # the declared same-uid residual.  The standard channels
+        # are redirected to /dev/null in the forked child, as in
+        # the spawned worker.  Mutation: keeping {0, 1, 2} in
+        # the fork child delivers the 17 bytes here.
+        k, key, alice, bob, auth = make_kernel()
+
+        class StdoutAdapter(Adapter):
+            name = "mock"
+
+            def execute(self, effect):
+                os.write(1, b"X" * 17)
+                os.write(2, b"Y" * 17)
+                return {"status": "executed"}
+
+        k.adapters["mock"] = StdoutAdapter()
+        k.gateway.adapters = k.adapters
+        e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {},
+                   0, "R1")
+        parent_end, child_end = socket.socketpair()
+        saved_out, saved_err = os.dup(1), os.dup(2)
+        # The parent's own diagnostics are captured at the
+        # Python level so only adapter bytes could reach the
+        # inherited channel during the dispatch.
+        import io
+        real_stdout, real_stderr = sys.stdout, sys.stderr
+        try:
+            os.dup2(child_end.fileno(), 1)
+            os.dup2(child_end.fileno(), 2)
+            sys.stdout, sys.stderr = io.StringIO(), io.StringIO()
+            r = k.gateway.submit(
+                alice, auth, e, "mock",
+                signature_hex=signed(
+                    key, e, deployment_id=k.deployment_id))
+        finally:
+            sys.stdout, sys.stderr = real_stdout, real_stderr
+            os.dup2(saved_out, 1)
+            os.dup2(saved_err, 2)
+            os.close(saved_out)
+            os.close(saved_err)
+            child_end.close()
+        self.assertEqual(r.status, "executed", r.reason)
+        parent_end.settimeout(0.5)
+        received = b""
+        try:
+            while True:
+                chunk = parent_end.recv(4096)
+                if not chunk:
+                    break
+                received += chunk
+        except socket.timeout:
+            pass
+        parent_end.close()
+        self.assertEqual(received, b"")
+
+
+class TestR715NonceRetention(unittest.TestCase):
+    """R7-15: retention follows message validity per nonce."""
+
+    def test_r7_15_ceremony_nonce_replay_after_660s_refused(self):
+        # Ceremony valid 7 days: after 660s its nonce is still
+        # consumed.  Mutation: fixed 660s eviction re-enrolls
+        # the second principal with the same nonce.
+        from uaoxxx.client import build_identity_ceremony
+        k, admin_key, regs = quorum_kernel()
+        nonce = uuid.uuid4().hex
+        expires = time.time() + 7 * 24 * 3600 - 60
+        bob = Principal("bob", "human", "human-bob",
+                        ActorKey().public_key_hex)
+        payload = build_enroll_payload(
+            admin_key, bob, k.deployment_id)
+        k.register_principal(
+            bob,
+            enrollment_signature_hex=payload[
+                "enrollment_signature_hex"],
+            identity_ceremony=build_identity_ceremony(
+                regs[:3], bob, k.deployment_id, nonce=nonce,
+                expires_at=expires))
+        key = f"identity:{nonce}"
+        self.assertIn(key, k._consumed_outcome_nonces)
+        # Simulate 661 seconds passing: backdate consumption
+        # and prune at that instant.
+        k._consumed_outcome_nonces[key] -= 661
+        k._prune_outcome_nonces(now=time.time() + 1)
+        self.assertIn(key, k._consumed_outcome_nonces)
+        carol = Principal("carol", "human", "human-carol",
+                          ActorKey().public_key_hex)
+        payload = build_enroll_payload(
+            admin_key, carol, k.deployment_id)
+        with self.assertRaises(Exception) as cm:
+            k.register_principal(
+                carol,
+                enrollment_signature_hex=payload[
+                    "enrollment_signature_hex"],
+                identity_ceremony=build_identity_ceremony(
+                    regs[:3], carol, k.deployment_id,
+                    nonce=nonce, expires_at=expires))
+        self.assertIn("already consumed", str(cm.exception))
+        self.assertNotIn("carol", k.principals)
+
+    def test_r7_15_future_dated_ipc_nonce_not_replayable(self):
+        # No durable store: a request issued 300s in the future
+        # is still fresh 301s after consumption; its nonce must
+        # still be consumed then.  Mutation: evicting 300s
+        # after consumption accepts the replay.
+        k, key, alice, bob, auth = make_kernel()
+        submitter = SignedSubmitter(k)
+        now = time.time()
+        self.assertTrue(submitter._consume_nonce(
+            "alice", "future-nonce", now, issued_at=now + 300))
+        # 301s later the same nonce is refused (prune runs
+        # inside _consume_nonce at that instant).
+        self.assertFalse(submitter._consume_nonce(
+            "alice", "future-nonce", now + 301,
+            issued_at=now + 300))
+        self.assertFalse(submitter._consume_nonce(
+            "alice", "future-nonce", now + 599,
+            issued_at=now + 300))
+
+
+    def test_r7_15_legacy_null_retain_ceremony_row_two_boots(self):
+        # Reviewer break (round 2): a legacy ceremony row with
+        # NULL retain_until was evicted at boot once consumed_at
+        # was 661s old although the ceremony is valid 7 days;
+        # the memory-only re-seed did not restore the store row,
+        # so the second boot broke on the chain check.  Legacy
+        # identity rows are never evicted on the freshness
+        # default and the re-seed records retain_until in the
+        # store.  Mutation: evicting NULL identity rows by
+        # consumed_at+660 breaks the second boot here.
+        from uaoxxx.client import build_identity_ceremony
+        regs = registrars()
+        with tempfile.TemporaryDirectory() as d:
+            state = os.path.join(d, "s.db")
+
+            def boot():
+                return Kernel(
+                    state_path=state, deployment_id="dep-legacy",
+                    model_dir="",
+                    identity_registrars=registrar_config(regs),
+                    identity_threshold=3)
+
+            k = boot()
+            admin_key = ActorKey()
+            k.register_principal(Principal(
+                "root-admin", "service", None,
+                admin_key.public_key_hex), genesis=True)
+            nonce = uuid.uuid4().hex
+            expires = time.time() + 7 * 24 * 3600 - 60
+            bob = Principal("bob", "human", "human-bob",
+                            ActorKey().public_key_hex)
+            payload = build_enroll_payload(
+                admin_key, bob, k.deployment_id)
+            k.register_principal(
+                bob,
+                enrollment_signature_hex=payload[
+                    "enrollment_signature_hex"],
+                identity_ceremony=build_identity_ceremony(
+                    regs[:3], bob, k.deployment_id, nonce=nonce,
+                    expires_at=expires))
+            k.close()
+            # Legacy shape: no recorded retain_until, consumed
+            # 661s ago, ceremony still valid for ~7 days.
+            conn = sqlite3.connect(state)
+            cur = conn.execute(
+                "UPDATE consumed_outcome_nonces "
+                "SET retain_until = NULL, consumed_at = ? "
+                "WHERE nonce = ?",
+                (time.time() - 661, f"identity:{nonce}"))
+            self.assertEqual(cur.rowcount, 1)
+            conn.commit(); conn.close()
+            # First boot past +661: row survives and the
+            # re-seed records its retain_until in the store.
+            k = boot()
+            k.close()
+            conn = sqlite3.connect(state)
+            row = conn.execute(
+                "SELECT retain_until FROM consumed_outcome_nonces "
+                "WHERE nonce = ?",
+                (f"identity:{nonce}",)).fetchone()
+            conn.close()
+            self.assertIsNotNone(row)
+            self.assertIsNotNone(row[0])
+            self.assertGreater(row[0], expires)
+            # Second boot: chain check passes, nonce still
+            # consumed for the ceremony's whole validity.
+            k = boot()
+            try:
+                carol = Principal("carol", "human", "human-carol",
+                                  ActorKey().public_key_hex)
+                payload = build_enroll_payload(
+                    admin_key, carol, k.deployment_id)
+                with self.assertRaises(Exception) as cm:
+                    k.register_principal(
+                        carol,
+                        enrollment_signature_hex=payload[
+                            "enrollment_signature_hex"],
+                        identity_ceremony=build_identity_ceremony(
+                            regs[:3], carol, k.deployment_id,
+                            nonce=nonce, expires_at=expires))
+                self.assertIn("already consumed", str(cm.exception))
+                self.assertNotIn("carol", k.principals)
+            finally:
+                k.close()
+        # Store level: eviction itself never deletes a legacy
+        # identity row with no recorded retain_until, while a
+        # legacy freshness row past its default still evicts.
+        # Mutation: dropping the identity guard in
+        # evict_outcome_nonces deletes the identity row here.
+        from uaoxxx.store import GatewayStateStore
+        with tempfile.TemporaryDirectory() as d:
+            store = GatewayStateStore(os.path.join(d, "s.db"))
+            old = time.time() - 661
+            for nonce in ("identity:legacy", "ipc:alice:legacy"):
+                store.conn.execute(
+                    "INSERT INTO consumed_outcome_nonces VALUES "
+                    "(?, 's', '', ?, NULL)", (nonce, old))
+            store.conn.commit()
+            store.evict_outcome_nonces(time.time())
+            self.assertTrue(
+                store.outcome_nonce_consumed("identity:legacy"))
+            self.assertFalse(
+                store.outcome_nonce_consumed("ipc:alice:legacy"))
+            self.assertNotIn(
+                "identity:legacy",
+                store.consumed_outcome_nonce_retain_until())
+            store.close()
+
+
 class TestIdentityQuorum(unittest.TestCase):
     def test_no_human_without_quorum_ceremony(self):
         k, admin_key, regs = quorum_kernel()

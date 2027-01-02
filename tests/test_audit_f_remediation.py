@@ -379,7 +379,10 @@ class TestF34NonceCap(unittest.TestCase):
         self.assertTrue(submitter._consume_nonce("alice", "a1", now))
         # Replay still refused; expiry frees the flooder again.
         self.assertFalse(submitter._consume_nonce("alice", "a1", now))
-        later = now + submitter.freshness_window + 1
+        # R7-15: retention is issued_at + freshness + margin
+        # (a future-dated request stays consumed while fresh),
+        # so expiry frees the flooder after that, not at +301s.
+        later = now + submitter.freshness_window + 61
         self.assertTrue(
             submitter._consume_nonce("flooder", "fresh", later))
 

@@ -176,7 +176,10 @@ from .learning import KernelLearning
 from .evolution import EvolutionEngine, MetricTracker
 from .policy import OPERATION_MIN_RISK, PolicyEngine
 from .shell import Shell, default_adapters
-from .store import GatewayStateStore
+from .store import (GatewayStateStore,
+                    NONCE_FRESHNESS_SECONDS,
+                    NONCE_RETENTION_MARGIN_SECONDS,
+                    NONCE_RETENTION_SECONDS)
 from .unknown import Reconciler
 
 DEFAULT_OPERATIONS = ("echo", "read", "list", "write", "update", "approve",
@@ -1238,7 +1241,11 @@ class Kernel:
         self._hwm_snapshot: dict | None = None
         self._hwm_legacy_path: str | None = None
         self._legacy_state = False
-        self._consumed_outcome_nonces: dict[str, float] = {}  # nonce->at; NEVER evicted (H-01)
+        self._consumed_outcome_nonces: dict[str, float] = {}  # nonce->consumed_at
+        # R7-15: nonce->retain_until (validity of the guarded
+        # message); eviction is per nonce past its own instant.
+        self._consumed_outcome_nonce_retain_until: \
+            dict[str, float] = {}
         # N-R1: read-only kernels (uaoxxx status) never write state,
         # chain or anchor and refuse every mutation/execution.
         self.read_only = read_only
@@ -1771,7 +1778,27 @@ class Kernel:
                     "operation_min_risk":
                         dict(self.policy.operation_min_risk),
                     "operation_min_cost":
-                        dict(self.policy.operation_min_cost)},
+                        dict(self.policy.operation_min_cost),
+                    # R7-10: classification + schemas persist, so
+                    # an onboarded operation does not lose its
+                    # financial schema (or gain one) at restart.
+                    "financial_operations": sorted(
+                        self.policy.financial_operations),
+                    "non_financial_operations": sorted(
+                        self.policy.non_financial_operations),
+                    "operation_schemas": {
+                        op: {"amount_field":
+                             schema.get("amount_field"),
+                             "allowed_fields": sorted(
+                                 schema.get("allowed_fields")
+                                 or []),
+                             "currency_field": schema.get(
+                                 "currency_field", "currency"),
+                             "currency_rates": dict(
+                                 schema.get("currency_rates")
+                                 or {})}
+                        for op, schema in
+                        self.policy.operation_schemas.items()}},
                 "shell_context": {
                     "name": self.shell.context.name,
                     "environment": self.shell.context.environment,
@@ -1780,13 +1807,19 @@ class Kernel:
                     "config": dict(self.shell.context.config)},
                 "shell_learning": {k: dict(v) for k, v in
                                    self.shell.learning.stats.items()},
-                # H-01: with a durable store the consumed-nonce
-                # TABLE is the record (never truncated); the
-                # snapshot carries the full list only for ephemeral
-                # rollback, never a last-10000 window.
+                # H-01/R7-15: with a durable store the consumed-
+                # nonce TABLE is the record; the snapshot carries
+                # nonce->consumed_at/retain_until only for
+                # ephemeral rollback, so per-nonce retention
+                # survives a restart too.
                 "consumed_outcome_nonces":
-                    ([] if self.state_store is not None
-                     else list(self._consumed_outcome_nonces)),
+                    ({} if self.state_store is not None
+                     else dict(self._consumed_outcome_nonces)),
+                "consumed_outcome_nonce_retain_until":
+                    ({} if self.state_store is not None
+                     else dict(
+                         self
+                         ._consumed_outcome_nonce_retain_until)),
             }
 
     def _verify_snapshot_provenance(self, snap, chain) -> None:
@@ -2183,6 +2216,36 @@ class Kernel:
                              for v in costs.values()):
                 self.policy.operation_min_cost = {
                     k: float(v) for k, v in costs.items()}
+            # R7-10 classification/schemas (absent in legacy
+            # snapshots: built-in defaults stand, fail closed
+            # for anything onboarded since).
+            for key in ("financial_operations",
+                        "non_financial_operations"):
+                ops = policy.get(key)
+                if isinstance(ops, list) and all(
+                        isinstance(o, str) and o for o in ops):
+                    setattr(self.policy, key, frozenset(ops))
+            schemas = policy.get("operation_schemas")
+            if isinstance(schemas, dict):
+                restored = {}
+                for op, schema in schemas.items():
+                    if not isinstance(schema, dict):
+                        continue
+                    rates = schema.get("currency_rates") or {}
+                    restored[op] = {
+                        "amount_field":
+                            schema.get("amount_field"),
+                        "allowed_fields": frozenset(
+                            schema.get("allowed_fields") or []),
+                        "currency_field": schema.get(
+                            "currency_field", "currency"),
+                        "currency_rates": {
+                            str(c): float(r) for c, r in
+                            rates.items()
+                            if isinstance(r, (int, float))
+                            and not isinstance(r, bool) and r > 0}}
+                if restored:
+                    self.policy.operation_schemas = restored
         ctx = snap.get("shell_context")
         if ctx:
             from .shell import ContextPack
@@ -2193,14 +2256,72 @@ class Kernel:
         self.shell.learning.stats = {
             k: dict(v) for k, v in
             snap.get("shell_learning", {}).items()}
-        self._consumed_outcome_nonces = {
-            n: 0.0 for n in snap.get("consumed_outcome_nonces", [])}
+        _snap_nonces = snap.get("consumed_outcome_nonces", {})
+        if isinstance(_snap_nonces, dict):
+            self._consumed_outcome_nonces = {
+                str(n): float(at) for n, at in _snap_nonces.items()
+                if isinstance(at, (int, float))
+                and not isinstance(at, bool)}
+        else:  # legacy list: age unknown, retain from boot
+            self._consumed_outcome_nonces = {
+                n: time.time() for n in _snap_nonces}
+        _snap_retain = snap.get(
+            "consumed_outcome_nonce_retain_until", {})
+        self._consumed_outcome_nonce_retain_until = {
+            str(n): float(until) for n, until in
+            (_snap_retain.items()
+             if isinstance(_snap_retain, dict) else [])
+            if isinstance(until, (int, float))
+            and not isinstance(until, bool)}
         if self.state_store is not None:
-            # H-01: union with the durable table (the snapshot list
-            # is empty in durable mode; pre-H-01 snapshots may carry
+            # H-01: union with the durable table (the snapshot is
+            # empty in durable mode; pre-H-01 snapshots may carry
             # a truncated list, the table + chain check govern).
-            for n in self.state_store.consumed_outcome_nonces():
-                self._consumed_outcome_nonces.setdefault(n, 0.0)
+            for n, at in \
+                    self.state_store.consumed_outcome_nonces().items():
+                self._consumed_outcome_nonces.setdefault(n, at)
+            for n, until in self.state_store \
+                    .consumed_outcome_nonce_retain_until().items():
+                self._consumed_outcome_nonce_retain_until \
+                    .setdefault(n, until)
+        # R7-15 legacy re-seed: a persisted ceremony proof whose
+        # nonce row was evicted under the old fixed window (or
+        # whose retain_until was never recorded) is retained
+        # until its ceremony expiry again, from the proof --
+        # in memory AND written back to the store.  Memory-only
+        # re-seed left the store row evictable at boot on the
+        # freshness default, and the next boot then broke on
+        # the chain check while the ceremony was still valid
+        # (reviewer break, round 2).
+        for principal_id, proof in \
+                self._identity_ceremonies.items():
+            if not isinstance(proof, dict):
+                continue
+            nonce, expires = proof.get("nonce"), \
+                proof.get("expires_at")
+            if isinstance(nonce, str) and nonce and \
+                    isinstance(expires, (int, float)) and \
+                    not isinstance(expires, bool):
+                key = f"identity:{nonce}"
+                consumed_at = \
+                    self._consumed_outcome_nonces.setdefault(
+                        key, time.time())
+                until = float(expires) + \
+                    NONCE_RETENTION_MARGIN_SECONDS
+                if until > self._consumed_outcome_nonce_retain_until \
+                        .get(key, 0.0):
+                    self._consumed_outcome_nonce_retain_until[
+                        key] = until
+                if self.state_store is not None and \
+                        not self.read_only:
+                    self.state_store \
+                        .record_outcome_nonce_retention(
+                            key,
+                            f"identity:{principal_id}",
+                            hashlib.sha256(
+                                canonical_json(proof)).hexdigest(),
+                            consumed_at, until)
+        self._prune_outcome_nonces()
 
     def _seed_learning_persist_trackers(self) -> None:
         self._persisted_decision_hashes = {
@@ -2296,6 +2417,35 @@ class Kernel:
                 self._persisting = False
                 self._persist_cond.notify_all()
 
+    def _prune_outcome_nonces(self, now: float | None = None) -> int:
+        """R7-15: evict consumed nonces past their own
+        retain_until, in memory and in the store.
+
+        Retention follows the guarded message's validity, per
+        nonce: freshness-window signatures default to
+        consumed_at+660s (last replayable instant is
+        issued_at+300 <= consumed_at+600); an identity ceremony
+        nonce is retained until its ceremony expires_at (up to
+        7 days) plus margin, so it can never be re-consumed
+        inside its validity.  Eviction is by expiry only, never
+        by count: flooding fresh nonces cannot evict a
+        still-replayable one (the H-01 failure this replaces).
+        Returns the number evicted from memory."""
+        instant = time.time() if now is None else now
+        stale = [
+            n for n, at in self._consumed_outcome_nonces.items()
+            if self._consumed_outcome_nonce_retain_until.get(
+                n, at + NONCE_RETENTION_SECONDS) < instant]
+        for n in stale:
+            del self._consumed_outcome_nonces[n]
+            self._consumed_outcome_nonce_retain_until.pop(n, None)
+        if self.state_store is not None and not self.read_only:
+            try:
+                self.state_store.evict_outcome_nonces(instant)
+            except Exception:
+                pass  # eviction is hygiene; refusal paths govern
+        return len(stale)
+
     def _nonce_consumed(self, nonce: str) -> bool:
         if nonce in self._consumed_outcome_nonces:
             return True
@@ -2303,19 +2453,23 @@ class Kernel:
                 and self.state_store.outcome_nonce_consumed(nonce))
 
     def _consume_nonce(self, nonce: str, subject: str = "",
-                       signature_hex: str | None = None) -> None:
-        """H-01: consume exactly once, NEVER evict.
+                       signature_hex: str | None = None,
+                       retain_until: float | None = None) -> None:
+        """H-01/R7-15: consume exactly once; retain for the
+        guarded message's whole validity.
 
         The old 10,000-entry cap evicted the oldest nonce, so any
         registered key-holder flooding 10,001 signed proposals made
-        a human's consumed nonce reusable inside its 300s freshness
-        window.  Now the in-memory set only grows and, with durable
-        state, the store table records the nonce atomically before
-        the operation proceeds, so replay is refused after any
-        number of intervening requests and after restart.  Growth
-        is the declared cost (same as grant/maturation nonces);
-        flooding can grow storage, it cannot resurrect a signature.
+        a human's consumed nonce reusable inside its freshness
+        window.  Eviction is now purely by per-nonce expiry
+        (see _prune_outcome_nonces): default consumed_at+660s
+        for freshness-window signatures; callers guarding a
+        longer-lived message (identity ceremony, up to 7 days)
+        pass retain_until = its expiry + margin.  Replay is
+        refused after any number of intervening requests and
+        after restart, for the message's whole validity.
         Raises ValidationError on replay (atomic store refusal)."""
+        self._prune_outcome_nonces()
         if nonce in self._consumed_outcome_nonces:
             raise ValidationError(
                 "nonce already consumed (replay refused, H-01)")
@@ -2325,13 +2479,21 @@ class Kernel:
                         c in "0123456789abcdefABCDEF"
                         for c in signature_hex)
                     and len(signature_hex) % 2 == 0 else "")
+        now = time.time()
+        if retain_until is None:
+            retain_until = now + NONCE_RETENTION_SECONDS
         if self.state_store is not None and not \
                 self.state_store.consume_outcome_nonce(
-                    nonce, subject or "outcome", sig_hash, time.time()):
-            self._consumed_outcome_nonces[nonce] = time.time()
+                    nonce, subject or "outcome", sig_hash, now,
+                    retain_until=retain_until):
+            self._consumed_outcome_nonces[nonce] = now
+            self._consumed_outcome_nonce_retain_until[nonce] = \
+                retain_until
             raise ValidationError(
                 "nonce already consumed (replay refused, H-01)")
-        self._consumed_outcome_nonces[nonce] = time.time()
+        self._consumed_outcome_nonces[nonce] = now
+        self._consumed_outcome_nonce_retain_until[nonce] = \
+            retain_until
 
     def persist_now(self) -> None:
         """Durable write of current state+chain (R6 M-03): audit
@@ -2779,9 +2941,15 @@ class Kernel:
                     principal, authority, identity_ceremony)
                 # Ceremony nonce single-use, pinned in the chain
                 # via outcome_nonce (deletion refuses boot).
+                # R7-15: retained until the ceremony expiry
+                # (up to 7 days) + margin, not the 660s
+                # freshness default -- re-presenting the same
+                # ceremony after 660s is still a replay.
                 self._consume_nonce(
                     f"identity:{proof['nonce']}",
-                    subject=f"identity:{principal.principal_id}")
+                    subject=f"identity:{principal.principal_id}",
+                    retain_until=float(proof["expires_at"])
+                    + NONCE_RETENTION_MARGIN_SECONDS)
                 attested_by = (
                     f"quorum:{self.identity_threshold}-of-"
                     f"{len(self._identity_registrars)}")
@@ -2803,6 +2971,9 @@ class Kernel:
                   "attested_by": attested_by}
         if proof is not None:
             detail["outcome_nonce"] = f"identity:{proof['nonce']}"
+            detail["outcome_nonce_retain_until"] = \
+                float(proof["expires_at"]) + \
+                NONCE_RETENTION_MARGIN_SECONDS
             detail["identity_ceremony"] = {
                 "threshold": proof["threshold"],
                 "registrars": proof["registrars"],
@@ -3560,7 +3731,7 @@ class Kernel:
             raise ValidationError(
                 "outcome recorder is not a registered key-holding "
                 "principal")
-        if not nonce or abs(time.time() - float(issued_at)) > 300:
+        if not nonce or abs(time.time() - float(issued_at)) > NONCE_FRESHNESS_SECONDS:
             raise ValidationError(
                 "outcome recording requires a fresh nonce/issued_at")
         if self._nonce_consumed(nonce):
@@ -3629,7 +3800,7 @@ class Kernel:
             raise ValidationError(
                 "evolution proposer is not a registered key-holding "
                 "principal")
-        if not nonce or abs(time.time() - float(issued_at)) > 300:
+        if not nonce or abs(time.time() - float(issued_at)) > NONCE_FRESHNESS_SECONDS:
             raise ValidationError(
                 "evolution proposal requires a fresh nonce/issued_at")
         if self._nonce_consumed(nonce):
@@ -3683,7 +3854,7 @@ class Kernel:
         if step.status != "proposed":
             raise ValidationError(
                 f"evolution step is {step.status}, not proposed")
-        if not nonce or abs(time.time() - float(issued_at)) > 300:
+        if not nonce or abs(time.time() - float(issued_at)) > NONCE_FRESHNESS_SECONDS:
             raise ValidationError(
                 "evolution activation requires a fresh nonce/issued_at")
         if self._nonce_consumed(nonce):
@@ -3736,7 +3907,7 @@ class Kernel:
         if target is None:
             raise ValidationError(
                 f"unknown shell context {context_name!r} (fail closed)")
-        if not nonce or abs(time.time() - float(issued_at)) > 300:
+        if not nonce or abs(time.time() - float(issued_at)) > NONCE_FRESHNESS_SECONDS:
             raise ValidationError(
                 "shell mutation requires a fresh nonce/issued_at")
         if self._nonce_consumed(nonce):

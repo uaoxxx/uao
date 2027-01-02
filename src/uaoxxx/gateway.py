@@ -946,8 +946,15 @@ class ToolGateway:
                     adapter_name) if isinstance(
                         self.adapters, AdapterRegistry) \
                     else frozenset()
-                with egress_guard(captured):
-                    output = adapter.execute(effect)
+                # R7-11/R7-12: adapter code never executes in
+                # the kernel process.  It runs in a separate
+                # OS-isolated process (network namespace +
+                # seccomp); its only egress is the kernel proxy
+                # to a captured origin.  egress_guard remains
+                # the in-child second layer.
+                from .adapter_process import execute_adapter_isolated
+                output = execute_adapter_isolated(
+                    adapter, effect, captured)
             except UnknownOutcomeError as e:
                 self.reconciler.mark_unknown(
                     effect, str(e), adapter_name=adapter_name,

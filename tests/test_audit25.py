@@ -488,6 +488,272 @@ class TestTrainingKeyPassphrase(unittest.TestCase):
                     signing.sign(b"msg", key_path=path)
 
 
+class TestR716SigningSecretFatal(unittest.TestCase):
+    """R7-16: no signing-key secret outside dev mode is fatal,
+    at generation and at use of an unencrypted key.  Mutation:
+    removing the _dev_mode checks makes both succeed silently."""
+
+    def test_r7_16_no_secret_fatal_outside_dev_mode(self):
+        sys.path.insert(0, ROOT)
+        from training import signing
+
+        env = {k: v for k, v in os.environ.items()
+               if k not in (signing.ENV_KEY_PASSPHRASE,
+                            signing.ENV_DEV_MODE)}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key.pem")
+            with mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(Exception):
+                    signing.generate_key(path)
+                self.assertFalse(os.path.exists(path))
+            # Dev mode explicitly: generation + use allowed.
+            signing.generate_key(path, allow_unencrypted=True)
+            with mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path)
+            result = signing.sign(b"msg", key_path=path,
+                                  allow_unencrypted=True)
+            self.assertEqual(len(result["signature_hex"]), 128)
+
+    def test_r7_16_misleading_header_unencrypted_refused(self):
+        # Encryption is proven by a passwordless load attempt,
+        # not header text: a misleading header in front of an
+        # unencrypted key refuses outside dev mode, with no
+        # secret and also with one set.  Mutation: the old
+        # header-text check signed in both cases.
+        sys.path.insert(0, ROOT)
+        from training import signing
+
+        env = {k: v for k, v in os.environ.items()
+               if k not in (signing.ENV_KEY_PASSPHRASE,
+                            signing.ENV_DEV_MODE)}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key.pem")
+            signing.generate_key(path, allow_unencrypted=True)
+            with open(path, "rb") as f:
+                raw = f.read()
+            with open(path, "wb") as f:
+                f.write(b"# ENCRYPTED\n" + raw)
+            with mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path)
+            env_secret = dict(env)
+            env_secret[signing.ENV_KEY_PASSPHRASE] = "x"
+            with mock.patch.dict(os.environ, env_secret,
+                                 clear=True):
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path)
+            # Round 3: the '#' line itself is material outside
+            # the single PEM block and refuses in dev mode too,
+            # so this shape no longer loads anywhere.
+            with self.assertRaises(Exception):
+                signing.sign(b"msg", key_path=path,
+                             allow_unencrypted=True)
+
+
+    def test_r7_16_second_plain_pem_block_refused(self):
+        # Reviewer break (round 2): an encrypted block first
+        # and a plain block for the same key second signed in
+        # production with the secret, while the plain block
+        # exposed the key to any reader.  Exactly one PEM
+        # block is required; any additional key material
+        # refuses, in production and in dev mode alike.
+        # Mutation: loading the first block and ignoring the
+        # rest signs here.
+        sys.path.insert(0, ROOT)
+        from training import signing
+        from cryptography.hazmat.primitives import serialization
+
+        env = {k: v for k, v in os.environ.items()
+               if k not in (signing.ENV_KEY_PASSPHRASE,
+                            signing.ENV_DEV_MODE)}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key.pem")
+            signing.generate_key(path, passphrase="audit25-test-pass")
+            env_secret = dict(env)
+            env_secret[signing.ENV_KEY_PASSPHRASE] = \
+                "audit25-test-pass"
+            with mock.patch.dict(os.environ, env_secret,
+                                 clear=True):
+                # The legitimate single encrypted block signs.
+                result = signing.sign(b"msg", key_path=path)
+                self.assertEqual(len(result["signature_hex"]), 128)
+                raw = Path(path).read_bytes()
+                key = serialization.load_pem_private_key(
+                    raw, password=b"audit25-test-pass")
+                plain = key.private_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PrivateFormat.PKCS8,
+                    serialization.NoEncryption())
+                Path(path).write_bytes(raw + plain)
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path)
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path,
+                                 allow_unencrypted=True)
+                # Plain block first, encrypted second: refused
+                # too -- exactly one block, whichever is first.
+                Path(path).write_bytes(plain + raw)
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path)
+
+    def test_r7_16_comment_carried_plain_key_refused(self):
+        # Reviewer break (round 3): the plain key beside the
+        # encrypted block need not carry PEM headers --
+        # headerless base64 or raw hex in '#' comment lines
+        # signed in production while exposing the key.  Any
+        # non-blank line outside the single block refuses,
+        # comments included, in production and dev alike.
+        # Mutation: re-allowing
+        # comment lines outside the block signs here.
+        sys.path.insert(0, ROOT)
+        from training import signing
+        from cryptography.hazmat.primitives import serialization
+
+        env = {k: v for k, v in os.environ.items()
+               if k not in (signing.ENV_KEY_PASSPHRASE,
+                            signing.ENV_DEV_MODE)}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key.pem")
+            signing.generate_key(path, passphrase="audit25-test-pass")
+            env_secret = dict(env)
+            env_secret[signing.ENV_KEY_PASSPHRASE] = \
+                "audit25-test-pass"
+            with mock.patch.dict(os.environ, env_secret,
+                                 clear=True):
+                raw = Path(path).read_bytes()
+                key = serialization.load_pem_private_key(
+                    raw, password=b"audit25-test-pass")
+                plain = key.private_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PrivateFormat.PKCS8,
+                    serialization.NoEncryption())
+                body = b"".join(plain.splitlines()[1:-1])
+                raw_bytes = key.private_bytes(
+                    serialization.Encoding.Raw,
+                    serialization.PrivateFormat.Raw,
+                    serialization.NoEncryption())
+                # Round 4: blank lines around the block no
+                # longer sign -- their count is a carrier, so
+                # only the canonical block loads (see the
+                # header-line test below).  The canonical block
+                # itself signs.
+                Path(path).write_bytes(raw)
+                result = signing.sign(b"msg", key_path=path)
+                self.assertEqual(len(result["signature_hex"]), 128)
+                Path(path).write_bytes(b"\n" + raw + b"\n\n")
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path)
+                for label, carried in (
+                        ("base64 comment after",
+                         raw + b"# " + body + b"\n"),
+                        ("hex comment after",
+                         raw + b"# " + raw_bytes.hex().encode()
+                         + b"\n"),
+                        ("base64 comment before",
+                         b"# " + body + b"\n" + raw)):
+                    Path(path).write_bytes(carried)
+                    with self.assertRaises(Exception, msg=label):
+                        signing.sign(b"msg", key_path=path)
+                    with self.assertRaises(Exception, msg=label):
+                        signing.sign(b"msg", key_path=path,
+                                     allow_unencrypted=True)
+
+
+    def test_r7_16_header_line_inside_block_and_equivalents_refused(self):
+        # Reviewer break (round 4): a PEM header line INSIDE the
+        # single block -- "Comment: <base64 of the plain key>"
+        # plus the blank line PEM headers require -- signed in
+        # production while exposing the plain key.  Equivalent
+        # carriers measured signing before the fix, each named:
+        # several header lines splitting the plain key,
+        # whitespace inserted in the base64 body lines, mixed
+        # LF/CRLF line endings, blank-line counts around the
+        # block, and variable base64 re-wrapping.  The loader now
+        # accepts only the canonical block (no headers, 64-column
+        # base64, uniform endings, one final newline, nothing
+        # else); every carrier refuses in production and dev
+        # alike, while the canonical block and its uniform-CRLF
+        # form still sign.  Mutation: removing the canonical
+        # check signs the header cases here.
+        sys.path.insert(0, ROOT)
+        from training import signing
+        from cryptography.hazmat.primitives import serialization
+
+        env = {k: v for k, v in os.environ.items()
+               if k not in (signing.ENV_KEY_PASSPHRASE,
+                            signing.ENV_DEV_MODE)}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key.pem")
+            signing.generate_key(path, passphrase="audit25-test-pass")
+            env_secret = dict(env)
+            env_secret[signing.ENV_KEY_PASSPHRASE] = \
+                "audit25-test-pass"
+            with mock.patch.dict(os.environ, env_secret,
+                                 clear=True):
+                raw = Path(path).read_bytes()
+                key = serialization.load_pem_private_key(
+                    raw, password=b"audit25-test-pass")
+                plain = key.private_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PrivateFormat.PKCS8,
+                    serialization.NoEncryption())
+                plain_body = b"".join(plain.splitlines()[1:-1])
+                lines = raw.splitlines()
+                begin, body_lines, end = \
+                    lines[0], lines[1:-1], lines[-1]
+
+                def join(parts):
+                    return b"\n".join(parts) + b"\n"
+
+                half = len(plain_body) // 2
+                whitespace_body = [
+                    line[:1] + (b" " if i % 2 else b"\t")
+                    + line[1:]
+                    for i, line in enumerate(body_lines)]
+                mixed = b"".join(
+                    line + (b"\r\n" if i % 2 else b"\n")
+                    for i, line in enumerate(lines))
+                joined_body = b"".join(body_lines)
+                rewrapped = [joined_body[i:i + 17] for i in
+                             range(0, len(joined_body), 17)]
+                # Legitimate canonical forms still sign.
+                for label, legit in (
+                        ("canonical", raw),
+                        ("uniform CRLF",
+                         raw.replace(b"\n", b"\r\n"))):
+                    Path(path).write_bytes(legit)
+                    result = signing.sign(b"msg", key_path=path)
+                    self.assertEqual(
+                        len(result["signature_hex"]), 128, label)
+                for label, carried in (
+                        ("header_line_inside_block_carrying_"
+                         "plain_key",
+                         join([begin,
+                               b"Comment: " + plain_body, b""]
+                              + body_lines + [end])),
+                        ("multiple_header_lines_inside_block_"
+                         "splitting_plain_key",
+                         join([begin,
+                               b"Comment: " + plain_body[:half],
+                               b"X-Info: " + plain_body[half:],
+                               b""] + body_lines + [end])),
+                        ("whitespace_inserted_in_base64_"
+                         "body_lines",
+                         join([begin] + whitespace_body + [end])),
+                        ("mixed_line_endings", mixed),
+                        ("blank_line_count_around_block",
+                         b"\n" * 8 + raw + b"\n" * 8),
+                        ("variable_base64_rewrapping",
+                         join([begin] + rewrapped + [end]))):
+                    Path(path).write_bytes(carried)
+                    with self.assertRaises(Exception, msg=label):
+                        signing.sign(b"msg", key_path=path)
+                    with self.assertRaises(Exception, msg=label):
+                        signing.sign(b"msg", key_path=path,
+                                     allow_unencrypted=True)
+
+
 class TestAdapterSecretEnvPop(unittest.TestCase):
     def test_pop_adapter_env_removes_secret_from_environ(self):
         from uaoxxx.cli import pop_adapter_env

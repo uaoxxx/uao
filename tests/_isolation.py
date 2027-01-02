@@ -27,7 +27,8 @@ import os
 import shutil
 import tempfile
 
-_KEYS = ("XDG_CONFIG_HOME", "XDG_STATE_HOME",
+_KEYS = ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "UAOXXX_DEV_MODE",
+         "UAOXXX_TRAINING_KEY_PASSPHRASE",
          "UAOXXX_ANCHOR_KEY_FILE", "UAOXXX_STATE_PATH",
          "UAOXXX_DEPLOYMENT_ID", "UAOXXX_HWM_MIGRATE",
          "UAOXXX_ANCHOR_MIGRATE_UNSIGNED", "UAOXXX_KERNEL_LOCK",
@@ -43,7 +44,12 @@ def setUpModule():
     _tmp = tempfile.mkdtemp(prefix="uaoxxx-test-home-")
     os.environ["XDG_CONFIG_HOME"] = os.path.join(_tmp, "config")
     os.environ["XDG_STATE_HOME"] = os.path.join(_tmp, "state")
-    for key in _KEYS[2:]:
+    # R7-16: the suite is development mode -- throwaway fixture
+    # keys are unencrypted.  Production absence of the secret is
+    # fatal; the R7-16 regression test clears this explicitly.
+    os.environ["UAOXXX_DEV_MODE"] = "1"
+    os.environ.pop("UAOXXX_TRAINING_KEY_PASSPHRASE", None)
+    for key in _KEYS[4:]:
         os.environ.pop(key, None)
 
 

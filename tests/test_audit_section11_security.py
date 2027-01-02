@@ -204,9 +204,12 @@ class TestR710FinancialSchema(unittest.TestCase):
     makes the non-English/respelled cases execute again.
     """
 
-    def _submit_pay(self, params):
+    def _submit_pay(self, params, currency_rates=None):
         from test_kernel import approve_signed, signed
         k, key, alice, bob, auth = make_kernel()
+        if currency_rates is not None:
+            k.policy.operation_schemas["pay"][
+                "currency_rates"] = currency_rates
         e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", params,
                    5.0, "R3")
         ap = approve_signed(k, e, alice, bob)
@@ -227,9 +230,57 @@ class TestR710FinancialSchema(unittest.TestCase):
             self.assertEqual(r.status, "denied", (params, r.reason))
 
     def test_r7_10_declared_amount_within_budget_executes(self):
+        # Currency priced by the operator schema (SAR = 1 budget
+        # unit here): 50 priced units inside the 1000 budget.
         r = self._submit_pay({"amount": 50, "currency": "SAR",
-                              "reference": "invoice-1"})
+                              "reference": "invoice-1"},
+                             currency_rates={"SAR": 1.0})
         self.assertEqual(r.status, "executed", r.reason)
+
+    def test_r7_10_unpriced_currency_refused(self):
+        # No schema rate: the amount cannot be charged against
+        # the budget, however small it looks.  Mutation: pricing
+        # every currency 1:1 executes this.
+        r = self._submit_pay({"amount": 50, "currency": "KWD"})
+        self.assertEqual(r.status, "denied", r.reason)
+        self.assertIn("not priced", r.reason)
+
+    def test_r7_10_priced_currency_over_budget_denied(self):
+        # 50 units at an operator rate of 100 budget units each
+        # is 5000 against a 1000 budget.
+        r = self._submit_pay({"amount": 50, "currency": "KWD"},
+                             currency_rates={"KWD": 100.0})
+        self.assertEqual(r.status, "denied", r.reason)
+
+    def test_r7_10_unclassified_new_operation_refused(self):
+        # A new operation outside the built-in financial set,
+        # with floor+cost onboarded but no classification, is
+        # refused -- never priced as non-financial by default.
+        # Mutation: dropping the classification check allows it.
+        policy = PolicyEngine(
+            known_operations={"wire"},
+            operation_min_risk={"wire": "R3"},
+            operation_min_cost={"wire": 10.0})
+        alice = Principal("alice", "agent", "human-alice")
+        auth = Authority("a1", "alice", frozenset({"wire"}),
+                         frozenset({"r1"}), time.time() + 3600,
+                         1000.0, 3, 100, risk_ceiling="R3")
+        e = Effect(uuid.uuid4().hex, "wire", "alice", "r1",
+                   {"amount": 999999}, 1.0, "R3")
+        decision = policy.evaluate(alice, auth, e)
+        self.assertFalse(decision.allowed)
+        self.assertIn("unclassified", decision.reason)
+        # Declared non-financial by the operator: policy passes
+        # (that declaration is the named operator residual).
+        policy.non_financial_operations = frozenset({"wire"})
+        small = Effect(uuid.uuid4().hex, "wire", "alice", "r1",
+                       {}, 1.0, "R3")
+        self.assertTrue(policy.evaluate(alice, auth, small).allowed)
+
+    def test_r7_10_overlong_string_field_refused(self):
+        r = self._submit_pay({"amount": 1,
+                              "description": "x" * 300})
+        self.assertEqual(r.status, "denied", r.reason)
 
     def test_r7_10_financial_op_without_schema_amount_refused(self):
         policy = PolicyEngine(

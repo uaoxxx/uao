@@ -6,9 +6,11 @@ is denied at OS level, not merely by the in-process egress_guard
 (shell.py), which remains as a second layer inside the child:
 
 * a fresh user+network namespace (empty: no route anywhere), and
-* a seccomp filter denying connect/bind/listen/accept/sendto/
-  sendmsg, IP socket creation, setns/ptrace/process_vm_*/mount/
-  io_uring and friends.
+* a seccomp filter denying connect/bind/listen/accept,
+  sendto with a destination address, sendmsg/sendmmsg, IP
+  socket creation, setns/ptrace/process_vm_*/mount/io_uring
+  and friends (enforcement measured by regression test, not
+  merely installation).
 
 Either mechanism alone denies IP egress; both are applied when
 available.  If neither can be applied, dispatch refuses
@@ -32,12 +34,24 @@ never kernel state or other adapters' secrets.  Custom adapter
 classes (operator-registered code that cannot be reconstructed
 from a serialisable config) run in a forked child per dispatch
 with the same OS isolation, closed inherited fds and cleared
-environment; declared residual at full size: a fork child starts
-as a copy of kernel memory, so custom adapter code could read
-that copy and encode what it finds into its result.  That channel
-does not exist for builtin adapters.  Operators who register
-custom adapters accept that residual, or wrap them as builtin
-configurations.
+environment; declared residual
+R7-12-RESIDUAL-CUSTOM-ADAPTER-FORK-MEMORY at full size: a fork
+child starts as a copy of kernel memory, so custom adapter code
+could read that copy and encode what it finds into its result.
+That channel does not exist for builtin adapters.  Operators who
+register custom adapters accept that residual, or wrap them as
+builtin configurations.
+
+Declared residual R7-11-RESIDUAL-SAME-UID-LOCAL-ACCESS at full
+size: the child runs as the same uid as the kernel.  Network
+namespaces and the seccomp deny list deny socket egress (IP and
+local socket services alike, measured zero bytes), but they are
+not a filesystem, process-execution or uid boundary: same-uid
+local filesystem objects and local services reachable through
+them are not isolated from adapter code, and neither are files
+the uid can read.  Closing that needs a separate uid / mount
+namespace / sandbox the operator provisions; it is not claimed
+here.
 
 Results cross back as length-prefixed JSON frames.  A child that
 crashes, hangs past the dispatch timeout, or answers garbage is
@@ -82,6 +96,7 @@ _SYSCALLS = {
     "x86_64": {
         "socket": 41, "connect": 42, "accept": 43, "sendto": 44,
         "sendmsg": 46, "bind": 49, "listen": 50, "accept4": 288,
+        "sendmmsg": 307, "recvmmsg": 299,
         "ptrace": 101, "mount": 165, "umount2": 166,
         "pivot_root": 155, "setns": 308, "unshare": 272,
         "process_vm_readv": 310, "process_vm_writev": 311,
@@ -93,6 +108,7 @@ _SYSCALLS = {
     "aarch64": {
         "socket": 198, "connect": 203, "accept": 202, "sendto": 206,
         "sendmsg": 211, "bind": 200, "listen": 201, "accept4": 242,
+        "sendmmsg": 269, "recvmmsg": 243,
         "ptrace": 117, "mount": 40, "umount2": 39,
         "pivot_root": 41, "setns": 268, "unshare": 97,
         "process_vm_readv": 270, "process_vm_writev": 271,
@@ -128,22 +144,58 @@ def _install_seccomp() -> bool:
     def ins(code, jt, jf, k):
         return struct.pack("HBBI", code, jt, jf, k)
 
-    deny = [nr for name, nr in table.items() if name != "socket"]
+    deny = [nr for name, nr in table.items()
+            if name not in ("socket", "sendto")]
+    # Jump offsets are relative to the NEXT instruction.  The
+    # layout is indexed explicitly because an off-by-one here
+    # once sent every non-socket syscall to ALLOW, leaving the
+    # deny list unenforced while the filter installed cleanly
+    # (R7-11 reviewer measurement); the regression test measures
+    # enforcement, not installation.
+    #   0 LD arch           9 RET allow
+    #   1 JEQ arch ->3     10 LD nr
+    #   2 RET errno        11 JEQ sendto, else ->18
+    #   3 LD nr            12 LD args[4] low (dest_addr)
+    #   4 JEQ socket,      13 JEQ 0, else ->16
+    #     else ->10        14 LD args[4] high
+    #   5 LD args[0]       15 JEQ 0 ->17, else ->16
+    #   6 JEQ AF_UNIX ->9  16 RET errno
+    #   7 JEQ AF_NETLINK   17 RET allow
+    #     ->9              18 LD nr, then deny pairs, then allow
+    #   8 RET errno
+    # sendto is special: the control socketpair's send() is a
+    # sendto with dest_addr=NULL (already-connected socket) and
+    # must keep working, while sendto WITH an address is an
+    # implicit connect to that address and is denied.  The
+    # pointer value itself is checked, never dereferenced, so
+    # there is no TOCTOU on its contents.
     prog = []
     # arch check: mismatch -> errno (fail closed for this layer;
     # the namespace layer is unaffected)
-    prog.append(ins(BPF_LD_W_ABS, 0, 0, 4))
-    prog.append(ins(BPF_JMP_JEQ_K, 1, 0, _AUDIT_ARCH[machine]))
-    prog.append(ins(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO))
-    prog.append(ins(BPF_LD_W_ABS, 0, 0, 0))  # nr
-    # socket(domain, ...): only allowed domains pass
-    prog.append(ins(BPF_JMP_JEQ_K, 0, 4, table["socket"]))
-    prog.append(ins(BPF_LD_W_ABS, 0, 0, 16))  # args[0] low
-    for domain in _ALLOWED_SOCKET_DOMAINS:
-        prog.append(ins(BPF_JMP_JEQ_K, 1, 0, domain))
-    prog.append(ins(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO))
-    prog.append(ins(BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW))
-    prog.append(ins(BPF_LD_W_ABS, 0, 0, 0))  # nr again
+    prog.append(ins(BPF_LD_W_ABS, 0, 0, 4))                    # 0
+    prog.append(ins(BPF_JMP_JEQ_K, 1, 0,
+                    _AUDIT_ARCH[machine]))                     # 1
+    prog.append(ins(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO))       # 2
+    prog.append(ins(BPF_LD_W_ABS, 0, 0, 0))  # nr              # 3
+    # socket(domain, ...): only allowed domains pass; every
+    # other syscall falls through to the sendto check at 10.
+    prog.append(ins(BPF_JMP_JEQ_K, 0, 5, table["socket"]))     # 4
+    prog.append(ins(BPF_LD_W_ABS, 0, 0, 16))  # args[0] low    # 5
+    prog.append(ins(BPF_JMP_JEQ_K, 2, 0,
+                    _ALLOWED_SOCKET_DOMAINS[0]))               # 6
+    prog.append(ins(BPF_JMP_JEQ_K, 1, 0,
+                    _ALLOWED_SOCKET_DOMAINS[1]))               # 7
+    prog.append(ins(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO))       # 8
+    prog.append(ins(BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW))       # 9
+    prog.append(ins(BPF_LD_W_ABS, 0, 0, 0))  # nr again        # 10
+    prog.append(ins(BPF_JMP_JEQ_K, 0, 6, table["sendto"]))     # 11
+    prog.append(ins(BPF_LD_W_ABS, 0, 0, 48))  # args[4] low    # 12
+    prog.append(ins(BPF_JMP_JEQ_K, 0, 2, 0))                   # 13
+    prog.append(ins(BPF_LD_W_ABS, 0, 0, 52))  # args[4] high   # 14
+    prog.append(ins(BPF_JMP_JEQ_K, 1, 0, 0))                   # 15
+    prog.append(ins(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO))       # 16
+    prog.append(ins(BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW))       # 17
+    prog.append(ins(BPF_LD_W_ABS, 0, 0, 0))  # nr again        # 18
     for nr in deny:
         prog.append(ins(BPF_JMP_JEQ_K, 0, 1, nr))
         prog.append(ins(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO))

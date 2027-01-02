@@ -75,15 +75,49 @@ OPERATION_MIN_COST: dict[str, float] = {
 # The legacy monetary-key pricing below remains only as an
 # additional lower bound for non-financial operations; it is no
 # longer the mechanism that bounds a financial operation.
+#
+# Classification is part of registration (R7-10): every operation
+# is either financial (schema with a declared amount field) or
+# explicitly declared non-financial.  An operation in neither set
+# -- e.g. a newly onboarded money-moving operation outside the
+# built-in financial set -- is refused, never silently treated as
+# non-financial.  Declared residual
+# R7-10-RESIDUAL-OPERATOR-CLASSIFICATION: the kernel cannot tell
+# a money-moving operation from any other new operation; an
+# operator who classifies one as non-financial takes that
+# declaration on themselves, at full size.
+#
+# Currency is priced, not decorative (R7-10): a currency field
+# must name a currency the schema prices into budget units
+# (``currency_rates``: currency -> budget units per currency
+# unit, operator-configured; empty by default).  An unpriced or
+# malformed currency refuses the effect -- amount=1000 in a
+# high-value currency is not charged as 1000 budget units.  No
+# currency field means the amount is already in budget units.
+#
+# Declared residual R7-10-RESIDUAL-ENCODED-STRING-VALUE, at full
+# size: allowed string fields (reference/description and target
+# identifiers) can encode arbitrary value for a downstream system
+# that chooses to interpret them that way; the kernel cannot
+# distinguish an opaque reference from an encoded amount.  The
+# adapter contract is to move exactly the declared amount and
+# treat strings as opaque; a downstream system that derives value
+# from them is outside this bound.  String length/control bounds
+# below limit the channel, they do not close it.
 FINANCIAL_OPERATIONS = frozenset({"pay", "transfer"})
+NON_FINANCIAL_OPERATIONS = frozenset(
+    set(OPERATION_MIN_RISK) - set(FINANCIAL_OPERATIONS))
 _FINANCIAL_ALLOWED_FIELDS = frozenset({
     "amount", "currency", "reference", "description",
     "target", "recipient", "destination", "account", "iban",
     "payee", "beneficiary", "receiver", "wallet", "address"})
 OPERATION_PARAMETER_SCHEMAS: dict[str, dict] = {
     op: {"amount_field": "amount",
-         "allowed_fields": _FINANCIAL_ALLOWED_FIELDS}
+         "allowed_fields": _FINANCIAL_ALLOWED_FIELDS,
+         "currency_field": "currency",
+         "currency_rates": {}}
     for op in FINANCIAL_OPERATIONS}
+_MAX_FINANCIAL_STRING = 256
 
 
 def financial_schema_violation(operation: str, parameters,
@@ -128,7 +162,33 @@ def financial_schema_violation(operation: str, parameters,
                 return (f"declared amount field {amount_field!r} "
                         "must be finite and >= 0 (fail closed, "
                         "R7-10)")
-        elif isinstance(value, bool) or isinstance(value, str):
+        elif isinstance(value, bool):
+            continue
+        elif isinstance(value, str):
+            if len(value) > _MAX_FINANCIAL_STRING or any(
+                    ord(c) < 0x20 or ord(c) == 0x7f
+                    for c in value):
+                return (f"declared field {key!r} exceeds the "
+                        "string bound for financial parameters "
+                        "(fail closed, R7-10)")
+            if key == schema.get("currency_field", "currency"):
+                rates = schema.get("currency_rates") or {}
+                if value not in rates:
+                    return (f"currency {value!r} is not priced "
+                            "in the schema currency_rates; an "
+                            "unpriced currency cannot be charged "
+                            "against the budget (fail closed, "
+                            "R7-10)")
+                try:
+                    require_finite(rates[value], "currency rate",
+                                   minimum=0.0)
+                except ValidationError:
+                    return (f"currency {value!r} has a malformed "
+                            "schema rate (fail closed, R7-10)")
+                if rates[value] <= 0:
+                    return (f"currency {value!r} has a "
+                            "non-positive schema rate (fail "
+                            "closed, R7-10)")
             continue
         else:
             return (f"declared field {key!r} must be a string/bool; "
@@ -154,7 +214,24 @@ def declared_amount(operation: str, parameters,
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     try:
-        return require_finite(value, "declared amount", minimum=0.0)
+        amount = require_finite(value, "declared amount",
+                                minimum=0.0)
+    except ValidationError:
+        return None
+    currency = parameters.get(schema.get("currency_field",
+                                         "currency"))
+    if currency is None:
+        return amount  # already in budget units
+    rates = schema.get("currency_rates") or {}
+    rate = rates.get(currency) if isinstance(currency, str) \
+        else None
+    if isinstance(rate, bool) or \
+            not isinstance(rate, (int, float)) or rate <= 0:
+        return None  # unpriced currency: violation check refuses
+    try:
+        return require_finite(amount * rate,
+                              "declared amount in budget units",
+                              minimum=0.0)
     except ValidationError:
         return None
 
@@ -441,9 +518,17 @@ class PolicyEngine:
     # financial operation without a schema amount field makes
     # every such effect refuse (fail closed).
     financial_operations: frozenset = FINANCIAL_OPERATIONS
+    # R7-10: explicit non-financial classification.  An operation
+    # in neither set is unclassified and refused in evaluate();
+    # onboarding a new operation means declaring it here or as
+    # financial with a schema amount field.
+    non_financial_operations: frozenset = NON_FINANCIAL_OPERATIONS
     operation_schemas: dict[str, dict] = field(
         default_factory=lambda: {
-            op: dict(schema) for op, schema in
+            op: {**schema,
+                 "currency_rates": dict(
+                     schema.get("currency_rates") or {})}
+            for op, schema in
             OPERATION_PARAMETER_SCHEMAS.items()})
     # Active tighten records synced by the gateway: list of dicts with
     # optional "operation", "min_risk", "require_approval" (K-17).
@@ -549,6 +634,20 @@ class PolicyEngine:
         if eff_risk is None:
             return PolicyDecision(
                 False, "operation has no kernel risk floor (fail closed)")
+        # R7-10: classification first -- an operation declared
+        # neither financial nor non-financial (e.g. a new
+        # money-moving operation outside the built-in set) is
+        # refused, never priced as non-financial by default.
+        if effect.operation not in self.financial_operations and \
+                effect.operation not in \
+                self.non_financial_operations:
+            return PolicyDecision(
+                False,
+                f"operation {effect.operation!r} is unclassified: "
+                "declare it financial with a schema amount field "
+                "or explicitly non-financial (fail closed, "
+                "R7-10)",
+                effective_risk=eff_risk)
         # R7-10: financial schema first -- no declared amount
         # field in the schema, no amount carried, or any
         # undeclared/numeric/nested field refuses the effect

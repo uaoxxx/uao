@@ -192,17 +192,31 @@ class SignedSubmitter:
         return {"status": "denied", "reason": why, "effect_id": effect_id,
                 "output": None}
 
-    def _consume_nonce(self, principal_id: str, nonce: str, now: float) -> bool:
-        """True if fresh (and now consumed), False if replay/capacity."""
+    def _consume_nonce(self, principal_id: str, nonce: str,
+                       now: float,
+                       issued_at: float | None = None) -> bool:
+        """True if fresh (and now consumed), False if replay/capacity.
+
+        R7-15: the nonce is retained until issued_at +
+        freshness_window + margin -- the last instant the signed
+        request is still fresh.  A future-dated request
+        (issued_at up to now+300s) therefore stays consumed for
+        up to ~660s, in memory and in the durable table alike;
+        evicting 300s after consumption made it replayable
+        while still fresh (no durable store needed)."""
+        retain_until = (now if issued_at is None
+                        else float(issued_at)) \
+            + self.freshness_window + 60.0
         with self._lock:
             # F-34: prune only the expired prefix (insertion order
             # is consumption order); the old rebuild was O(n) on
-            # every request once past half capacity.
-            cutoff = now - self.freshness_window
+            # every request once past half capacity.  Values are
+            # retain_until instants; an out-of-order expiry only
+            # ever retains longer (fail safe).
             while self._seen_nonces:
-                (old_principal, _), seen_at = next(
+                (old_principal, _), retain = next(
                     iter(self._seen_nonces.items()))
-                if seen_at >= cutoff:
+                if retain >= now:
                     break
                 del self._seen_nonces[(old_principal, _)]
                 left = self._nonce_counts.get(old_principal, 1) - 1
@@ -227,14 +241,12 @@ class SignedSubmitter:
                 transport_nonce = f"ipc:{principal_id}:{nonce}"
                 if not store.consume_outcome_nonce(
                         transport_nonce, f"ipc:{principal_id}", "",
-                        now):
+                        now, retain_until=retain_until):
                     return False
-                # R7-15: age-based eviction of the durable table
-                # (retention past every replayable instant).
+                # R7-15: evict durable rows past their own
+                # retain_until only.
                 try:
-                    from .store import NONCE_RETENTION_SECONDS
-                    store.evict_outcome_nonces(
-                        now - NONCE_RETENTION_SECONDS)
+                    store.evict_outcome_nonces(now)
                 except Exception:
                     pass
                 # Stage 2 reviewer break: pin the consumed
@@ -251,11 +263,13 @@ class SignedSubmitter:
                     self.kernel.audit.append(
                         "ipc_nonce_consumed", principal_id,
                         {"outcome_nonce": transport_nonce,
+                         "outcome_nonce_retain_until":
+                             retain_until,
                          "transport": "signed_submit"})
                     self.kernel.persist_now()
                 except Exception:
                     return False
-            self._seen_nonces[key] = now
+            self._seen_nonces[key] = retain_until
             self._nonce_counts[principal_id] = \
                 self._nonce_counts.get(principal_id, 0) + 1
             return True
@@ -353,7 +367,8 @@ class SignedSubmitter:
         if effect_signature is not None and not isinstance(effect_signature, str):
             return self._deny(principal_id, "effect_signature must be a string", effect_id, authenticated=True)
         # I-02: consume the nonce before dispatch, exactly once.
-        if not self._consume_nonce(principal_id, nonce, now):
+        if not self._consume_nonce(principal_id, nonce, now,
+                                   issued_at=float(issued_at)):
             return self._deny(principal_id, "replayed nonce (request already consumed)",
                               effect_id, authenticated=True)
         # M-13: delegation chain over the transport.  The gateway
@@ -766,14 +781,19 @@ class KernelRPCServer:
                                    "frame (S-01)"}, nonce
         now = time.time()
         with self._nonce_lock:
+            # R7-15: values are retain_until (issued_at +
+            # freshness + margin), so a future-dated frame's
+            # nonce is not evicted while the frame is still
+            # fresh and replayable.
             self._seen_nonces = {
-                n: t for n, t in self._seen_nonces.items()
-                if now - t <= RPC_FRESHNESS_SECONDS}
+                n: until for n, until in
+                self._seen_nonces.items() if until >= now}
             if nonce in self._seen_nonces:
                 return 409, {"status": "denied",
                              "reason": "kernel RPC nonce replay "
                                        "refused (S-01)"}, nonce
-            self._seen_nonces[nonce] = now
+            self._seen_nonces[nonce] = float(issued_at) + \
+                RPC_FRESHNESS_SECONDS + 60.0
         from .errors import UaoxxxError
         try:
             code, result = self.handler(path, req)

@@ -123,20 +123,38 @@ def _load_key(key_path: str | None = None, allow_generation: bool = False,
     with open(path, "rb") as f:
         raw = f.read()
     secret = os.environ.get(ENV_KEY_PASSPHRASE)
-    if b"ENCRYPTED" not in raw[:64] and not secret and \
-            not _dev_mode(allow_unencrypted):
-        # R7-16: an existing unencrypted key is not silently
-        # usable in production; the owner re-encrypts/rotates
-        # it, or explicitly runs in development mode.
+    # R7-16: encryption is proven by an actual load attempt
+    # without a password, never by header text -- a misleading
+    # header in front of an unencrypted key once signed with no
+    # secret at all.  If the key loads passwordless it IS
+    # unencrypted, whatever its header claims, and outside
+    # development mode it refuses even when a secret happens to
+    # be set: the owner re-encrypts/rotates it, or explicitly
+    # runs in development mode.
+    try:
+        unencrypted_key = serialization.load_pem_private_key(
+            raw, password=None)
+    except (ValueError, TypeError):
+        unencrypted_key = None
+    if unencrypted_key is not None:
+        if not _dev_mode(allow_unencrypted):
+            raise RuntimeError(
+                f"training signing key at {path} is unencrypted "
+                f"(it loads without a password); refusing to "
+                f"sign outside development mode "
+                f"(allow_unencrypted=True or {ENV_DEV_MODE}=1); "
+                f"re-encrypt or rotate it and set "
+                f"{ENV_KEY_PASSPHRASE} (fail closed, R7-16)")
+        return unencrypted_key
+    if not secret:
         raise RuntimeError(
-            f"training signing key at {path} is unencrypted and "
-            f"no secret is set ({ENV_KEY_PASSPHRASE}); refusing "
-            f"to sign outside development mode "
-            f"(allow_unencrypted=True or {ENV_DEV_MODE}=1) "
-            f"(fail closed, R7-16)")
+            f"training signing key at {path} does not load "
+            f"without a password and no secret is set "
+            f"({ENV_KEY_PASSPHRASE}); refusing to sign "
+            f"(fail closed, R7-16/M-06)")
     try:
         return serialization.load_pem_private_key(
-            raw, password=secret.encode() if secret else None)
+            raw, password=secret.encode())
     except (ValueError, TypeError) as e:
         # Encrypted key + missing/wrong passphrase, or a corrupt
         # key: fail closed with the cause named, never sign.

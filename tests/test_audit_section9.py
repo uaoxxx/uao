@@ -330,6 +330,9 @@ class TestN05InboxMandatory(unittest.TestCase):
         k.policy.known_operations.add("archive")
         k.policy.operation_min_risk["archive"] = "R1"
         k.policy.operation_min_cost["archive"] = 1.0  # R6 H-01
+        # R7-10: onboarding declares the classification too.
+        k.policy.non_financial_operations = \
+            k.policy.non_financial_operations | {"archive"}
         k.shell.context = ContextPack(
             "company", "company", ["mock"], ["echo", "archive"])
         aauth = grant_authority(k, k._admin_key, "alice", ["archive"],

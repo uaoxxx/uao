@@ -71,18 +71,25 @@ from .errors import AuditError, StateLockedError
 
 _BUSY_TIMEOUT_MS = 30_000
 
-# R7-15: outcome/transport nonces guard signatures whose
-# issued_at freshness window is +/-300s (kernel.py, ipc.py).  A
-# nonce consumed at t can only be replayed while its signature
-# is fresh, i.e. until issued_at+300 <= t+600; retaining
-# consumed nonces for 660s therefore covers every replayable
-# instant, and older rows/entries are evicted instead of growing
-# without bound.  Grant/maturation nonces are NOT evicted: their
-# signatures carry an absolute expiry up to the grant TTL cap
-# and minting one requires an admin/approver signature, so their
-# count is bounded by signed grants, declared as such.
+# R7-15: a consumed nonce is retained for the whole validity
+# of the message it guards, per nonce (``retain_until``), never
+# for one fixed window.  Outcome/transport signatures carry an
+# issued_at freshness window of +/-300s (kernel.py, ipc.py): a
+# nonce consumed at t can only be replayed until
+# issued_at+300 <= t+600, so the default retention of 660s
+# covers every replayable instant for those.  An identity
+# ceremony nonce guards signatures valid until the ceremony
+# expires_at, up to 7 days out: it is retained until that
+# expiry (plus margin), so eviction at 660s can never make it
+# reusable inside its validity.  Rows/entries past their own
+# retain_until are evicted instead of growing without bound.
+# Grant/maturation nonces are NOT evicted: their signatures
+# carry an absolute expiry up to the grant TTL cap and minting
+# one requires an admin/approver signature, so their count is
+# bounded by signed grants, declared as such.
 NONCE_FRESHNESS_SECONDS = 300.0
 NONCE_RETENTION_SECONDS = 660.0
+NONCE_RETENTION_MARGIN_SECONDS = 60.0
 
 
 def _connect(path: str, read_only: bool = False) -> sqlite3.Connection:
@@ -394,7 +401,7 @@ class GatewayStateStore:
                 "consumed_outcome_nonces ("
                 "nonce TEXT PRIMARY KEY, subject TEXT NOT NULL, "
                 "signature_sha256 TEXT NOT NULL, "
-                "consumed_at REAL NOT NULL)",
+                "consumed_at REAL NOT NULL, retain_until REAL)",
                 "CREATE TABLE IF NOT EXISTS deployment_identity ("
                 "id INTEGER PRIMARY KEY CHECK (id = 1), "
                 "deployment_id TEXT NOT NULL, created_at REAL NOT NULL)",
@@ -421,6 +428,17 @@ class GatewayStateStore:
                 "record_id TEXT PRIMARY KEY, payload TEXT NOT NULL)",
             ):
                 self.conn.execute(ddl)
+            # R7-15 migration: per-nonce retain_until on stores
+            # created before it existed.  Legacy rows keep NULL
+            # and are treated as consumed_at + default retention
+            # (identity rows are re-seeded from their persisted
+            # ceremony proof at kernel boot).
+            cols = {r[1] for r in self.conn.execute(
+                "PRAGMA table_info(consumed_outcome_nonces)")}
+            if "retain_until" not in cols:
+                self.conn.execute(
+                    "ALTER TABLE consumed_outcome_nonces "
+                    "ADD COLUMN retain_until REAL")
 
     def _release_writer_lock(self) -> None:
         fd, self._writer_lock_fh = self._writer_lock_fh, None
@@ -668,11 +686,25 @@ class GatewayStateStore:
                 # H-01: signed outcome/evolution/shell operations
                 # record their consumed nonce in the chain, so
                 # deleting it from the table refuses boot.
-                # R7-15: only inside the retention window -- an
-                # older nonce's signature is stale by freshness
-                # and its row may legitimately be evicted.
-                if e.timestamp >= time.time() - \
-                        NONCE_RETENTION_SECONDS:
+                # R7-15: only while the guarded message is still
+                # valid -- past that its row may legitimately be
+                # evicted.  Freshness-window nonces: 660s from
+                # the chain entry.  Identity ceremony nonces:
+                # until the ceremony expiry recorded in the
+                # entry (legacy entries without it: the 7-day
+                # ceremony cap from the entry).
+                retain_until = d.get("outcome_nonce_retain_until")
+                if isinstance(retain_until, (int, float)) and \
+                        not isinstance(retain_until, bool):
+                    still_valid = time.time() <= retain_until
+                elif d["outcome_nonce"].startswith("identity:"):
+                    still_valid = e.timestamp >= time.time() - (
+                        7 * 24 * 3600
+                        + NONCE_RETENTION_MARGIN_SECONDS)
+                else:
+                    still_valid = e.timestamp >= time.time() - \
+                        NONCE_RETENTION_SECONDS
+                if still_valid:
                     exp_outcome_nonces.add(d["outcome_nonce"])
         with self._lock:
             def rows(table, cols):
@@ -776,21 +808,37 @@ class GatewayStateStore:
         return self._nonce_consumed("consumed_maturation_nonces", nonce)
 
     def consume_outcome_nonce(self, nonce: str, subject: str,
-                              signature_sha256: str, now: float) -> bool:
+                              signature_sha256: str, now: float,
+                              retain_until: float | None = None
+                              ) -> bool:
         """Atomically consume an outcome/transport nonce once (H-01).
 
         Flooding fresh nonces cannot make a consumed nonce
-        reusable inside its freshness window, in this process or
-        after restart; rows are evicted only past the retention
-        window (R7-15), when the signature is stale anyway."""
-        return self._consume_nonce("consumed_outcome_nonces", nonce,
-                                   subject, signature_sha256, now)
+        reusable inside its message validity, in this process or
+        after restart; rows are evicted only past their own
+        ``retain_until`` (R7-15: default now+660s for freshness-
+        window signatures; identity ceremony nonces pass their
+        ceremony expiry, up to 7 days)."""
+        if retain_until is None:
+            retain_until = now + NONCE_RETENTION_SECONDS
+        self._require_writer("consume nonce")
+        with self._lock:
+            try:
+                with _immediate_tx(self.conn):
+                    self.conn.execute(
+                        "INSERT INTO consumed_outcome_nonces "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (nonce, subject, signature_sha256, now,
+                         float(retain_until)))
+                return True
+            except sqlite3.IntegrityError:
+                return False
 
     def outcome_nonce_consumed(self, nonce: str) -> bool:
         return self._nonce_consumed("consumed_outcome_nonces", nonce)
 
     def consumed_outcome_nonces(self) -> dict[str, float]:
-        """nonce -> consumed_at (R7-15: age drives eviction)."""
+        """nonce -> consumed_at."""
         with self._lock:
             if not self._table_exists("consumed_outcome_nonces"):
                 return {}
@@ -798,18 +846,49 @@ class GatewayStateStore:
                 "SELECT nonce, consumed_at "
                 "FROM consumed_outcome_nonces")}
 
-    def evict_outcome_nonces(self, cutoff: float) -> int:
-        """R7-15: delete outcome/transport nonce rows consumed
-        before ``cutoff`` (outside the retention window; their
-        signatures are stale by freshness).  Returns row count."""
+    def consumed_outcome_nonce_retain_until(
+            self) -> dict[str, float]:
+        """nonce -> retain_until (legacy NULL rows derive it
+        from consumed_at + default retention)."""
+        with self._lock:
+            if not self._table_exists("consumed_outcome_nonces"):
+                return {}
+            cols = {r[1] for r in self.conn.execute(
+                "PRAGMA table_info(consumed_outcome_nonces)")}
+            if "retain_until" not in cols:
+                return {n: at + NONCE_RETENTION_SECONDS
+                        for n, at in
+                        self.consumed_outcome_nonces().items()}
+            return {r[0]: (r[1] if r[1] is not None
+                           else r[2] + NONCE_RETENTION_SECONDS)
+                    for r in self.conn.execute(
+                        "SELECT nonce, retain_until, consumed_at "
+                        "FROM consumed_outcome_nonces")}
+
+    def evict_outcome_nonces(self, now: float) -> int:
+        """R7-15: delete outcome/transport nonce rows whose own
+        retain_until is before ``now`` (their guarded message is
+        no longer valid).  A row retained for a 7-day ceremony
+        is never evicted by the 660s freshness default.
+        Returns row count."""
         self._require_writer("evict outcome nonces")
         with self._lock:
             if not self._table_exists("consumed_outcome_nonces"):
                 return 0
+            cols = {r[1] for r in self.conn.execute(
+                "PRAGMA table_info(consumed_outcome_nonces)")}
             with _immediate_tx(self.conn):
-                cur = self.conn.execute(
-                    "DELETE FROM consumed_outcome_nonces "
-                    "WHERE consumed_at < ?", (cutoff,))
+                if "retain_until" in cols:
+                    cur = self.conn.execute(
+                        "DELETE FROM consumed_outcome_nonces "
+                        "WHERE COALESCE(retain_until, "
+                        "consumed_at + ?) < ?",
+                        (NONCE_RETENTION_SECONDS, now))
+                else:
+                    cur = self.conn.execute(
+                        "DELETE FROM consumed_outcome_nonces "
+                        "WHERE consumed_at + ? < ?",
+                        (NONCE_RETENTION_SECONDS, now))
             return cur.rowcount
 
     # -- replay / usage reads -------------------------------------------

@@ -503,6 +503,39 @@ class TestR716SigningSecretFatal(unittest.TestCase):
                                   allow_unencrypted=True)
             self.assertEqual(len(result["signature_hex"]), 128)
 
+    def test_r7_16_misleading_header_unencrypted_refused(self):
+        # Encryption is proven by a passwordless load attempt,
+        # not header text: a misleading header in front of an
+        # unencrypted key refuses outside dev mode, with no
+        # secret and also with one set.  Mutation: the old
+        # header-text check signed in both cases.
+        sys.path.insert(0, ROOT)
+        from training import signing
+
+        env = {k: v for k, v in os.environ.items()
+               if k not in (signing.ENV_KEY_PASSPHRASE,
+                            signing.ENV_DEV_MODE)}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key.pem")
+            signing.generate_key(path, allow_unencrypted=True)
+            with open(path, "rb") as f:
+                raw = f.read()
+            with open(path, "wb") as f:
+                f.write(b"# ENCRYPTED\n" + raw)
+            with mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path)
+            env_secret = dict(env)
+            env_secret[signing.ENV_KEY_PASSPHRASE] = "x"
+            with mock.patch.dict(os.environ, env_secret,
+                                 clear=True):
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path)
+            # Dev mode still loads it (declared development).
+            result = signing.sign(b"msg", key_path=path,
+                                  allow_unencrypted=True)
+            self.assertEqual(len(result["signature_hex"]), 128)
+
 
 class TestAdapterSecretEnvPop(unittest.TestCase):
     def test_pop_adapter_env_removes_secret_from_environ(self):

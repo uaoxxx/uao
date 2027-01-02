@@ -351,8 +351,6 @@ class TestP06RegistryReadOnly(unittest.TestCase):
         self.assertEqual(r.status, "denied")
 
 
-class TestP07WeightsManifestProvenance(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
 # R5-1: isolate config/state (anchor key, high-water marks,

@@ -37,9 +37,6 @@ LEAK_WORDS = ("canonical_json", "IEEE-754", "surrogate",
 
 
 
-def assert_in(case, needle, haystack, msg=None):
-    if needle not in haystack:
-        case.fail(msg or f"expected text not found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 
 def assert_not_in(case, needle, haystack, msg=None):
@@ -141,12 +138,8 @@ class TestS04Frames(unittest.TestCase):
         assert_no_leak(self, result["reason"])
 
 
-class TestS02ExecBitRule(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
-class TestS01DocCorrection(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
 

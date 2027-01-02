@@ -47,17 +47,6 @@ def read(rel):
     return open(os.path.join(ROOT, rel), encoding="utf-8").read()
 
 
-def near(text, anchor, *needles, radius=400):
-    """True iff some occurrence of anchor has every needle in
-    its +-radius window.  Doc guards use this (negation/proximity)
-    instead of bare file-level existence, which a positive claim
-    elsewhere in the file would also satisfy (reviewer break)."""
-    for match in re.finditer(re.escape(anchor), text):
-        window = text[max(0, match.start() - radius):
-                      match.end() + radius]
-        if all(needle in window for needle in needles):
-            return True
-    return False
 
 
 def run_cli(argv, env=None):
@@ -216,8 +205,6 @@ class TestMeasurementHonesty(unittest.TestCase):
 
 
 
-class TestDisclosedUnwiredComponents(unittest.TestCase):
-    """M-02/M-03/I-05/I-06/I-20: open items disclosed as open."""
 
 
 

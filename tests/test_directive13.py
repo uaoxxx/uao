@@ -22,31 +22,12 @@ def read(rel):
     return open(os.path.join(ROOT, rel), encoding="utf-8").read()
 
 
-def extract_m0_step(kit):
-    lines = kit.splitlines()
-    start = next(i for i, ln in enumerate(lines)
-                 if "M0 UNMET - expected failure" in ln)
-    run = next(i for i in range(start, len(lines))
-               if lines[i].strip() == "run: |")
-    script = []
-    for ln in lines[run + 1:]:
-        if ln.startswith("          "):
-            script.append(ln[10:])
-        elif ln.strip() == "":
-            script.append("")
-        else:
-            break
-    return "\n".join(script) + "\n"
 
 
 
 
 
 
-class TestU5Round13Classification(unittest.TestCase):
-    """U-5: S-1/S-2/S-5/S-6/S-8 classified by live criteria
-    (kits never count as live completion), T-1..T-7 No-Go,
-    and the round-13 table names U-1..U-5 with gates."""
 
 
 

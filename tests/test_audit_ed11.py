@@ -47,20 +47,12 @@ class TestW05Stage4Token(unittest.TestCase):
         assert_in(self, "secrets.token_urlsafe", src)
 
 
-class TestW06GatesTail(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
-class TestW01WorkflowPushed(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
-class TestW04PublishedHead(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
-class TestW02LockCoverageLimit(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
 class TestM03AnchorProofField(unittest.TestCase):

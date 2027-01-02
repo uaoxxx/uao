@@ -18,7 +18,8 @@ What it actually verifies:
    the semantic invariants (delegation attenuation, SoD by
    human_identity_id, kernel hash equality, learning approver SoD).
 4. metrics-manifest.json + dependencies-dag.json: DAG acyclic and
-   phase-monotonic; metrics manifest non-empty (naming in GATES is uao-map).
+   phase-monotonic; every metric carries target/warning/failure/unit
+   (naming in GATES is uao-map).
 5. M1 outputs for the four contracts exported from objects
    REGISTERED in a real (development-mode) kernel in this run,
    with contract-body Ed25519 signatures the exporter verifies
@@ -193,8 +194,24 @@ def main():
     manifest = json.loads(
         (CONTRACTS / "schemas" / "metrics-manifest.json").read_text())
     # R7-04: metric naming in docs/GATES.md is uao-map's
-    # concern; this script checks contracts only.
-    check(bool(manifest["metrics"]), "metrics manifest non-empty")
+    # concern; this script checks the pinned manifest itself:
+    # every metric must carry a target, a warning threshold, a
+    # failure threshold and a unit, all non-empty strings, so a
+    # metric stripped of its failure condition fails here (the
+    # former non-empty check passed that weakening).
+    metrics = manifest.get("metrics", {})
+    bad_metrics = sorted(
+        name for name, spec in metrics.items()
+        if not isinstance(spec, dict)
+        or set(spec) != {"target", "warning", "failure", "unit"}
+        or not all(isinstance(v, str) and v.strip()
+                   for v in spec.values()))
+    check(bool(metrics) and not bad_metrics,
+          f"metrics manifest: {len(metrics)} metrics each with "
+          f"target/warning/failure/unit (bad={bad_metrics})")
+    check(isinstance(manifest.get("manifest_version"), str)
+          and bool(manifest["manifest_version"].strip()),
+          "metrics manifest_version declared")
 
     # 5. M1 outputs exported from objects REGISTERED in a real
     # kernel (stage 4 S-03): genesis admin + enrolled humans/agent,
@@ -366,9 +383,29 @@ def main():
         check(not errs,
               f"registered-object M1 output passes {name} {errs or ''}")
 
-    check(set(OUTSIDE_M1_CONTRACTS) ==
-          {"learning-record", "shell-mutation"},
-          "learning-record/shell-mutation outside M1 (code declaration)")
+    # Outside-M1 is checked against the code surface, not only
+    # the declaration constant: both contracts keep pinned
+    # schemas and fixtures, the contracts module exports no M1
+    # exporter for either, and the four M1 exporters exist.  A
+    # future exporter for an outside-M1 contract (or a deleted
+    # schema) fails here instead of silently widening M1.
+    import uaoxxx.contracts as _contracts
+    outside_ok = (
+        set(OUTSIDE_M1_CONTRACTS) ==
+        {"learning-record", "shell-mutation"}
+        and all((CONTRACTS / "schemas" /
+                 f"{name}.schema.json").is_file()
+                for name in OUTSIDE_M1_CONTRACTS)
+        and not hasattr(_contracts, "export_learning_record")
+        and not hasattr(_contracts, "export_shell_mutation")
+        and all(hasattr(_contracts, f"export_{name}")
+                for name in ("actor_identity",
+                             "capability_manifest",
+                             "delegation_token",
+                             "unknown_outcome_receipt")))
+    check(outside_ok,
+          "learning-record/shell-mutation outside M1 "
+          "(pinned schemas, no M1 exporter in code)")
 
     print(f"\n=== verify_roadmap: {passed} passed, "
           f"{len(failures)} failed ===")

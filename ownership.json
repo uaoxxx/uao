@@ -12,7 +12,7 @@
     {
       "path": "DELIVERY.md",
       "owner": "uao-doc",
-      "sha256": "42ccfe5eb0e8af97c8bcf8df063693b6be82200093ff83b71e8caff8acdba238",
+      "sha256": "52693eb87d2d20b2ceea84247dea70260c92450b2ba9b2e7182184f6f7e19044",
       "owner_path": "project/DELIVERY.md"
     },
     {
@@ -24,25 +24,25 @@
     {
       "path": "METRICS.md",
       "owner": "uao-doc",
-      "sha256": "7ca6baf4d4ca4c5ea48fde731f6e028cf7be228a7d3376696a8c9c215d16095a",
+      "sha256": "f3681c5ec470302eea5e6adb6f136803e76e7157527583f5c27a352529e8a5b3",
       "owner_path": "project/METRICS.md"
     },
     {
       "path": "PROGRESS.md",
       "owner": "uao-doc",
-      "sha256": "999dd45e48ac668492369ab18edbe2bb08369cc8577ff893ed2687e3ffd2cf42",
+      "sha256": "33f8c515580d817d1a5cea62e89ba4f2bfd823c231615a71e4d9fea27a1cb0bb",
       "owner_path": "project/PROGRESS.md"
     },
     {
       "path": "SECURITY.md",
       "owner": "uao-doc",
-      "sha256": "b17e6d383b4f2bf7b69c1cd626e89b912d67b7fdf60a37e70696d83d5e97a0b5",
+      "sha256": "f56badbdf095398560c1e2d05a8f05082477f820f148bfb0d8e215841cb13dd5",
       "owner_path": "project/SECURITY.md"
     },
     {
       "path": "STATUS.md",
       "owner": "uao-doc",
-      "sha256": "8ebe6f9a3ae753b5b5dc9acf85ead45441a1a75816448b6b837b13bf521e374d",
+      "sha256": "27dfee3cf419a76fc19c6f0d91949453ad645af261d91cba48c598ea2d37fc4f",
       "owner_path": "project/STATUS.md"
     },
     {
@@ -60,7 +60,7 @@
     {
       "path": "docs/AUDIT_REMEDIATION.md",
       "owner": "uao-doc",
-      "sha256": "3054d4b03e05aa52dc50b683cb6f54d0989e506585b75374c55b7ae0bf06d2af",
+      "sha256": "6677c61f2bbc6daf08ed858a2727f0e5370acea75932dc4319f6a1dbd0d3a74b",
       "owner_path": "project/docs/AUDIT_REMEDIATION.md"
     },
     {
@@ -72,7 +72,7 @@
     {
       "path": "docs/CONTRADICTIONS.md",
       "owner": "uao-doc",
-      "sha256": "d2bbfc6b0929897744bbafcaaca3574a95579581eaf9b449b05963c7da7f0235",
+      "sha256": "cde40c6b15d51e802e1c4224ad22fd2b98cf1d6c199ba08380069c7c218897e5",
       "owner_path": "project/docs/CONTRADICTIONS.md"
     },
     {
@@ -108,13 +108,13 @@
     {
       "path": "docs/OWNER_GITHUB_STEPS.md",
       "owner": "uao-doc",
-      "sha256": "77b4989869c9b221aa4a8adf443946ea78122bcab495a5922ef9f2ea9c99cc68",
+      "sha256": "e427e7c893f64b89c5e2a0776de7c480b081d90470b19863454f85e8ed991db4",
       "owner_path": "project/docs/OWNER_GITHUB_STEPS.md"
     },
     {
       "path": "docs/REPO_SPLIT_PLAN.md",
       "owner": "uao-doc",
-      "sha256": "ed3b3ced309afa117c86471a7acaad55268c216622ea589892aa4551e14c6038",
+      "sha256": "d6b0b07c59323ecfe436872e439a80d15b57308f4868224c1bea243b404b7536",
       "owner_path": "project/docs/REPO_SPLIT_PLAN.md",
       "modified_in_owner_pr": "one closing line appended: نُفّذ بـS-FINAL"
     },
@@ -127,7 +127,7 @@
     {
       "path": "docs/TEST_PROGRAM.md",
       "owner": "uao-doc",
-      "sha256": "6c607adb41582d3375801e38541e42e2391278e5ce56a62632957ee00751c290",
+      "sha256": "3337fdaabc27b684894f51e30812e3e4989b2c0162dc27a74d7881928ecd3c2b",
       "owner_path": "project/docs/TEST_PROGRAM.md"
     },
     {
@@ -253,25 +253,25 @@
     {
       "path": "docs/GATES.md",
       "owner": "uao-map",
-      "sha256": "d74060296ed98540ace4590ea1b4219345da6c874cc84e949e7c4dc4ab3f6d70",
+      "sha256": "a530c9fe07a05a4dd4d6434fc2531218ce57c10addfe9402600a9a654593c2eb",
       "owner_path": "project/docs/GATES.md"
     },
     {
       "path": "docs/M0_OWNER_SIGNOFF.md",
       "owner": "uao-map",
-      "sha256": "57f5f1c175025311e9bf7162fa71e39bae4f08a44654d3e1e490ede7204e793d",
+      "sha256": "e110b47364683d83a3afcb25a6ac244a426cd2c23879efa69c6d90142b909c8b",
       "owner_path": "project/docs/M0_OWNER_SIGNOFF.md"
     },
     {
       "path": "docs/M0_PACKAGE.md",
       "owner": "uao-map",
-      "sha256": "4c8d4923bb4742f1001d60084ce312137b8bd0d435cc1843fcfd4e0f5d9ab0f3",
+      "sha256": "0d7ecf38d808269daf0db7c610565494ba92545e5e2390800667e0ad4db9dac6",
       "owner_path": "project/docs/M0_PACKAGE.md"
     },
     {
       "path": "docs/ROADMAP.md",
       "owner": "uao-map",
-      "sha256": "e056eb33e3acd7c955f470895eae13806525ec67a6f7b860e7eedf98697edf7e",
+      "sha256": "14bb573bb44e68c676a6e1b277216ffae84299ba5e03618e404cc7de65449029",
       "owner_path": "project/docs/ROADMAP.md"
     },
     {
@@ -370,5 +370,6 @@
       "sha256": "ec5f2e9e151e0b110b6e74d58ae7e5cea2db8a9827e08d7941efd1b8a55bd5b7",
       "owner_path": "project/docs/AUDIT_HISTORY.md"
     }
-  ]
+  ],
+  "fingerprint_note": "sha256 = current owner bytes after Gate 3/6 deliberate edits (2027-01-02); a renamed copy of current owner bytes is caught without ext/. Copies of pre-edit split-source bytes are no longer fingerprint-matched (declared limit)."
 }

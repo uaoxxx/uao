@@ -270,11 +270,6 @@ class TestY2CiAnnouncement(unittest.TestCase):
             self.assertTrue(problems, (name, problems))
 
 
-class TestY3Round17Classification(unittest.TestCase):
-    """Y-3: the round-17 section names Y-1..Y-5, S
-    items stay owner gates measured live, T-1..T-7
-    No-Go, and no affirmative completion claim is made
-    for the new local head (no CI on it yet)."""
 
 
 

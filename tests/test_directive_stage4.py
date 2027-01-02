@@ -543,8 +543,6 @@ class TestContractSemanticForgery(unittest.TestCase):
                         alice_key.public_key_hex)))
 
 
-class TestMeasurementsStage4(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
 class TestD3FeatureParity(unittest.TestCase):

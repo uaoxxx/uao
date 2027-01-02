@@ -61,9 +61,6 @@ def assert_in(case, needle, haystack, msg=None):
         case.fail(msg or f"expected text not found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 
-def assert_not_in(case, needle, haystack, msg=None):
-    if needle in haystack:
-        case.fail(msg or f"forbidden text found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 def sign_lock_with_temp_key(lock_path, lock):
     """Sign a tmp lock with a temporary key created in the test

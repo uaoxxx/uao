@@ -18,9 +18,6 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 
 
-def assert_in(case, needle, haystack, msg=None):
-    if needle not in haystack:
-        case.fail(msg or f"expected text not found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 
 def assert_not_in(case, needle, haystack, msg=None):
@@ -914,12 +911,8 @@ class TestOwnerPasteS6(unittest.TestCase):
                     continue_on_error_keys(text), [], text)
 
 
-class TestHfCardsS8(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
-class TestSigningAndCoverageS9(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
 class TestGatesT(unittest.TestCase):
@@ -938,49 +931,12 @@ class TestGatesT(unittest.TestCase):
             for ln in uses), uses)
 
 
-class TestVerifyBundleScopeRound2(unittest.TestCase):
-    """Re-review round 2 item 2, updated X-2 (directive
-    16-b): every present-tense verify_bundle pass/fail
-    claim about HF carries its scope -- the post-HF-02
-    verifier, on published main 9d5f56b after the PR #11
-    merge, fails; historically both copies passed on
-    pre-merge main e8ca4a0 per audit __35.  The sweep
-    covers the current-state documents; dated historical
-    rounds in AUDIT_REMEDIATION are snapshots scoped by
-    their section, so only its P11-05 row is pinned
-    here."""
-
-    CURRENT = ("STATUS.md", "README.md", "DELIVERY.md",
-               "METRICS.md", "docs/GATES.md", "docs/GAPS.md",
-               "docs/mirror-kits/hf/model-card-addendum.md.txt",
-               "docs/mirror-kits/hf/dataset-card-addendum.md.txt")
-    CLAIM = re.compile(
-        r"passed: False|يفشل في `verify_bundle`|"
-        r"تمرّ `?verify_bundle|كلتاهما تمرّ")
 
 
 
-class TestCoverageScopeRound2(unittest.TestCase):
-    """Coverage scope: docnum coverage markers are
-    computed in CI from its own coverage run
-    (--coverage-json) on the current tree (S-FINAL round
-    3) and must say so beside the marker; the ~80%/TOTAL
-    gate-floor figures and the GATES saved measurement
-    remain the 2026-12-29 measurement on 756 tests / CI
-    total on published c04a5b7.  Historical round
-    snapshots in AUDIT_REMEDIATION carry their own
-    section scope and are not swept here."""
-
-    DOCS = ("STATUS.md", "README.md", "DELIVERY.md",
-            "METRICS.md", "docs/GATES.md",
-            "docs/TEST_PROGRAM.md",
-            "docs/OWNER_GITHUB_STEPS.md",
-            "docs/AUDIT_REMEDIATION.md")
 
 
 
-class TestReviewerBreakDocs(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
 if __name__ == "__main__":

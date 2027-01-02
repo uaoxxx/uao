@@ -25,7 +25,6 @@ from uaoxxx.inbox import NEXT_STAGE
 from uaoxxx.kernel import Kernel
 from uaoxxx.shell import ContextPack
 
-ROOT = os.path.join(os.path.dirname(__file__), "..")
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 COMPANY = ContextPack("company", "company", ["company", "mock"],
@@ -38,9 +37,6 @@ def assert_in(case, needle, haystack, msg=None):
         case.fail(msg or f"expected text not found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 
-def assert_not_in(case, needle, haystack, msg=None):
-    if needle in haystack:
-        case.fail(msg or f"forbidden text found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 def make_kernel(state_path=None, admin_human=False):
     k = Kernel(state_path=state_path)
@@ -270,8 +266,6 @@ class TestGatewayResourceLessHighRisk(unittest.TestCase):
         self.assertEqual(r2.status, "executed")
 
 
-class TestQ05Q06DeclaredLimits(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
 # R5-1: isolate config/state (anchor key, high-water marks,

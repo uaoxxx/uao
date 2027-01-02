@@ -329,9 +329,4 @@ if __name__ == "__main__":
 
 
 
-class TestX5Round16Classification(unittest.TestCase):
-    """X-5/record: the round-16-b section names X-1..X-5,
-    S-1/S-2/S-5/S-8 remain owner gates measured live,
-    T-1..T-7 No-Go, and no affirmative completion claim
-    is made for the new local head (no CI on it yet)."""
 

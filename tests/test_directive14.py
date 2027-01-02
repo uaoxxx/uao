@@ -120,87 +120,12 @@ def build_real_shape(base, doc_differ=DOC_DIFFER,
 # record, and the kit -- that, precisely, is the claim;
 # "absent from the tree" without that scope would be
 # false, and the docs say so.
-PENDING_PASTE_SHA = (
-    "8d27cd58d95e4aee1cd4a238d0ddb25a5765f927486f981"
-    "1390fa90df8d88e21")
 # The kit fingerprint superseded by the V-4 recheck header
 # rewrite; likewise absent as contiguous text from docs.
-SUPERSEDED_KIT_SHA = (
-    "f309345f67e29d9f4ee525f066980780762b3eb9950814d62c6"
-    "a158e052082d8")
 
 
-def previous_paste_bytes(kit_text):
-    """Exact bytes of the previous owner paste (the kit at
-    f955861, pasted at a45f2f5), reconstructed from the
-    current kit: the two kits differ only in the header
-    intro and the delete-after-paste lines (verified
-    byte-for-byte against
-    f955861:docs/owner-paste/training.yml locally; the
-    reconstruction keeps this test runnable in a shallow
-    checkout without that object).  If the kit header
-    changes again the replacements below stop matching
-    and this raises instead of silently reconstructing
-    the wrong bytes."""
-    new_intro = (
-        "# OWNER-PASTE KIT / LIVE WORKFLOW (audit __32 M-02,\n"
-        "# directive 14 V-4).  This text is prepared at\n"
-        "# docs/owner-paste/training.yml for the owner to copy over\n"
-        "# .github/workflows/training.yml in uaoxxx/uao (needs the\n"
-        "# owner's workflows permission; the implementer does not\n"
-        "# push workflow files).  Where this text sits decides what\n"
-        "# it is: at docs/owner-paste/ it is the prepared kit copy;\n"
-        "# at .github/workflows/training.yml it IS the live\n"
-        "# workflow on whichever branch carries it there, and the\n"
-        "# M0 step below is that branch's live step.  A branch\n"
-        "# whose workflow file lacks this header runs whatever its\n"
-        "# own workflow says -- read that branch's file for its\n"
-        "# state, not this text; this header makes no claim about\n"
-        "# any other branch or about merge timing.  Differences\n"
-        "# from the\n"
-        "# pre-paste workflow at preparation time, exactly:\n")
-    old_intro = (
-        "# OWNER-PASTE KIT (audit __32 M-02) -- NOT the live workflow.\n"
-        "# Owner step: copy this file over .github/workflows/training.yml\n"
-        "# in uaoxxx/uao (needs the owner's workflows permission; the\n"
-        "# implementer does not push workflow files).  Differences\n"
-        "# from the live workflow at preparation time, exactly:\n")
-    new_delete = (
-        "# delete the kit copy at docs/owner-paste/training.yml\n"
-        "# from uao in the next docs PR (never the live\n"
-        "# .github/workflows/ copy); the kit sha256 at preparation\n"
-        "# is recorded in docs/AUDIT_REMEDIATION.md (P11 appendix,\n"
-        "# M-02 row) so the owner can verify the pasted bytes are\n"
-        "# the prepared bytes.\n")
-    old_delete = (
-        "# delete this kit file from uao in the next docs PR; its\n"
-        "# sha256 at preparation is recorded in\n"
-        "# docs/AUDIT_REMEDIATION.md (P11 appendix, M-02 row) so the\n"
-        "# owner can verify the pasted bytes are the prepared bytes.\n")
-    if kit_text.count(new_intro) != 1 or \
-            kit_text.count(new_delete) != 1:
-        raise AssertionError(
-            "kit header changed; previous-paste reconstruction "
-            "must be re-derived and re-verified against the "
-            "pasted bytes before the pending-paste skip can "
-            "be trusted")
-    return kit_text.replace(new_intro, old_intro) \
-        .replace(new_delete, old_delete).encode("utf-8")
 
 
-def live_workflow_state(live, kit,
-                        pending_sha=PENDING_PASTE_SHA):
-    """'ok' if live bytes equal the kit, 'pending' only if
-    live is exactly the declared previous paste awaiting
-    the owner's new paste, else 'fail'.  Any other live
-    workflow without the kit marker -- continue-on-error
-    actually present, a NOT-the-live header, anything --
-    fails; it never skips (V-4 recheck)."""
-    if live == kit:
-        return "ok"
-    if hashlib.sha256(live).hexdigest() == pending_sha:
-        return "pending"
-    return "fail"
 
 
 # Spelling net, not semantic proof: these patterns catch
@@ -208,94 +133,12 @@ def live_workflow_state(live, kit,
 # and their near neighbours; a differently worded negation
 # can still escape, and no pattern here proves the header
 # true -- that is read, not regexed.
-_KIT_NEGATION = re.compile(
-    r"(?i)(not\s+(the\s+)?live(\s+workflow)?\b"
-    r"|not[-\s]yet[-\s](live|active)\b"
-    r"|yet\s+to\s+go\s+live\b"
-    r"|\binactive\b[^\n]{0,40}\buntil\b"
-    r"|\buntil\s+(pasted|the\s+owner\s+pastes)\b"
-    r"|paste[-\s]only\b|only\s+for\s+pasting\b"
-    r"|kit\s+only\b|only\s+a\s+kit\b"
-    r"|not\s+for\s+(ci|github)\b"
-    r"|ليست?\s+سير\s+العمل\s+الحي|عدّة\s+فقط"
-    r"|عدّة\s+للصق\s+فقط|للصق\s+فقط)")
 
 
-def kit_violations(kit):
-    """Negations of liveness in any reasonable adjacent
-    spelling, plus the time-bound header claim that goes
-    false after merge/paste (V-4 recheck)."""
-    out = []
-    if _KIT_NEGATION.search(kit):
-        out.append("kit negates liveness: "
-                   + _KIT_NEGATION.search(kit).group(0))
-    for phrase in ("until this branch merges",
-                   "On main, until", "pre-paste workflow "
-                   "still runs"):
-        if phrase in kit:
-            out.append(f"time-bound header claim: {phrase}")
-    return out
 
 
-_README_CONTRADICTIONS = [
-    # English present-tense branch claims.
-    re.compile(r"(?i)(live branch|branch workflow|PR #11)"
-               r"[^.\n]{0,60}\b(uses|has|runs with|with)\b"
-               r"[^.\n]{0,30}continue-on-error"),
-    re.compile(r"(?i)continue-on-error[^.\n]{0,40}"
-               r"\b(now|currently)\b"),
-    re.compile(r"(?i)\b(now|currently)\b[^.\n]{0,40}"
-               r"continue-on-error"),
-    # Arabic: branch + فيه/يستخدم + continue-on-error, or
-    # continue-on-error + الآن/حاليًا, in one clause.
-    re.compile(r"(فرع PR #11|على الفرع)[^؛\n]{0,80}"
-               r"(يستخدم|فيه|بـ)\s*`?continue-on-error"),
-    re.compile(r"continue-on-error`?[^؛\n]{0,30}"
-               r"(الآن|حاليًا|حالياً)"),
-    # Final-recheck escapes: enabled/active on the branch,
-    # tolerating failures via it, Arabic enabled-on-branch.
-    re.compile(r"(?i)continue-on-error[^.\n]{0,30}"
-               r"\b(is\s+)?(still\s+)?(enabled|active)\b"),
-    re.compile(r"(?i)\b(tolerates|allows|permits)\b"
-               r"[^.\n]{0,50}continue-on-error"),
-    re.compile(r"continue-on-error`?\s+مفعّ?ل"),
-    re.compile(r"مفعّ?ل[^؛\n]{0,40}continue-on-error"),
-]
 
 
-def readme_violations(readme):
-    """Contradictory present claims about the PR #11
-    branch workflow and stale kit fingerprints in README
-    (V-4 recheck: presence-only guard let both through).
-    The main-scoped continue-on-error statement and the
-    negated branch statement in the current README are
-    not violations; synthetic variants in the tests pin
-    both directions.  Spelling net, not semantic proof:
-    a differently worded contradictory claim can escape;
-    the guard catches the measured forms and neighbours,
-    it does not prove README true."""
-    out = []
-    if PENDING_PASTE_SHA in readme or \
-            PENDING_PASTE_SHA[:8] in readme:
-        out.append("previous kit fingerprint in README")
-    if SUPERSEDED_KIT_SHA in readme or \
-            SUPERSEDED_KIT_SHA[:8] in readme:
-        out.append("superseded kit fingerprint in README")
-    for pattern in _README_CONTRADICTIONS:
-        match = pattern.search(readme)
-        if match:
-            # A clause explicitly scoped to main is the
-            # true statement, not the contradiction.
-            start = max(readme.rfind("\n", 0, match.start()),
-                        readme.rfind("؛", 0, match.start()))
-            clause = readme[start:match.end()]
-            if "`main`" in clause and "PR #11" not in clause \
-                    and "branch" not in clause.lower() \
-                    and "الفرع" not in clause:
-                continue
-            out.append("contradictory present claim: "
-                       + match.group(0))
-    return out
 
 
 def _normalize_ar(text):
@@ -369,9 +212,6 @@ def classification_violations(section):
     return out
 
 
-class TestV6Round14Classification(unittest.TestCase):
-    """V-6: S-1/S-2/S-5/S-8 owner gates by live criteria,
-    T-1..T-7 No-Go, round-14 table names V-1..V-6."""
 
 
 

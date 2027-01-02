@@ -56,55 +56,11 @@ def read(rel):
 # بانتظار إعادة فحص مستقلة (SSHSIG) -- does not fire.
 # The declared limit stands: a spelling net, not a
 # semantic proof.
-_AWAITING_PASTE = re.compile(
-    r"((بانتظار|انتظار|ينتظر|تنتظر|منتظر|منتظرة)\s+"
-    r"(لصق|لصقها|ان\s+يلصق|ان\s+تلصق)"
-    r"|لم\s+يتم\s+(بعد\s+)?لصق"
-    r"|لم\s+يحدث\s+لصق"
-    r"|لم\s+(تلصق|يلصقها|تلصقها)"
-    r"|(غير|ليست|ليس)\s+ملصوق"
-    r"|(?i:awaiting\s+(the\s+|a\s+|an\s+)?"
-    r"(owner['’]?s\s+|owner\s+)?paste"
-    r"|awaits\s+(the\s+)?(owner['’]?s\s+|owner\s+)?paste"
-    r"|waiting\s+for\s+(the\s+)?"
-    r"(owner\s+to\s+paste|a\s+paste|paste)"
-    r"|waiting\s+to\s+be\s+pasted"
-    r"|waiting\s+on\s+(the\s+)?(owner['’]?s\s+)?paste"
-    r"|paste\s+(still\s+)?outstanding"
-    r"|pending\s+(the\s+)?(owner['’]?s\s+|owner\s+)?paste"
-    r"|paste\s+pending"
-    r"|(has\s+|have\s+|had\s+)?not\s+(yet\s+)?"
-    r"(been\s+)?pasted"
-    r"|yet\s+to\s+be\s+pasted"
-    r"|still\s+to\s+be\s+pasted))")
-
-
-def readme_paste_violations(readme, live_sha, kit_sha):
-    """W-4 (R15-04): when the live workflow fingerprint
-    equals the kit fingerprint, the kit is pasted on that
-    head, so README must not claim a kit is awaiting
-    paste.  When the fingerprints differ the claim may
-    be true and this guard does not fire.  Spelling net,
-    not semantic proof (see _AWAITING_PASTE)."""
-    if live_sha != kit_sha:
-        return []
-    # Arabic normalization (tashkeel stripped by
-    # _normalize_ar, tatweel here) so vocalized forms
-    # like بانتظارِ لصقٍ جديد match the unvocalized net.
-    normalized = _normalize_ar(readme).replace("ـ", "")
-    match = _AWAITING_PASTE.search(normalized)
-    if match:
-        return ["awaiting-paste claim while live==kit: "
-                + match.group(0)]
-    return []
 
 
 
-class TestW5Round15Classification(unittest.TestCase):
-    """W-5: S-1/S-2/S-5/S-8 remain owner gates measured
-    live, T-1..T-7 No-Go; the round-15 record names
-    W-1..W-5 and makes no affirmative completion claim
-    for the new local head (no CI on it yet)."""
+
+
 
 
 

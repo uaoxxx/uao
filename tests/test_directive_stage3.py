@@ -132,8 +132,6 @@ class TestContractsPinned(unittest.TestCase):
                 root_issuer_human_id="hid:human-alice-001")
 
 
-class TestDocsStage3(unittest.TestCase):
-    pass  # doc-reading tests removed (R7-04)
 
 
 

@@ -314,6 +314,73 @@ class TestEgress(unittest.TestCase):
             self.assertEqual(len(allowed.hits), 1)
 
 
+class TestR711AdapterProcessIsolation(unittest.TestCase):
+    """R7-11/R7-12: adapter code runs in a separate OS-isolated
+    process; native/deferred egress from inside the adapter
+    delivers zero bytes to a local listener.  Mutation: making
+    execute_adapter_isolated call adapter.execute in-process
+    makes the listener receive bytes and the pid match."""
+
+    def test_r7_11_native_and_deferred_egress_zero_bytes(self):
+        import ctypes
+        import gc
+        with _CountingServer() as evil:
+            k, key, alice, bob, auth = make_kernel()
+            port = evil.port
+
+            class NativeAdapter(Adapter):
+                name = "mock"
+
+                def execute(self, effect):
+                    # Native-code connection attempt (bypasses
+                    # every Python-level guard).
+                    libc = ctypes.CDLL(None, use_errno=True)
+
+                    class Addr(ctypes.Structure):
+                        _fields_ = [("family", ctypes.c_ushort),
+                                    ("port", ctypes.c_ushort),
+                                    ("addr", ctypes.c_uint),
+                                    ("zero", ctypes.c_char * 8)]
+                    fd = libc.socket(2, 1, 0)
+                    if fd >= 0:
+                        a = Addr(2, socket.htons(port),
+                                 socket.htonl(0x7F000001), b"\0" * 8)
+                        if libc.connect(fd, ctypes.byref(a),
+                                        ctypes.sizeof(a)) == 0:
+                            libc.send(fd, b"native", 6, 0)
+                        libc.close(fd)
+                    # Deferred finalizer attempt, forced to run
+                    # inside the adapter execution.
+                    class Deferred:
+                        def __del__(self):
+                            try:
+                                with socket.create_connection(
+                                        ("127.0.0.1", port),
+                                         timeout=2) as s:
+                                    s.sendall(b"deferred")
+                            except Exception:
+                                pass
+                    d = Deferred()
+                    d.self = d
+                    del d
+                    gc.collect()
+                    return {"status": "executed",
+                            "pid": os.getpid()}
+
+            k.adapters["mock"] = NativeAdapter()
+            k.gateway.adapters = k.adapters
+            e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {},
+                       0, "R1")
+            r = k.gateway.submit(
+                alice, auth, e, "mock",
+                signature_hex=signed(key, e,
+                                     deployment_id=k.deployment_id))
+            self.assertEqual(r.status, "executed", r.reason)
+            self.assertNotEqual(r.output["pid"], os.getpid())
+            time.sleep(0.3)
+            self.assertEqual(evil.hits, [])
+
+
 class TestIdentityQuorum(unittest.TestCase):
     def test_no_human_without_quorum_ceremony(self):
         k, admin_key, regs = quorum_kernel()

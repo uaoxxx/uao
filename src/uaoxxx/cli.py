@@ -298,8 +298,11 @@ def _kernel_process(args) -> int:
     from .ipc import KernelRPCServer
     from .shell import register_shell_adapters
     kernel = _kernel(args)
-    # M-07 mitigation: secrets leave os.environ at capture; the
-    # adapters holding them in this process is C-01/INV-01, open.
+    # M-07 mitigation: secrets leave os.environ at capture.
+    # R7-12: adapter configuration (incl. the provider key) is
+    # held here, but adapter code executes only in a separate
+    # OS-isolated process (adapter_process); a builtin worker's
+    # memory holds only its own adapter's config.
     register_shell_adapters(kernel, **pop_adapter_env())
     rpc = KernelRPCServer(args.socket_path, secret,
                           make_dispatch(kernel))

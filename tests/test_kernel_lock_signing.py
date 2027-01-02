@@ -397,6 +397,42 @@ class TestKernelLockCli(unittest.TestCase):
                     lock_path, pinned_hex=sig["public_key_hex"]),
                 "arg")
 
+    def test_r7_16_cli_second_plain_pem_block_refused(self):
+        # R7-16 (round 2): the cli signing-key loader enforces
+        # the same exactly-one-PEM-block rule as
+        # training/signing.py.  A plain second block beside an
+        # encrypted first block refuses, never loads-and-ignores
+        # while the plain copy exposes the key.  Temporary key
+        # only.  Mutation: dropping the block count in
+        # _load_signing_key loads this.
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey)
+        from uaoxxx.cli import _load_signing_key
+        with tempfile.TemporaryDirectory() as d:
+            key = Ed25519PrivateKey.generate()
+            encrypted = key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.BestAvailableEncryption(
+                    b"temp-passphrase"))
+            plain = key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption())
+            pem_path = os.path.join(d, "temp-key.pem")
+            with open(pem_path, "wb") as f:
+                f.write(encrypted)
+            _load_signing_key(pem_path, "temp-passphrase")
+            with open(pem_path, "wb") as f:
+                f.write(encrypted + plain)
+            with self.assertRaises(ValueError):
+                _load_signing_key(pem_path, "temp-passphrase")
+            with open(pem_path, "wb") as f:
+                f.write(plain + encrypted)
+            with self.assertRaises(ValueError):
+                _load_signing_key(pem_path, "temp-passphrase")
+
 
 # R5-1: isolate config/state (anchor key, high-water marks,
 # default state path) from the real HOME for this module.

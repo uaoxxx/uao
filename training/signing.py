@@ -102,6 +102,38 @@ def generate_key(key_path: str | None = None,
     return path
 
 
+def _require_single_pem_block(raw: bytes, path: str) -> None:
+    """Exactly one PEM block, no additional key material.
+
+    R7-16 reviewer break (round 2): an encrypted block first
+    and a plain block for the same key second signed in
+    production with the secret -- the loader read the first
+    block and ignored the plain copy exposing the key to any
+    reader.  A second block (or unheaded key material outside
+    the one block) refuses outright, in dev mode too; only
+    blank/comment lines may surround the block."""
+    import re
+    begins = list(re.finditer(rb"-----BEGIN ([A-Z0-9 ]+)-----", raw))
+    ends = list(re.finditer(rb"-----END ([A-Z0-9 ]+)-----", raw))
+    if len(begins) != 1 or len(ends) != 1 or \
+            begins[0].group(1) != ends[0].group(1) or \
+            begins[0].start() > ends[0].start():
+        raise RuntimeError(
+            f"training signing key at {path} must contain "
+            f"exactly one PEM block (found {len(begins)} BEGIN "
+            f"/ {len(ends)} END markers); additional key "
+            f"material refuses (fail closed, R7-16)")
+    outside = raw[:begins[0].start()] + raw[ends[0].end():]
+    for line in outside.splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith(b"#"):
+            raise RuntimeError(
+                f"training signing key at {path} carries "
+                f"material outside its single PEM block; "
+                f"additional key material refuses "
+                f"(fail closed, R7-16)")
+
+
 def _load_key(key_path: str | None = None, allow_generation: bool = False,
               allow_unencrypted: bool = False):
     try:
@@ -122,6 +154,7 @@ def _load_key(key_path: str | None = None, allow_generation: bool = False,
         generate_key(path, allow_unencrypted=allow_unencrypted)
     with open(path, "rb") as f:
         raw = f.read()
+    _require_single_pem_block(raw, path)
     secret = os.environ.get(ENV_KEY_PASSPHRASE)
     # R7-16: encryption is proven by an actual load attempt
     # without a password, never by header text -- a misleading

@@ -483,6 +483,66 @@ class TestR711AdapterProcessIsolation(unittest.TestCase):
             srv.close()
 
 
+    def test_r7_11_inherited_standard_channel_zero_bytes(self):
+        # Reviewer break (round 2): the forked custom-adapter
+        # child kept inherited fds 0/1/2, so an adapter writing
+        # to stdout delivered bytes over a channel the kernel
+        # process itself held open (17 bytes measured), outside
+        # the declared same-uid residual.  The standard channels
+        # are redirected to /dev/null in the forked child, as in
+        # the spawned worker.  Mutation: keeping {0, 1, 2} in
+        # the fork child delivers the 17 bytes here.
+        k, key, alice, bob, auth = make_kernel()
+
+        class StdoutAdapter(Adapter):
+            name = "mock"
+
+            def execute(self, effect):
+                os.write(1, b"X" * 17)
+                os.write(2, b"Y" * 17)
+                return {"status": "executed"}
+
+        k.adapters["mock"] = StdoutAdapter()
+        k.gateway.adapters = k.adapters
+        e = Effect(uuid.uuid4().hex, "echo", "alice", "r1", {},
+                   0, "R1")
+        parent_end, child_end = socket.socketpair()
+        saved_out, saved_err = os.dup(1), os.dup(2)
+        # The parent's own diagnostics are captured at the
+        # Python level so only adapter bytes could reach the
+        # inherited channel during the dispatch.
+        import io
+        real_stdout, real_stderr = sys.stdout, sys.stderr
+        try:
+            os.dup2(child_end.fileno(), 1)
+            os.dup2(child_end.fileno(), 2)
+            sys.stdout, sys.stderr = io.StringIO(), io.StringIO()
+            r = k.gateway.submit(
+                alice, auth, e, "mock",
+                signature_hex=signed(
+                    key, e, deployment_id=k.deployment_id))
+        finally:
+            sys.stdout, sys.stderr = real_stdout, real_stderr
+            os.dup2(saved_out, 1)
+            os.dup2(saved_err, 2)
+            os.close(saved_out)
+            os.close(saved_err)
+            child_end.close()
+        self.assertEqual(r.status, "executed", r.reason)
+        parent_end.settimeout(0.5)
+        received = b""
+        try:
+            while True:
+                chunk = parent_end.recv(4096)
+                if not chunk:
+                    break
+                received += chunk
+        except socket.timeout:
+            pass
+        parent_end.close()
+        self.assertEqual(received, b"")
+
+
 class TestR715NonceRetention(unittest.TestCase):
     """R7-15: retention follows message validity per nonce."""
 
@@ -545,6 +605,115 @@ class TestR715NonceRetention(unittest.TestCase):
         self.assertFalse(submitter._consume_nonce(
             "alice", "future-nonce", now + 599,
             issued_at=now + 300))
+
+
+    def test_r7_15_legacy_null_retain_ceremony_row_two_boots(self):
+        # Reviewer break (round 2): a legacy ceremony row with
+        # NULL retain_until was evicted at boot once consumed_at
+        # was 661s old although the ceremony is valid 7 days;
+        # the memory-only re-seed did not restore the store row,
+        # so the second boot broke on the chain check.  Legacy
+        # identity rows are never evicted on the freshness
+        # default and the re-seed records retain_until in the
+        # store.  Mutation: evicting NULL identity rows by
+        # consumed_at+660 breaks the second boot here.
+        from uaoxxx.client import build_identity_ceremony
+        regs = registrars()
+        with tempfile.TemporaryDirectory() as d:
+            state = os.path.join(d, "s.db")
+
+            def boot():
+                return Kernel(
+                    state_path=state, deployment_id="dep-legacy",
+                    model_dir="",
+                    identity_registrars=registrar_config(regs),
+                    identity_threshold=3)
+
+            k = boot()
+            admin_key = ActorKey()
+            k.register_principal(Principal(
+                "root-admin", "service", None,
+                admin_key.public_key_hex), genesis=True)
+            nonce = uuid.uuid4().hex
+            expires = time.time() + 7 * 24 * 3600 - 60
+            bob = Principal("bob", "human", "human-bob",
+                            ActorKey().public_key_hex)
+            payload = build_enroll_payload(
+                admin_key, bob, k.deployment_id)
+            k.register_principal(
+                bob,
+                enrollment_signature_hex=payload[
+                    "enrollment_signature_hex"],
+                identity_ceremony=build_identity_ceremony(
+                    regs[:3], bob, k.deployment_id, nonce=nonce,
+                    expires_at=expires))
+            k.close()
+            # Legacy shape: no recorded retain_until, consumed
+            # 661s ago, ceremony still valid for ~7 days.
+            conn = sqlite3.connect(state)
+            cur = conn.execute(
+                "UPDATE consumed_outcome_nonces "
+                "SET retain_until = NULL, consumed_at = ? "
+                "WHERE nonce = ?",
+                (time.time() - 661, f"identity:{nonce}"))
+            self.assertEqual(cur.rowcount, 1)
+            conn.commit(); conn.close()
+            # First boot past +661: row survives and the
+            # re-seed records its retain_until in the store.
+            k = boot()
+            k.close()
+            conn = sqlite3.connect(state)
+            row = conn.execute(
+                "SELECT retain_until FROM consumed_outcome_nonces "
+                "WHERE nonce = ?",
+                (f"identity:{nonce}",)).fetchone()
+            conn.close()
+            self.assertIsNotNone(row)
+            self.assertIsNotNone(row[0])
+            self.assertGreater(row[0], expires)
+            # Second boot: chain check passes, nonce still
+            # consumed for the ceremony's whole validity.
+            k = boot()
+            try:
+                carol = Principal("carol", "human", "human-carol",
+                                  ActorKey().public_key_hex)
+                payload = build_enroll_payload(
+                    admin_key, carol, k.deployment_id)
+                with self.assertRaises(Exception) as cm:
+                    k.register_principal(
+                        carol,
+                        enrollment_signature_hex=payload[
+                            "enrollment_signature_hex"],
+                        identity_ceremony=build_identity_ceremony(
+                            regs[:3], carol, k.deployment_id,
+                            nonce=nonce, expires_at=expires))
+                self.assertIn("already consumed", str(cm.exception))
+                self.assertNotIn("carol", k.principals)
+            finally:
+                k.close()
+        # Store level: eviction itself never deletes a legacy
+        # identity row with no recorded retain_until, while a
+        # legacy freshness row past its default still evicts.
+        # Mutation: dropping the identity guard in
+        # evict_outcome_nonces deletes the identity row here.
+        from uaoxxx.store import GatewayStateStore
+        with tempfile.TemporaryDirectory() as d:
+            store = GatewayStateStore(os.path.join(d, "s.db"))
+            old = time.time() - 661
+            for nonce in ("identity:legacy", "ipc:alice:legacy"):
+                store.conn.execute(
+                    "INSERT INTO consumed_outcome_nonces VALUES "
+                    "(?, 's', '', ?, NULL)", (nonce, old))
+            store.conn.commit()
+            store.evict_outcome_nonces(time.time())
+            self.assertTrue(
+                store.outcome_nonce_consumed("identity:legacy"))
+            self.assertFalse(
+                store.outcome_nonce_consumed("ipc:alice:legacy"))
+            self.assertNotIn(
+                "identity:legacy",
+                store.consumed_outcome_nonce_retain_until())
+            store.close()
 
 
 class TestIdentityQuorum(unittest.TestCase):

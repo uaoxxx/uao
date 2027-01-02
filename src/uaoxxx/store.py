@@ -353,8 +353,11 @@ class GatewayStateStore:
     Consumed fingerprints/idempotency keys, cumulative authority
     usage, consumed grant/maturation/outcome nonces (H-01/R7-15:
     outcome nonces survive restart in this table and are evicted
-    only once older than NONCE_RETENTION_SECONDS, past every
-    replayable freshness instant),
+    only past their own per-nonce ``retain_until`` -- the
+    freshness default for freshness-window signatures, the
+    ceremony expiry (up to 7 days) for identity nonces; a legacy
+    identity row with no recorded ``retain_until`` is never
+    evicted on the freshness default),
     the deployment identity,
     the full security-state snapshot and the audit hash chain all
     live in one SQLite file.  Reservation is one ``BEGIN IMMEDIATE``
@@ -429,10 +432,14 @@ class GatewayStateStore:
             ):
                 self.conn.execute(ddl)
             # R7-15 migration: per-nonce retain_until on stores
-            # created before it existed.  Legacy rows keep NULL
-            # and are treated as consumed_at + default retention
-            # (identity rows are re-seeded from their persisted
-            # ceremony proof at kernel boot).
+            # created before it existed.  Legacy rows keep NULL:
+            # freshness rows derive consumed_at + default
+            # retention, but identity rows are never evicted on
+            # that default -- their retain_until is recorded
+            # from the persisted ceremony proof at kernel boot
+            # (re-seed write-back), and until then the row
+            # stands (evicting it broke the next boot's chain
+            # check while the ceremony was still valid).
             cols = {r[1] for r in self.conn.execute(
                 "PRAGMA table_info(consumed_outcome_nonces)")}
             if "retain_until" not in cols:
@@ -848,8 +855,12 @@ class GatewayStateStore:
 
     def consumed_outcome_nonce_retain_until(
             self) -> dict[str, float]:
-        """nonce -> retain_until (legacy NULL rows derive it
-        from consumed_at + default retention)."""
+        """nonce -> retain_until.  Legacy NULL freshness rows
+        derive it from consumed_at + default retention; legacy
+        NULL identity rows are omitted (their validity is the
+        ceremony expiry, recorded by the kernel re-seed from
+        the persisted proof -- deriving the freshness default
+        for them evicted a still-valid ceremony nonce)."""
         with self._lock:
             if not self._table_exists("consumed_outcome_nonces"):
                 return {}
@@ -858,19 +869,58 @@ class GatewayStateStore:
             if "retain_until" not in cols:
                 return {n: at + NONCE_RETENTION_SECONDS
                         for n, at in
-                        self.consumed_outcome_nonces().items()}
-            return {r[0]: (r[1] if r[1] is not None
-                           else r[2] + NONCE_RETENTION_SECONDS)
-                    for r in self.conn.execute(
+                        self.consumed_outcome_nonces().items()
+                        if not n.startswith("identity:")}
+            out = {}
+            for nonce, retain_until, consumed_at in \
+                    self.conn.execute(
                         "SELECT nonce, retain_until, consumed_at "
-                        "FROM consumed_outcome_nonces")}
+                        "FROM consumed_outcome_nonces"):
+                if retain_until is not None:
+                    out[nonce] = retain_until
+                elif not nonce.startswith("identity:"):
+                    out[nonce] = consumed_at + \
+                        NONCE_RETENTION_SECONDS
+            return out
+
+    def record_outcome_nonce_retention(
+            self, nonce: str, subject: str,
+            signature_sha256: str, consumed_at: float,
+            retain_until: float) -> None:
+        """R7-15 re-seed write-back: record a consumed nonce's
+        retain_until in the store (inserting the row if a
+        legacy eviction removed it), never shortening an
+        already-recorded retention."""
+        self._require_writer("record nonce retention")
+        with self._lock:
+            if not self._table_exists("consumed_outcome_nonces"):
+                return
+            cols = {r[1] for r in self.conn.execute(
+                "PRAGMA table_info(consumed_outcome_nonces)")}
+            if "retain_until" not in cols:
+                return
+            with _immediate_tx(self.conn):
+                self.conn.execute(
+                    "INSERT INTO consumed_outcome_nonces "
+                    "VALUES (?, ?, ?, ?, ?) "
+                    "ON CONFLICT(nonce) DO UPDATE SET "
+                    "retain_until = MAX("
+                    "COALESCE(retain_until, 0), "
+                    "excluded.retain_until)",
+                    (nonce, subject, signature_sha256,
+                     float(consumed_at), float(retain_until)))
 
     def evict_outcome_nonces(self, now: float) -> int:
         """R7-15: delete outcome/transport nonce rows whose own
         retain_until is before ``now`` (their guarded message is
         no longer valid).  A row retained for a 7-day ceremony
-        is never evicted by the 660s freshness default.
-        Returns row count."""
+        is never evicted by the 660s freshness default, and a
+        legacy identity row with no recorded retain_until is
+        never evicted here at all: its validity is unknown to
+        the store, the kernel re-seed records it from the
+        ceremony proof, and evicting it at boot deleted replay
+        protection the chain still proved, breaking the next
+        boot.  Returns row count."""
         self._require_writer("evict outcome nonces")
         with self._lock:
             if not self._table_exists("consumed_outcome_nonces"):
@@ -882,12 +932,15 @@ class GatewayStateStore:
                     cur = self.conn.execute(
                         "DELETE FROM consumed_outcome_nonces "
                         "WHERE COALESCE(retain_until, "
-                        "consumed_at + ?) < ?",
+                        "consumed_at + ?) < ? "
+                        "AND NOT (retain_until IS NULL "
+                        "AND nonce LIKE 'identity:%')",
                         (NONCE_RETENTION_SECONDS, now))
                 else:
                     cur = self.conn.execute(
                         "DELETE FROM consumed_outcome_nonces "
-                        "WHERE consumed_at + ? < ?",
+                        "WHERE consumed_at + ? < ? "
+                        "AND nonce NOT LIKE 'identity:%'",
                         (NONCE_RETENTION_SECONDS, now))
             return cur.rowcount
 

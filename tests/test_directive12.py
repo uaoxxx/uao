@@ -1151,9 +1151,11 @@ class TestVerifyBundleScopeRound2(unittest.TestCase):
 
 
 class TestCoverageScopeRound2(unittest.TestCase):
-    """Re-review round 2 item 3: the 80% coverage figure
-    is the 2026-12-29 measurement on 756 tests, never a
-    current-tree claim; the ~80%/TOTAL gate-floor figures
+    """Re-review round 2 item 3, scope renewed at gate 4
+    round 2: the docnum coverage figure is the local
+    2027-01-02 measurement on this tree (910 tests under
+    coverage, Python 3.12), scoped as such wherever the
+    marker appears; the ~80%/TOTAL gate-floor figures
     are the CI total on published c04a5b7.  Historical
     round snapshots in AUDIT_REMEDIATION carry their own
     section scope and are not swept here."""
@@ -1169,8 +1171,8 @@ class TestCoverageScopeRound2(unittest.TestCase):
             text = " ".join(read(rel).split())
             for m in re.finditer(r"docnum:coverage_pct", text):
                 window = text[m.start():m.end() + 400]
-                self.assertIn("2026-12-29", window, rel)
-                self.assertIn("756", window, rel)
+                self.assertIn("2027-01-02", window, rel)
+                self.assertIn("910", window, rel)
             for m in re.finditer(r"~80%|TOTAL ‏80%", text):
                 window = text[max(0, m.start() - 400):
                               m.end() + 400]
@@ -1194,8 +1196,9 @@ class TestCoverageScopeRound2(unittest.TestCase):
                 self.assertIn("756", window,
                               (rel, m.group()))
         metrics = " ".join(read("METRICS.md").split())
-        self.assertIn("الرقم من قياس 2026-12-29 على 756 "
-                      "اختبارًا، لا من الشجرة الحالية", metrics)
+        self.assertIn("الرقم من قياس محلي 2027-01-02 على "
+                      "شجرة هذا الرأس نفسها: 910 اختبارات",
+                      metrics)
         # Pin the two GATES spellings directly so the
         # sweep cannot silently stop matching them.
         gates = " ".join(read("docs/GATES.md").split())

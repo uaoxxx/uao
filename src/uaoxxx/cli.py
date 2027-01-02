@@ -124,6 +124,25 @@ def _load_signing_key(pem_path: str, password: str):
         Ed25519PrivateKey)
     with open(pem_path, "rb") as f:
         data = f.read()
+    # Exactly one PEM block (same rule as training/signing.py,
+    # R7-16): a second, plain block for the same key beside an
+    # encrypted first block must refuse, never load-and-ignore
+    # while the plain copy exposes the key.
+    import re
+    begins = list(re.finditer(rb"-----BEGIN ([A-Z0-9 ]+)-----", data))
+    ends = list(re.finditer(rb"-----END ([A-Z0-9 ]+)-----", data))
+    if len(begins) != 1 or len(ends) != 1 or \
+            begins[0].group(1) != ends[0].group(1) or \
+            begins[0].start() > ends[0].start():
+        raise ValueError(
+            "signing key file must contain exactly one PEM "
+            "block; additional key material refused (R7-16)")
+    outside = data[:begins[0].start()] + data[ends[0].end():]
+    if any(line.strip() and not line.strip().startswith(b"#")
+           for line in outside.splitlines()):
+        raise ValueError(
+            "signing key file carries material outside its "
+            "single PEM block; refused (R7-16)")
     key = serialization.load_pem_private_key(
         data, password=password.encode() if password else None)
     if not isinstance(key, Ed25519PrivateKey):

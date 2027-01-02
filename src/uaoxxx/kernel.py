@@ -2287,8 +2287,14 @@ class Kernel:
         # R7-15 legacy re-seed: a persisted ceremony proof whose
         # nonce row was evicted under the old fixed window (or
         # whose retain_until was never recorded) is retained
-        # until its ceremony expiry again, from the proof.
-        for proof in self._identity_ceremonies.values():
+        # until its ceremony expiry again, from the proof --
+        # in memory AND written back to the store.  Memory-only
+        # re-seed left the store row evictable at boot on the
+        # freshness default, and the next boot then broke on
+        # the chain check while the ceremony was still valid
+        # (reviewer break, round 2).
+        for principal_id, proof in \
+                self._identity_ceremonies.items():
             if not isinstance(proof, dict):
                 continue
             nonce, expires = proof.get("nonce"), \
@@ -2297,14 +2303,24 @@ class Kernel:
                     isinstance(expires, (int, float)) and \
                     not isinstance(expires, bool):
                 key = f"identity:{nonce}"
-                self._consumed_outcome_nonces.setdefault(
-                    key, time.time())
+                consumed_at = \
+                    self._consumed_outcome_nonces.setdefault(
+                        key, time.time())
                 until = float(expires) + \
                     NONCE_RETENTION_MARGIN_SECONDS
                 if until > self._consumed_outcome_nonce_retain_until \
                         .get(key, 0.0):
                     self._consumed_outcome_nonce_retain_until[
                         key] = until
+                if self.state_store is not None and \
+                        not self.read_only:
+                    self.state_store \
+                        .record_outcome_nonce_retention(
+                            key,
+                            f"identity:{principal_id}",
+                            hashlib.sha256(
+                                canonical_json(proof)).hexdigest(),
+                            consumed_at, until)
         self._prune_outcome_nonces()
 
     def _seed_learning_persist_trackers(self) -> None:

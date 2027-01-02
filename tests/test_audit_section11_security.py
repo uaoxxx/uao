@@ -252,6 +252,26 @@ class TestR710FinancialSchema(unittest.TestCase):
                              currency_rates={"KWD": 100.0})
         self.assertEqual(r.status, "denied", r.reason)
 
+    def test_r7_10_bool_currency_refused(self):
+        # Reviewer break (round 2): currency=True slipped past
+        # the priced-currency check through the bool-field
+        # allowance and executed unpriced.  The currency field
+        # is a priced string only.  Mutation: letting a bool
+        # currency field continue executes this.
+        r = self._submit_pay({"amount": 50, "currency": True},
+                             currency_rates={"SAR": 1.0})
+        self.assertEqual(r.status, "denied", r.reason)
+        self.assertIn("currency", r.reason)
+
+    def test_r7_10_priced_amount_overflow_refused(self):
+        # Reviewer break (round 2): 50 at rate 1e308 overflows
+        # to inf; the uncomputable declared amount was priced
+        # as zero and executed.  Mutation: `declared_amount(...)
+        # or 0.0` in effective_cost executes this.
+        r = self._submit_pay({"amount": 50, "currency": "KWD"},
+                             currency_rates={"KWD": 1e308})
+        self.assertEqual(r.status, "denied", r.reason)
+
     def test_r7_10_unclassified_new_operation_refused(self):
         # A new operation outside the built-in financial set,
         # with floor+cost onboarded but no classification, is

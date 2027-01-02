@@ -33,8 +33,12 @@ that adapter's own configuration and the effect being executed --
 never kernel state or other adapters' secrets.  Custom adapter
 classes (operator-registered code that cannot be reconstructed
 from a serialisable config) run in a forked child per dispatch
-with the same OS isolation, closed inherited fds and cleared
-environment; declared residual
+with the same OS isolation, inherited fds closed, the standard
+channels (0/1/2) redirected to /dev/null -- an inherited stdout
+is a channel the kernel process holds open, and adapter bytes
+written to it are egress (R7-11 reviewer break) -- and the
+environment reduced to PATH/LANG/LC_ALL/TZ only (not cleared
+entirely); declared residual
 R7-12-RESIDUAL-CUSTOM-ADAPTER-FORK-MEMORY at full size: a fork
 child starts as a copy of kernel memory, so custom adapter code
 could read that copy and encode what it finds into its result.
@@ -668,9 +672,10 @@ class _SpawnedWorker:
 def _fork_execute(adapter, effect: Effect, allowlist,
                   timeout: float) -> dict:
     """Custom adapter: forked child per dispatch, same OS
-    isolation, inherited fds closed, environment cleared.
-    Declared residual: the child starts as a copy of kernel
-    memory (module docstring)."""
+    isolation, inherited fds closed, standard channels
+    redirected to /dev/null, environment reduced to
+    PATH/LANG/LC_ALL/TZ.  Declared residual: the child starts
+    as a copy of kernel memory (module docstring)."""
     parent, child = socket.socketpair()
     pid = os.fork()
     if pid == 0:  # child: never returns
@@ -682,6 +687,29 @@ def _fork_execute(adapter, effect: Effect, allowlist,
                 libc.prctl(1, signal.SIGKILL, 0, 0, 0)
             except Exception:
                 pass
+            # R7-11: the inherited standard channels are a
+            # channel the kernel process holds open (a socket
+            # or pipe behind stdout delivered adapter bytes
+            # despite full network isolation).  Redirect
+            # 0/1/2 to /dev/null, as the spawned worker does
+            # with DEVNULL.  If the control socket itself sits
+            # on a standard fd (kernel started with a standard
+            # channel closed), move it above 2 first.  Failure
+            # here raises: no frame, unknown outcome, never
+            # execution with inherited channels.
+            if child.fileno() <= 2:
+                import fcntl
+                moved = fcntl.fcntl(child.fileno(),
+                                    fcntl.F_DUPFD_CLOEXEC, 3)
+                old = child.detach()
+                child = socket.socket(fileno=moved)
+                os.close(old)
+            devnull = os.open(os.devnull, os.O_RDWR)
+            for fd in (0, 1, 2):
+                if devnull != fd:
+                    os.dup2(devnull, fd)
+            if devnull > 2:
+                os.close(devnull)
             keep = {0, 1, 2, child.fileno()}
             try:
                 fds = [int(n) for n in os.listdir("/proc/self/fd")]

@@ -537,6 +537,53 @@ class TestR716SigningSecretFatal(unittest.TestCase):
             self.assertEqual(len(result["signature_hex"]), 128)
 
 
+    def test_r7_16_second_plain_pem_block_refused(self):
+        # Reviewer break (round 2): an encrypted block first
+        # and a plain block for the same key second signed in
+        # production with the secret, while the plain block
+        # exposed the key to any reader.  Exactly one PEM
+        # block is required; any additional key material
+        # refuses, in production and in dev mode alike.
+        # Mutation: loading the first block and ignoring the
+        # rest signs here.
+        sys.path.insert(0, ROOT)
+        from training import signing
+        from cryptography.hazmat.primitives import serialization
+
+        env = {k: v for k, v in os.environ.items()
+               if k not in (signing.ENV_KEY_PASSPHRASE,
+                            signing.ENV_DEV_MODE)}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key.pem")
+            signing.generate_key(path, passphrase="audit25-test-pass")
+            env_secret = dict(env)
+            env_secret[signing.ENV_KEY_PASSPHRASE] = \
+                "audit25-test-pass"
+            with mock.patch.dict(os.environ, env_secret,
+                                 clear=True):
+                # The legitimate single encrypted block signs.
+                result = signing.sign(b"msg", key_path=path)
+                self.assertEqual(len(result["signature_hex"]), 128)
+                raw = Path(path).read_bytes()
+                key = serialization.load_pem_private_key(
+                    raw, password=b"audit25-test-pass")
+                plain = key.private_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PrivateFormat.PKCS8,
+                    serialization.NoEncryption())
+                Path(path).write_bytes(raw + plain)
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path)
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path,
+                                 allow_unencrypted=True)
+                # Plain block first, encrypted second: refused
+                # too -- exactly one block, whichever is first.
+                Path(path).write_bytes(plain + raw)
+                with self.assertRaises(Exception):
+                    signing.sign(b"msg", key_path=path)
+
+
 class TestAdapterSecretEnvPop(unittest.TestCase):
     def test_pop_adapter_env_removes_secret_from_environ(self):
         from uaoxxx.cli import pop_adapter_env

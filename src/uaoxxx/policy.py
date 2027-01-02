@@ -162,6 +162,42 @@ def financial_schema_violation(operation: str, parameters,
                 return (f"declared amount field {amount_field!r} "
                         "must be finite and >= 0 (fail closed, "
                         "R7-10)")
+        elif key == schema.get("currency_field", "currency"):
+            # The currency field is a priced string only: a
+            # bool (or any non-string) here is not a declared
+            # bool field, it is an unpriced currency (R7-10
+            # reviewer break: currency=true executed unpriced
+            # through the bool-field allowance below).
+            if not isinstance(value, str):
+                return (f"currency field {key!r} must be a "
+                        "priced currency string; a non-string "
+                        "currency cannot be charged against the "
+                        "budget (fail closed, R7-10)")
+            if len(value) > _MAX_FINANCIAL_STRING or any(
+                    ord(c) < 0x20 or ord(c) == 0x7f
+                    for c in value):
+                return (f"declared field {key!r} exceeds the "
+                        "string bound for financial parameters "
+                        "(fail closed, R7-10)")
+            rates = schema.get("currency_rates") or {}
+            if value not in rates:
+                return (f"currency {value!r} is not priced "
+                        "in the schema currency_rates; an "
+                        "unpriced currency cannot be charged "
+                        "against the budget (fail closed, "
+                        "R7-10)")
+            try:
+                rate = require_finite(rates[value],
+                                      "currency rate",
+                                      minimum=0.0)
+            except ValidationError:
+                return (f"currency {value!r} has a malformed "
+                        "schema rate (fail closed, R7-10)")
+            if rate <= 0:
+                return (f"currency {value!r} has a "
+                        "non-positive schema rate (fail "
+                        "closed, R7-10)")
+            continue
         elif isinstance(value, bool):
             continue
         elif isinstance(value, str):
@@ -171,30 +207,22 @@ def financial_schema_violation(operation: str, parameters,
                 return (f"declared field {key!r} exceeds the "
                         "string bound for financial parameters "
                         "(fail closed, R7-10)")
-            if key == schema.get("currency_field", "currency"):
-                rates = schema.get("currency_rates") or {}
-                if value not in rates:
-                    return (f"currency {value!r} is not priced "
-                            "in the schema currency_rates; an "
-                            "unpriced currency cannot be charged "
-                            "against the budget (fail closed, "
-                            "R7-10)")
-                try:
-                    require_finite(rates[value], "currency rate",
-                                   minimum=0.0)
-                except ValidationError:
-                    return (f"currency {value!r} has a malformed "
-                            "schema rate (fail closed, R7-10)")
-                if rates[value] <= 0:
-                    return (f"currency {value!r} has a "
-                            "non-positive schema rate (fail "
-                            "closed, R7-10)")
             continue
         else:
             return (f"declared field {key!r} must be a string/bool; "
                     "numeric or nested values may only be carried "
                     f"by the declared amount field {amount_field!r} "
                     "(fail closed, R7-10)")
+    # Every field is individually valid; the priced amount as a
+    # whole must still be computable.  An overflow to inf (e.g.
+    # amount=50 at rate 1e308) is unpriceable, never zero
+    # (R7-10 reviewer break).
+    if declared_amount(operation, parameters, schemas,
+                       financial_operations) is None:
+        return ("declared amount cannot be priced in budget "
+                "units (overflow or uncomputable); an "
+                "unpriceable financial effect is refused, "
+                "never charged as zero (fail closed, R7-10)")
     return None
 
 
@@ -232,8 +260,8 @@ def declared_amount(operation: str, parameters,
         return require_finite(amount * rate,
                               "declared amount in budget units",
                               minimum=0.0)
-    except ValidationError:
-        return None
+    except (ValidationError, OverflowError):
+        return None  # overflow: violation check refuses
 
 # Monetary parameter keys (normalised: lower-case, separators
 # removed) whose numeric value is a kernel-priced cost lower bound.
@@ -618,7 +646,15 @@ class PolicyEngine:
         # authority/budget check can pass.
         schema_amount = declared_amount(
             effect.operation, effect.parameters,
-            self.operation_schemas, self.financial_operations) or 0.0
+            self.operation_schemas, self.financial_operations)
+        if schema_amount is None:
+            if effect.operation in self.financial_operations:
+                # R7-10: an uncomputable declared amount for a
+                # financial operation is unpriceable (None =
+                # unbounded/fail closed), never zero -- pricing
+                # overflow as 0.0 executed it inside budget.
+                return None
+            schema_amount = 0.0
         tokens = parameter_token_cost(effect.parameters)
         if tokens is None:
             return None  # malformed max_tokens: fail closed (M-07)

@@ -254,6 +254,26 @@ class TestMisc(unittest.TestCase):
         self.assertIn("n09999", k._consumed_outcome_nonces)
         self.assertEqual(len(k._consumed_outcome_nonces), 10001)
 
+    def test_r7_15_nonce_evicted_by_age_not_by_count(self):
+        # R7-15: retention window with age eviction.  A nonce
+        # inside the window is never evicted by flooding; one
+        # older than retention (past every replayable freshness
+        # instant) is evicted on the next consume.  Mutation:
+        # removing _prune_outcome_nonces keeps the stale nonce.
+        import time as _time
+        from uaoxxx.store import NONCE_RETENTION_SECONDS
+        k = Kernel()
+        k._consume_nonce("fresh-nonce")
+        k._consumed_outcome_nonces["stale-nonce"] = (
+            _time.time() - NONCE_RETENTION_SECONDS - 60)
+        for i in range(100):
+            k._consume_nonce(f"flood-{i}")
+        self.assertIn("fresh-nonce", k._consumed_outcome_nonces)
+        self.assertNotIn("stale-nonce", k._consumed_outcome_nonces)
+        # Replay inside the window still refused.
+        with self.assertRaises(Exception):
+            k._consume_nonce("fresh-nonce")
+
     def test_l05_ipc_refuses_non_socket_path(self):
         from uaoxxx.ipc import KernelServer
         with tempfile.TemporaryDirectory() as d:

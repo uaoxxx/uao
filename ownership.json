@@ -60,7 +60,7 @@
     {
       "path": "docs/AUDIT_REMEDIATION.md",
       "owner": "uao-doc",
-      "sha256": "6677c61f2bbc6daf08ed858a2727f0e5370acea75932dc4319f6a1dbd0d3a74b",
+      "sha256": "67f3b97a2510984c3d98e261b6f384be551a26778e81d053b7d0b6b2bda4a3be",
       "owner_path": "project/docs/AUDIT_REMEDIATION.md"
     },
     {
@@ -247,7 +247,7 @@
     {
       "path": "docs/GAPS.md",
       "owner": "uao-map",
-      "sha256": "74435d3a674eddb67df6cd19698c50e8308381440e4cccfc0188d6654293760b",
+      "sha256": "bcb30d917f8c1b570934b9c37d0a54a6a516c1e41347fa49382922a27cb15d52",
       "owner_path": "project/docs/GAPS.md"
     },
     {

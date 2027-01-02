@@ -99,6 +99,14 @@ def kernel_known_operations(kernel) -> set:
             floors = None
     if floors is not None:
         known &= set(floors)
+    # R7-10: unclassified operations are denied by policy, so
+    # they are not "known" for the feature either.
+    classified = set(getattr(policy, "financial_operations",
+                             set()) or set()) | set(
+        getattr(policy, "non_financial_operations", set())
+        or set())
+    if classified:
+        known &= classified
     known -= set(getattr(policy, "denied_operations", set()) or set())
     return known
 
@@ -122,6 +130,13 @@ def onboard_operations(kernel, operations, floors: dict | None = None,
             # R6 H-01: registering an operation means giving it a
             # kernel cost floor too, else policy fails closed.
             kernel.policy.operation_min_cost.setdefault(op, 1.0)
+        # R7-10: registering also declares classification.
+        # Scenario operations are declared non-financial here,
+        # explicitly, unless already financial (pay/transfer
+        # keep their schema obligation).
+        if op not in kernel.policy.financial_operations:
+            kernel.policy.non_financial_operations = \
+                kernel.policy.non_financial_operations | {op}
         kernel.inbox.seed_internal(Capability(
             f"internal:{op}", op, floor,
             resources=frozenset(scope or [f"internal:{op}"])))

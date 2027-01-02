@@ -51,7 +51,11 @@ def require_finite(v: Any, name: str, *, minimum: float | None = None) -> float:
     """Return ``float(v)`` or raise ValidationError (rejects bool/NaN/Inf)."""
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         raise ValidationError(f"{name} must be a finite number")
-    out = float(v)
+    try:
+        out = float(v)
+    except OverflowError:
+        raise ValidationError(
+            f"{name} must be finite (overflow rejected)") from None
     if not math.isfinite(out):
         raise ValidationError(f"{name} must be finite (NaN/Inf rejected)")
     if minimum is not None and out < minimum:

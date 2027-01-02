@@ -61,7 +61,10 @@ def make_kernel(state_path=None, context=COMPANY):
 
 def effect(op="echo", principal="alice", resource=None, cost=0.0, risk="R1",
            **kw):
-    return Effect(uuid.uuid4().hex, op, principal, resource, {}, cost, risk,
+    # R7-10 fixture conformance: financial effects carry the
+    # schema-declared amount field.
+    params = {"amount": float(cost)} if op in ("pay", "transfer") else {}
+    return Effect(uuid.uuid4().hex, op, principal, resource, params, cost, risk,
                   **kw)
 
 
@@ -327,6 +330,9 @@ class TestN05InboxMandatory(unittest.TestCase):
         k.policy.known_operations.add("archive")
         k.policy.operation_min_risk["archive"] = "R1"
         k.policy.operation_min_cost["archive"] = 1.0  # R6 H-01
+        # R7-10: onboarding declares the classification too.
+        k.policy.non_financial_operations = \
+            k.policy.non_financial_operations | {"archive"}
         k.shell.context = ContextPack(
             "company", "company", ["mock"], ["echo", "archive"])
         aauth = grant_authority(k, k._admin_key, "alice", ["archive"],

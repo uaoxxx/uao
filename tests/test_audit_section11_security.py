@@ -194,6 +194,131 @@ class TestM08ParameterKeyLists(unittest.TestCase):
             parameter_target_violations({"target": "r1"}, "r1"), [])
 
 
+class TestR710FinancialSchema(unittest.TestCase):
+    """R7-10: budget enforced on the schema-declared amount field.
+
+    Behavioural, through the gateway with a signed approval and a
+    1000 budget: every spelling of an over-budget amount is
+    denied, including beside a small declared amount.  Mutation:
+    disabling financial_schema_violation in PolicyEngine.evaluate
+    makes the non-English/respelled cases execute again.
+    """
+
+    def _submit_pay(self, params, currency_rates=None):
+        from test_kernel import approve_signed, signed
+        k, key, alice, bob, auth = make_kernel()
+        if currency_rates is not None:
+            k.policy.operation_schemas["pay"][
+                "currency_rates"] = currency_rates
+        e = Effect(uuid.uuid4().hex, "pay", "alice", "r1", params,
+                   5.0, "R3")
+        ap = approve_signed(k, e, alice, bob)
+        return k.gateway.submit(
+            alice, auth, e, "mock",
+            signature_hex=signed(key, e, approval_id=ap.approval_id,
+                                 deployment_id=k.deployment_id),
+            approval_id=ap.approval_id)
+
+    def test_r7_10_over_budget_any_key_name_denied(self):
+        for params in ({"amount": 999999}, {"مبلغ": 999999},
+                       {"montant": 999999}, {"qty": 999999},
+                       {"am0unt": 999999},
+                       {"amount": 1, "مبلغ": 999999},
+                       {"amount": 1, "qty": 999999},
+                       {"amount": "999999"}, {}):
+            r = self._submit_pay(params)
+            self.assertEqual(r.status, "denied", (params, r.reason))
+
+    def test_r7_10_declared_amount_within_budget_executes(self):
+        # Currency priced by the operator schema (SAR = 1 budget
+        # unit here): 50 priced units inside the 1000 budget.
+        r = self._submit_pay({"amount": 50, "currency": "SAR",
+                              "reference": "invoice-1"},
+                             currency_rates={"SAR": 1.0})
+        self.assertEqual(r.status, "executed", r.reason)
+
+    def test_r7_10_unpriced_currency_refused(self):
+        # No schema rate: the amount cannot be charged against
+        # the budget, however small it looks.  Mutation: pricing
+        # every currency 1:1 executes this.
+        r = self._submit_pay({"amount": 50, "currency": "KWD"})
+        self.assertEqual(r.status, "denied", r.reason)
+        self.assertIn("not priced", r.reason)
+
+    def test_r7_10_priced_currency_over_budget_denied(self):
+        # 50 units at an operator rate of 100 budget units each
+        # is 5000 against a 1000 budget.
+        r = self._submit_pay({"amount": 50, "currency": "KWD"},
+                             currency_rates={"KWD": 100.0})
+        self.assertEqual(r.status, "denied", r.reason)
+
+    def test_r7_10_bool_currency_refused(self):
+        # Reviewer break (round 2): currency=True slipped past
+        # the priced-currency check through the bool-field
+        # allowance and executed unpriced.  The currency field
+        # is a priced string only.  Mutation: letting a bool
+        # currency field continue executes this.
+        r = self._submit_pay({"amount": 50, "currency": True},
+                             currency_rates={"SAR": 1.0})
+        self.assertEqual(r.status, "denied", r.reason)
+        self.assertIn("currency", r.reason)
+
+    def test_r7_10_priced_amount_overflow_refused(self):
+        # Reviewer break (round 2): 50 at rate 1e308 overflows
+        # to inf; the uncomputable declared amount was priced
+        # as zero and executed.  Mutation: `declared_amount(...)
+        # or 0.0` in effective_cost executes this.
+        r = self._submit_pay({"amount": 50, "currency": "KWD"},
+                             currency_rates={"KWD": 1e308})
+        self.assertEqual(r.status, "denied", r.reason)
+
+    def test_r7_10_unclassified_new_operation_refused(self):
+        # A new operation outside the built-in financial set,
+        # with floor+cost onboarded but no classification, is
+        # refused -- never priced as non-financial by default.
+        # Mutation: dropping the classification check allows it.
+        policy = PolicyEngine(
+            known_operations={"wire"},
+            operation_min_risk={"wire": "R3"},
+            operation_min_cost={"wire": 10.0})
+        alice = Principal("alice", "agent", "human-alice")
+        auth = Authority("a1", "alice", frozenset({"wire"}),
+                         frozenset({"r1"}), time.time() + 3600,
+                         1000.0, 3, 100, risk_ceiling="R3")
+        e = Effect(uuid.uuid4().hex, "wire", "alice", "r1",
+                   {"amount": 999999}, 1.0, "R3")
+        decision = policy.evaluate(alice, auth, e)
+        self.assertFalse(decision.allowed)
+        self.assertIn("unclassified", decision.reason)
+        # Declared non-financial by the operator: policy passes
+        # (that declaration is the named operator residual).
+        policy.non_financial_operations = frozenset({"wire"})
+        small = Effect(uuid.uuid4().hex, "wire", "alice", "r1",
+                       {}, 1.0, "R3")
+        self.assertTrue(policy.evaluate(alice, auth, small).allowed)
+
+    def test_r7_10_overlong_string_field_refused(self):
+        r = self._submit_pay({"amount": 1,
+                              "description": "x" * 300})
+        self.assertEqual(r.status, "denied", r.reason)
+
+    def test_r7_10_financial_op_without_schema_amount_refused(self):
+        policy = PolicyEngine(
+            known_operations={"pay", "wire"},
+            financial_operations=frozenset({"pay", "wire"}),
+            operation_min_risk={"pay": "R3", "wire": "R3"},
+            operation_min_cost={"pay": 10.0, "wire": 10.0})
+        alice = Principal("alice", "agent", "human-alice")
+        auth = Authority("a1", "alice", frozenset({"wire"}),
+                         frozenset({"r1"}), time.time() + 3600,
+                         1000.0, 3, 100, risk_ceiling="R3")
+        e = Effect(uuid.uuid4().hex, "wire", "alice", "r1",
+                   {"amount": 1}, 1.0, "R3")
+        decision = policy.evaluate(alice, auth, e)
+        self.assertFalse(decision.allowed)
+        self.assertIn("no declared amount field", decision.reason)
+
+
 class TestL06LoopbackWarning(unittest.TestCase):
     def test_l06_warning_uses_loopback_predicate(self):
         # 127.0.0.2 is loopback (api._is_loopback_host) but was not

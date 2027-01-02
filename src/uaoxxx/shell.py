@@ -113,8 +113,9 @@ class AdapterRejectedError(RuntimeError):
 #      (R-04).  Collateral: a gc
 #      callback another thread appends during the guard window is
 #      likewise removed at exit; the list is process-global.
-# The gateway wraps every adapter.execute in egress_guard() with
-# the allowlist CAPTURED AT REGISTRATION (AdapterRegistry below),
+# The gateway executes every adapter in a separate OS-isolated
+# process (adapter_process, R7-11/R7-12) under egress_guard()
+# with the allowlist CAPTURED AT REGISTRATION (AdapterRegistry),
 # never queried from the adapter at execute time: an adapter that
 # widens its answer after registration (mutated config, a timer, a
 # prior call) gains nothing (stage 4 reviewer attack 3).  DNS is
@@ -196,9 +197,14 @@ class AdapterRejectedError(RuntimeError):
 # the audit-mediated operations above (fail closed) -- that is
 # not a claim that every thread is cut: the unmediated
 # channels (a)-(f) remain open at the sizes stated.
-# Closing the deferred/native/pre-connected/prebound-fork_exec
-# remainder needs process separation + an OS-level egress
-# policy, not claimed here.
+# R7-11/R7-12: gateway dispatch now supplies that process
+# separation + OS-level egress policy (adapter_process: network
+# namespace + seccomp in the child, kernel-mediated proxy to
+# captured origins only), so on the dispatch path the channels
+# above deliver zero bytes.  This guard alone, for direct
+# in-process callers of adapter.execute/egress_guard, still has
+# exactly the residual limit stated above -- it is the second
+# layer, not the guarantee.
 _egress_local = threading.local()
 _egress_installed = False
 _egress_install_lock = threading.Lock()
@@ -1185,10 +1191,43 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
+# R7-11/R7-12: inside an isolated adapter child process the
+# child has no network path; _post_json_once delegates to the
+# kernel-process proxy installed here by adapter_process, which
+# performs the POST only to a registration-captured origin.
+# In the kernel process (and for direct library callers) this is
+# None and the POST happens directly under egress_guard.
+_adapter_proxy = None
+
+
+def _set_adapter_proxy(proxy) -> None:
+    global _adapter_proxy
+    _adapter_proxy = proxy
+
+
 def _post_json_once(url: str, payload: dict, timeout: float,
                     headers: dict | None = None,
                     allowed_origins=None) -> dict:
-    """POST JSON exactly once; classify the outcome per H-01 (module docstring)."""
+    """POST JSON exactly once; classify the outcome per H-01 (module docstring).
+
+    In an isolated adapter child this routes through the kernel
+    proxy (R7-11/R7-12); the origin check below still applies
+    first, and the parent re-checks against the captured
+    allowlist before any byte leaves the kernel process."""
+    if _origin_of(url) not in (allowed_origins or frozenset()):
+        _egress_deny(f"adapter URL origin {_origin_of(url)}")
+    if _adapter_proxy is not None:
+        return _adapter_proxy(url, payload, timeout, headers)
+    return _post_json_once_direct(url, payload, timeout,
+                                  headers=headers,
+                                  allowed_origins=allowed_origins)
+
+
+def _post_json_once_direct(url: str, payload: dict, timeout: float,
+                           headers: dict | None = None,
+                           allowed_origins=None) -> dict:
+    """The direct POST.  Kernel process / direct callers only;
+    adapter children reach it solely via the kernel proxy."""
     if not (url.startswith("http://") or url.startswith("https://")):
         raise AdapterRejectedError(0, f"refusing non-http(s) adapter URL {url!r}")
     # Egress deny-by-default (S-01): the exact origin must be on

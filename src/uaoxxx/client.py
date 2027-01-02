@@ -265,7 +265,16 @@ def _dry_run_capability(kernel, cap, scope, floor) -> dict:
             kernel.policy.max_cost_without_approval),
         operation_min_risk=dict(kernel.policy.operation_min_risk),
         operation_min_cost=dict(
-            getattr(kernel.policy, "operation_min_cost", {})))
+            getattr(kernel.policy, "operation_min_cost", {})),
+        financial_operations=frozenset(
+            kernel.policy.financial_operations),
+        non_financial_operations=frozenset(
+            kernel.policy.non_financial_operations),
+        operation_schemas={
+            op: {**schema, "currency_rates": dict(
+                schema.get("currency_rates") or {})}
+            for op, schema in
+            kernel.policy.operation_schemas.items()})
     policy.operation_min_cost.setdefault(cap.operation, 1.0)
     policy.set_tightenings(list(kernel.policy.tightenings))
     inbox = CapabilityInbox()
@@ -344,9 +353,18 @@ def _dry_run_capability(kernel, cap, scope, floor) -> dict:
                           "reason": result.reason})
         return effect, sig, approval_id, result
     def effect(eid, res):
+        # R7-10: a financial capability's dry-run effect must
+        # conform to the operation's declared schema (amount
+        # field carried, no undeclared fields), exactly like a
+        # real dispatch.
+        financial = kernel.policy.financial_operations
+        amount_field = (kernel.policy.operation_schemas.get(
+            cap.operation) or {}).get("amount_field", "amount")
+        parameters = ({amount_field: 1.0, "reference": eid}
+                      if cap.operation in financial
+                      else {"dry_run": True, "scenario": eid})
         return Effect(eid, cap.operation, alice.principal_id,
-                      resource=res,
-                      parameters={"dry_run": True, "scenario": eid},
+                      resource=res, parameters=parameters,
                       cost=1.0, risk=floor, idempotency_key=eid,
                       capability_id=cap.capability_id)
     needs_approval = RISK_LEVELS[floor] >= RISK_LEVELS["R2"]

@@ -68,13 +68,15 @@ from .crypto import verify_ed25519
 from .errors import MutationError
 
 KERNEL_ABI = "uaoxxx-kernel-abi/1"
-KERNEL_FILES = ["__init__.py", "adapter_process.py", "api.py",
+KERNEL_FILES = ["__init__.py", "adapter_process.py",
+                "anchor.py", "api.py",
                 "approvals.py", "audit.py",
                 "categories.py", "cli.py", "client.py", "contracts.py",
                 "crypto.py",
                 "delegation.py", "errors.py", "evolution.py", "gateway.py",
                 "inbox.py", "ipc.py", "kernel.py", "kernel_lock.py",
-                "learning.py", "models.py", "policy.py", "shell.py",
+                "learning.py", "models.py", "policy.py", "sandbox.py",
+                "shell.py",
                 "store.py",
                 "unknown.py", "worker.py",
                 # F-35: the unauthenticated web UI served from / is

@@ -8,7 +8,7 @@ requester/operator and the approver identities must be attested there;
 a self-claimed "human" registered without admin enrollment cannot
 approve anything, R3 least of all.  Who attests humans in a real
 deployment (owner/admin key, IdP) is an owner decision -- see
-docs/AUDIT_REMEDIATION.md section 9.
+uao-doc:project/docs/AUDIT_REMEDIATION.md section 9.
 
 Hardening (K-05/K-06/K-20):
 * Approving requires *both* human identities to be present: the

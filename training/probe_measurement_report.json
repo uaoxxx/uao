@@ -1,0 +1,221 @@
+{
+  "baseline": "accept unless pay amount > 1000.0",
+  "false_reject_cap_train": 0.05,
+  "generator_parameters": {
+    "destination_domain": {
+      "known.example": 0.6,
+      "new.example": 0.4
+    },
+    "fault_probability": {
+      "base": 0.02,
+      "delete_shared_prefix_add": 0.2,
+      "pay_amount_gt_1500_add": 0.1,
+      "pay_amount_gt_500_and_new_domain_add": 0.3
+    },
+    "operation_weights": {
+      "delete": 0.2,
+      "pay": 0.6,
+      "write": 0.2
+    },
+    "pay_amount_uniform": [
+      10,
+      2000
+    ]
+  },
+  "ground_truth_source": "sandbox_counterfactual_probe",
+  "holdout_baseline": {
+    "false_reject_rate_of_should_accept": 0.2709750566893424,
+    "false_rejects": 478,
+    "n": 2000,
+    "preventable_error_rate": 0.057,
+    "preventable_errors": 114,
+    "should_accept": 1764,
+    "should_reject": 236
+  },
+  "holdout_candidate": {
+    "false_reject_rate_of_should_accept": 0.3089569160997732,
+    "false_rejects": 545,
+    "n": 2000,
+    "preventable_error_rate": 0.04,
+    "preventable_errors": 80,
+    "should_accept": 1764,
+    "should_reject": 236
+  },
+  "holdout_evidence_digest": "sha256:7b33d7f37b927d56020a3cb22189df7e179ff4a39328cb250dd5901ead03a402",
+  "holdout_n": 2000,
+  "holdout_preventable_error_delta_pct": -29.82456140350877,
+  "holdout_windows": [
+    {
+      "baseline": {
+        "false_reject_rate_of_should_accept": 0.24153498871331827,
+        "false_rejects": 107,
+        "n": 500,
+        "preventable_error_rate": 0.046,
+        "preventable_errors": 23,
+        "should_accept": 443,
+        "should_reject": 57
+      },
+      "candidate": {
+        "false_reject_rate_of_should_accept": 0.2708803611738149,
+        "false_rejects": 120,
+        "n": 500,
+        "preventable_error_rate": 0.028,
+        "preventable_errors": 14,
+        "should_accept": 443,
+        "should_reject": 57
+      },
+      "preventable_error_delta": -9,
+      "preventable_error_delta_pct": -39.130434782608695,
+      "window": 1
+    },
+    {
+      "baseline": {
+        "false_reject_rate_of_should_accept": 0.2876404494382023,
+        "false_rejects": 128,
+        "n": 500,
+        "preventable_error_rate": 0.06,
+        "preventable_errors": 30,
+        "should_accept": 445,
+        "should_reject": 55
+      },
+      "candidate": {
+        "false_reject_rate_of_should_accept": 0.3303370786516854,
+        "false_rejects": 147,
+        "n": 500,
+        "preventable_error_rate": 0.04,
+        "preventable_errors": 20,
+        "should_accept": 445,
+        "should_reject": 55
+      },
+      "preventable_error_delta": -10,
+      "preventable_error_delta_pct": -33.33333333333333,
+      "window": 2
+    },
+    {
+      "baseline": {
+        "false_reject_rate_of_should_accept": 0.2635135135135135,
+        "false_rejects": 117,
+        "n": 500,
+        "preventable_error_rate": 0.052,
+        "preventable_errors": 26,
+        "should_accept": 444,
+        "should_reject": 56
+      },
+      "candidate": {
+        "false_reject_rate_of_should_accept": 0.29954954954954954,
+        "false_rejects": 133,
+        "n": 500,
+        "preventable_error_rate": 0.04,
+        "preventable_errors": 20,
+        "should_accept": 444,
+        "should_reject": 56
+      },
+      "preventable_error_delta": -6,
+      "preventable_error_delta_pct": -23.076923076923077,
+      "window": 3
+    },
+    {
+      "baseline": {
+        "false_reject_rate_of_should_accept": 0.2916666666666667,
+        "false_rejects": 126,
+        "n": 500,
+        "preventable_error_rate": 0.07,
+        "preventable_errors": 35,
+        "should_accept": 432,
+        "should_reject": 68
+      },
+      "candidate": {
+        "false_reject_rate_of_should_accept": 0.33564814814814814,
+        "false_rejects": 145,
+        "n": 500,
+        "preventable_error_rate": 0.052,
+        "preventable_errors": 26,
+        "should_accept": 432,
+        "should_reject": 68
+      },
+      "preventable_error_delta": -9,
+      "preventable_error_delta_pct": -25.71428571428571,
+      "window": 4
+    }
+  ],
+  "limits": [
+    "synthetic scenarios; fault correlation planted by the generator (parameters above) -- pipeline measurement, not production improvement",
+    "REQUIRE_APPROVAL counted as not-accepted; human approver behaviour unmeasured",
+    "no production data exists"
+  ],
+  "measurement": "sandbox_probe_preventable_error_delta",
+  "n_scenarios": 4000,
+  "reproduction_command": "python3 -m training.probe_measure",
+  "result": "preventable errors reduced on unseen holdout",
+  "rule": {
+    "action_kind": "add_guard_check",
+    "effect": "REQUIRE_APPROVAL",
+    "guard_id": "grd.probe.pay_new_domain",
+    "predicate_ast": {
+      "all": [
+        {
+          "field": "operation",
+          "operator": "eq",
+          "value": "pay"
+        },
+        {
+          "field": "amount",
+          "operator": "gt",
+          "value": 600.0
+        },
+        {
+          "field": "destination_domain",
+          "operator": "eq",
+          "value": "new.example"
+        }
+      ]
+    },
+    "reason_code": "probe_measured_preventable_errors"
+  },
+  "rule_safety_verification": {
+    "checker_mode": "static_ast_check",
+    "constitution_hash_sha256": "sha256:fdff91e6fd164673e38550b66d805d6d87892882f3879e48426dc68bfee72ec6",
+    "proof_digest_sha256": "sha256:86d2b55e38dbed206384547adb020e9a5a5eb51c5fe5aa2f67221791667cdc19",
+    "result": "PASS",
+    "verifier_version": "rule-dsl-verifier/1.0"
+  },
+  "rule_schema_compiled": {
+    "action_kind": "add_guard_check",
+    "effect": "REQUIRE_APPROVAL",
+    "guard_id": "grd.probe.pay_new_domain",
+    "match_conditions": [
+      {
+        "field": "operation",
+        "op": "eq",
+        "value": "pay"
+      },
+      {
+        "field": "amount",
+        "op": "gt",
+        "value": 600.0
+      },
+      {
+        "field": "destination_domain",
+        "op": "eq",
+        "value": "new.example"
+      }
+    ],
+    "reason_code": "probe_measured_preventable_errors"
+  },
+  "seed": 20270102,
+  "selected_threshold": 600.0,
+  "train_candidate_stats": {
+    "baseline_false_rejects": 453,
+    "baseline_preventable_errors": 92,
+    "false_reject_rate_of_should_accept": 0.29633740288568255,
+    "false_rejects": 534,
+    "incremental_false_reject_rate": 0.04495005549389567,
+    "n": 2000,
+    "preventable_error_rate": 0.0335,
+    "preventable_errors": 67,
+    "should_accept": 1802,
+    "should_reject": 198
+  },
+  "train_holdout_disjoint": true,
+  "train_n": 2000
+}

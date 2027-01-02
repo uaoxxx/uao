@@ -1,0 +1,84 @@
+# Owner-paste kit: copy to .github/workflows/rust-ci.yml unchanged.
+# Kai has not applied this file; workflow files are owner-pasted in
+# this repository (connector cannot write .github/workflows/*).
+# Fingerprint (sha256 of this file) is recorded in rust/ci/README.md;
+# match it before pasting.
+#
+# Gates (directive ja-3a.3/ja-3a.4): cargo test, clippy -D warnings,
+# cargo audit, llvm-cov >= 80% lines, reproducible release build
+# (built twice, hashes compared and declared), and the 10,000-case
+# Python/Rust decision parity run. The performance smoke here is
+# --skip-kernel-lock and declared as such: the locked measurement
+# requires the owner-signed kernel.lock and is run by
+# rust/scripts/measure_rust_stage4.py without the skip flag.
+name: rust-ci
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["rust/**", "src/**", "scripts/measure_stage4.py"]
+  pull_request:
+    paths: ["rust/**", "src/**", "scripts/measure_stage4.py"]
+permissions:
+  contents: read
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install pinned Python dependencies (parity/perf scripts)
+        run: python -m pip install -r requirements-dev.txt
+      - name: Install Rust toolchain (stable, clippy, llvm-tools)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, llvm-tools-preview
+      - name: Toolchain versions (declared beside binary hash)
+        run: |
+          rustc --version
+          cargo --version
+      - name: Cargo test (locked)
+        working-directory: rust
+        run: cargo test --locked
+      - name: Clippy (deny warnings)
+        working-directory: rust
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Install cargo-audit and cargo-llvm-cov
+        run: cargo install cargo-audit cargo-llvm-cov --locked
+      - name: Cargo audit
+        working-directory: rust
+        run: cargo audit
+      - name: Coverage (llvm-cov, gated at 80% lines)
+        working-directory: rust
+        run: cargo llvm-cov --locked --fail-under-lines 80
+      - name: Reproducible release build (twice, hash declared)
+        working-directory: rust
+        env:
+          CARGO_INCREMENTAL: "0"
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=."
+          cargo build --locked --release
+          sha256sum target/release/uaoxxx-kernel | tee /tmp/binary-1.sha256
+          CARGO_TARGET_DIR=/tmp/rust-target-2 cargo build --locked --release
+          sha256sum /tmp/rust-target-2/release/uaoxxx-kernel | tee /tmp/binary-2.sha256
+          test "$(cut -d' ' -f1 /tmp/binary-1.sha256)" = "$(cut -d' ' -f1 /tmp/binary-2.sha256)"
+          echo "binary_sha256=$(cut -d' ' -f1 /tmp/binary-1.sha256)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Behavioural parity, 10000 measure_stage4 cases
+        run: |
+          PYTHONPATH=src:. python rust/scripts/parity_stage4.py \
+            --binary rust/target/release/uaoxxx-kernel \
+            --report /tmp/parity-report.json
+      - name: Performance smoke (skip-lock declared, not the ja-3 gate)
+        run: |
+          PYTHONPATH=src:. python rust/scripts/measure_rust_stage4.py \
+            --binary rust/target/release/uaoxxx-kernel \
+            --skip-kernel-lock --sequential 200 --concurrent 800

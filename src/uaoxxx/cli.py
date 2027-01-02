@@ -95,7 +95,9 @@ def _kernel(args, read_only: bool = False) -> Kernel:
               "registrars", file=sys.stderr)
     common = dict(
         identity_mode="development"
-        if getattr(args, "identity_dev_mode", False) else None,
+        if getattr(args, "identity_dev_mode", False)
+        else "production"
+        if getattr(args, "production", False) else None,
         model_dir="" if getattr(args, "no_model", False)
         else getattr(args, "model_dir", None),
         kernel_lock_path=getattr(args, "kernel_lock", None),
@@ -334,7 +336,8 @@ def _forwarded_state_args(args) -> list:
     for flag, attr in (("--ephemeral", "ephemeral"),
                        ("--no-model", "no_model"),
                        ("--skip-kernel-lock", "skip_kernel_lock"),
-                       ("--identity-dev-mode", "identity_dev_mode")):
+                       ("--identity-dev-mode", "identity_dev_mode"),
+                       ("--production", "production")):
         if getattr(args, attr, False):
             out.append(flag)
     return out
@@ -786,6 +789,60 @@ def _serve(args) -> int:
                 child.kill()
         shutil.rmtree(tmpdir, ignore_errors=True)
 
+def _anchor_checkpoint(args) -> int:
+    """Z-07: signed checkpoint of the audit-chain head, for
+    append-only publication in uaoxxx/uao-anchor.  The signing
+    key is read from a PEM file with a getpass passphrase,
+    exactly like sign-lock; it never comes from argv/env."""
+    from .anchor import make_checkpoint
+    k = _kernel(args, read_only=not getattr(
+        args, "ephemeral", False))
+    try:
+        password = getpass.getpass(
+            "Passphrase for anchor signing key (empty if the "
+            "PEM is unencrypted): ")
+        try:
+            key = _load_signing_key(args.key, password)
+        except Exception as e:
+            print(f"error: cannot load Ed25519 signing key "
+                  f"from {args.key}: {e}", file=sys.stderr)
+            return 2
+        finally:
+            password = ""
+        doc = make_checkpoint(
+            k.audit, k.deployment_id, key,
+            prev_checkpoint_sha256=args.prev_checkpoint_sha256)
+    finally:
+        k.close()
+    text = json.dumps(doc, indent=2, sort_keys=True) + "\n"
+    if args.out:
+        tmp_path = args.out + ".tmp"
+        with open(tmp_path, "w") as f:
+            f.write(text)
+        os.replace(tmp_path, args.out)
+    print(text, end="")
+    return 0
+
+
+def _verify_anchor(args) -> int:
+    """Z-07: verify a signed checkpoint against the local
+    chain; a rewritten chain is refused (exit 1)."""
+    from .anchor import verify_checkpoint
+    with open(args.checkpoint) as f:
+        doc = json.load(f)
+    k = _kernel(args, read_only=not getattr(
+        args, "ephemeral", False))
+    try:
+        ok, why = verify_checkpoint(
+            doc, k.audit, args.pinned_key,
+            deployment_id=k.deployment_id)
+    finally:
+        k.close()
+    print(json.dumps({"anchor_valid": ok, "why": why},
+                     indent=2))
+    return 0 if ok else 1
+
+
 def main(argv=None) -> int:
     # allow_abbrev=False: otherwise "--token X" would be silently accepted
     # as an abbreviation of --token-env, defeating O-04.
@@ -842,6 +899,12 @@ def main(argv=None) -> int:
                  "UAOXXX_IDENTITY_THRESHOLD, M>=3 and N>=5 "
                  "(3-of-5 production floor, N-03/S-02)")
         parser.add_argument(
+            "--production", action="store_true",
+            help="production identity mode: refuse to boot "
+                 "without five distinct registrar humans and "
+                 "threshold 3 (3-of-5, b-5); development "
+                 "1-of-1 is --identity-dev-mode, labelled")
+        parser.add_argument(
             "--skip-kernel-lock", action="store_true",
             help="explicit tests/development bypass of kernel.lock "
                  "fingerprint + owner-signature boot verification "
@@ -888,6 +951,27 @@ def main(argv=None) -> int:
              "(HMAC-signed Unix-socket RPC, S-01); spawned by serve")
     kp.add_argument("--socket-path", required=True)
     _state_args(kp)
+    ac = sub.add_parser(
+        "anchor-checkpoint",
+        help="write a signed audit-chain checkpoint for "
+             "append-only publication (Z-07); key PEM "
+             "passphrase via getpass only")
+    ac.add_argument("--key", required=True,
+                    help="path to the anchor Ed25519 private-key PEM")
+    ac.add_argument("--out", default=None,
+                    help="checkpoint JSON output path")
+    ac.add_argument("--prev-checkpoint-sha256", default=None,
+                    help="sha256 of the previous published "
+                         "checkpoint (chain of checkpoints)")
+    _state_args(ac)
+    va = sub.add_parser(
+        "verify-anchor",
+        help="verify a signed checkpoint against the local "
+             "audit chain (Z-07); rewritten chain exits 1")
+    va.add_argument("--checkpoint", required=True)
+    va.add_argument("--pinned-key", required=True,
+                    help="pinned anchor public key hex")
+    _state_args(va)
     sv.add_argument("--token-env", default="UAOXXX_API_TOKEN",
                     help="name of env var holding the API token "
                          "(default: UAOXXX_API_TOKEN)")
@@ -953,6 +1037,10 @@ def main(argv=None) -> int:
         return 0 if ok else 1
     elif args.cmd == "serve":
         return _serve(args)
+    elif args.cmd == "anchor-checkpoint":
+        return _anchor_checkpoint(args)
+    elif args.cmd == "verify-anchor":
+        return _verify_anchor(args)
     return 0
 
 if __name__ == "__main__":

@@ -444,13 +444,6 @@ class TestN10RequestSignatureScope(unittest.TestCase):
 
 
 class TestN08N09Artifacts(unittest.TestCase):
-    def test_readme_uses_bash_release_check(self):
-        with open(os.path.join(ROOT, "README.md")) as f:
-            readme = f.read()
-        self.assertIn("bash release-check.sh", readme)
-        self.assertFalse(any(line.strip().startswith("./release-check.sh")
-                             for line in readme.splitlines()))
-
     def test_weights_manifest_covers_published_weights(self):
         path = os.path.join(ROOT, "artifacts", "hf", "model", "manifests",
                             "weights_manifest.json")

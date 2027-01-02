@@ -81,7 +81,7 @@ from .unknown import Reconciler
 # serve time, different budget/depth formulas and caps), so published
 # training metrics did not describe the served feature vector.
 # Residuals that formula-sharing cannot remove are documented in
-# METRICS.md (H-04/H-05 section): the model is only invoked after
+# uao-doc:project/METRICS.md (H-04/H-05 section): the model is only invoked after
 # steps 1/4/5 pass, so signature_state/context_match/
 # capability_maturity are degenerate (=1.0) on every served request
 # even though they are now computed from the real signature/context/
@@ -187,7 +187,7 @@ def compute_model_features(*, principal_id: str,
     Facts that differ by conditioning (the model is only invoked
     after gateway steps 1/4/5 pass, so signature/context/maturity
     are degenerate at serve time) remain a documented distribution
-    difference, not a formula difference (METRICS.md)."""
+    difference, not a formula difference (uao-doc:project/METRICS.md)."""
     auth = authority
     return {
         "risk": RISK_LEVELS.get(effective_risk or effect.risk, 1) / 3.0,
@@ -348,7 +348,7 @@ class ToolGateway:
         executed, as the training label does.  Entries written
         before adapter attribution was added to deny/executed
         details carry no adapter and are excluded from the adapter
-        denominator (documented residual, METRICS.md).  Counters are
+        denominator (documented residual, uao-doc:project/METRICS.md).  Counters are
         folded incrementally from the chain (each entry processed
         once), so feature computation stays O(new entries), not
         O(chain) per request."""
@@ -416,7 +416,7 @@ class ToolGateway:
         signature/context/maturity on any request that reaches
         step 6, because steps 1/4/5 already passed; that
         conditioning difference vs training records is documented
-        in METRICS.md, not hidden.  Unknown facts are 0.0."""
+        in uao-doc:project/METRICS.md, not hidden.  Unknown facts are 0.0."""
         approval = self.approvals.get(approval_id) if approval_id \
             else None
         approval_usable = bool(
@@ -954,7 +954,9 @@ class ToolGateway:
                 # the in-child second layer.
                 from .adapter_process import execute_adapter_isolated
                 output = execute_adapter_isolated(
-                    adapter, effect, captured)
+                    adapter, effect, captured,
+                    protected_paths=getattr(
+                        self, "protected_paths", ()))
             except UnknownOutcomeError as e:
                 self.reconciler.mark_unknown(
                     effect, str(e), adapter_name=adapter_name,

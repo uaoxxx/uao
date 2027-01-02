@@ -18,7 +18,8 @@ import time, uuid
 from dataclasses import dataclass, field
 from .categories import require_finite, require_int
 from .errors import LearningError, ValidationError
-from .learning import KernelLearning, LearningRecord
+from .learning import (RULE_FIELD_TYPES, KernelLearning, LearningRecord,
+                       check_rule_no_authority_widening)
 
 @dataclass
 class MetricTracker:
@@ -88,6 +89,15 @@ class GateCriteria:
                 # -- flipping free accepts is its intended effect.
                 # Everything else keeps the plain rate gate.
                 reasons.append("change rate above gate")
+        # ج-4: a typed DSL rule must pass the formal
+        # no-authority-widening check at gate time too (it is also
+        # checked at observe/approve/activate in learning.py).
+        if record.proposed_rule is not None:
+            ok, why, _ = check_rule_no_authority_widening(
+                record.proposed_rule, record.level)
+            if not ok:
+                reasons.append(
+                    "rule DSL verification failed: " + "; ".join(why))
         # Accuracy from later outcomes (K-13): prefer the learning
         # registry's measured value; fall back to a recorded metric.
         acc = learning.decision_accuracy() if learning is not None else None
@@ -156,10 +166,23 @@ class EvolutionEngine:
                     rec.action == "tighten" and \
                     rec.operation == (failing_op or None):
                 return None  # L-01: already proposed, still open
+        # ج-4: the proposal carries a typed DSL rule (restrictive
+        # effect only, formally verified non-widening) instead of
+        # free text alone.
         r = self.learning.observe(
             "error", f"{len(wrong)} incorrect decisions observed",
             "tighten derived guard for the failing context", "L1",
-            "tighten", operation=failing_op or None)
+            "tighten", operation=failing_op or None,
+            proposed_rule=({
+                "action_kind": "add_guard_check",
+                "guard_id": f"grd.evolution.{failing_op}",
+                "predicate_ast": {"all": [{
+                    "field": "operation", "operator": "eq",
+                    "value": failing_op}]},
+                "effect": "REQUIRE_APPROVAL",
+                "reason_code": "repeated_incorrect_decisions",
+            } if failing_op in RULE_FIELD_TYPES["operation"][1]
+                else None))
         step = EvolutionStep(uuid.uuid4().hex, "close_gap",
                              "tighten guard after repeated failures", r.record_id)
         self.steps.append(step)

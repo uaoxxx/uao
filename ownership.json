@@ -35,9 +35,9 @@
     },
     {
       "path": "SECURITY.md",
-      "owner": "uao-doc",
-      "sha256": "f56badbdf095398560c1e2d05a8f05082477f820f148bfb0d8e215841cb13dd5",
-      "owner_path": "project/SECURITY.md"
+      "owner": "uao",
+      "sha256": "f29adeaab20d6d68a83d1f7288a16424cef7530ac454066b042845690e2762bd",
+      "owner_path": "SECURITY.md"
     },
     {
       "path": "STATUS.md",
@@ -156,9 +156,9 @@
     },
     {
       "path": "docs/measurements/stage4-measurements.json",
-      "owner": "uao-doc",
-      "sha256": "98b191087980a54ac319a2ebf13ce2f228def23beacbe791e5c1e557037c3ee4",
-      "owner_path": "project/docs/measurements/stage4-measurements.json"
+      "owner": "uao",
+      "sha256": "9e2b5f08aadbd98f6795db3ed01b9c3dd6f75582a108481e283bcff1cde238ce",
+      "owner_path": "docs/measurements/stage4-measurements.json"
     },
     {
       "path": "docs/measurements/stage4-release-check.log",
@@ -371,5 +371,5 @@
       "owner_path": "project/docs/AUDIT_HISTORY.md"
     }
   ],
-  "fingerprint_note": "sha256 = current owner bytes after Gate 3/6 deliberate edits (2027-01-02); a renamed copy of current owner bytes is caught without ext/. Copies of pre-edit split-source bytes are no longer fingerprint-matched (declared limit)."
+  "fingerprint_note": "sha256 = current owner bytes after Gate 3/6 deliberate edits (2027-01-02) and round-19 Z-08 short SECURITY.md owned by uao; a renamed copy of current owner bytes is caught without ext/. Copies of pre-edit split-source bytes are no longer fingerprint-matched (declared limit). Round-19 merge: docs/measurements/stage4-measurements.json is uao-owned (directive ja-3 published measurement file, not_measured form from round19-b) with sha256 of current uao bytes. Mirrors must carry this identical ownership.json (coordinator raises gitlinks after mirror merges)."
 }

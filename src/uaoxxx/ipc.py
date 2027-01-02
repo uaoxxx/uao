@@ -803,7 +803,7 @@ class KernelRPCServer:
             # dispatch layer's authored validation messages on this
             # HMAC-authenticated operator channel (HTTP token auth
             # precedes it); that residual is declared in
-            # docs/AUDIT_REMEDIATION.md edition 8.
+            # uao-doc:project/docs/AUDIT_REMEDIATION.md edition 8.
             return 403, {"status": "denied",
                          "reason": "malformed request"}, nonce
         except (UaoxxxError, ValueError) as e:

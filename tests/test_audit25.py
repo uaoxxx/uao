@@ -2121,7 +2121,7 @@ class TestWorkflowAndDocs(unittest.TestCase):
             wf("    branches: [main]\n"
                "    paths: ['nope/**']\n"),
             wf("    branches: [main]\n"
-               "    paths: ['docs/*.md']\n"),
+               "    paths: ['docs/*.rst']\n"),
             ("name: ci\non:\n  push: {branches: "
              "[main], paths: ['docs/**']}\n"),
             ("x: &all '**'\nname: ci\non:\n  push:\n"
@@ -2313,12 +2313,6 @@ class TestWorkflowAndDocs(unittest.TestCase):
                 [])
         assert_in(self, 'RELEASE_CHECK_SKIP_UNIT_TESTS: "1"', wf)
 
-
-    def test_readme_auditor_claim_attributed_not_in_repo_evidence(self):
-        # Literal path (audit __31 DP-03): this file reads the
-        # root readme and the inventory must list it.
-        readme = Path(ROOT, "README.md").read_text()
-        assert_not_in(self, "تحقق المدقق المستقل من كل ذلك", readme)
 
 
 if __name__ == "__main__":

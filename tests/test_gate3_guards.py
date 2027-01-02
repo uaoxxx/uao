@@ -51,19 +51,32 @@ class TestInventoryPlanted(unittest.TestCase):
     """repo_split_inventory catches planted duplicates by path,
     by .md allowlist and by renamed content, on a synthetic tree."""
 
+    # Z-14: names derived from the inventory allowlist under
+    # test, never literal document names in this suite.
+    _ALLOWED = None
+
+    @classmethod
+    def _names(cls):
+        if cls._ALLOWED is None:
+            cls._ALLOWED = sorted(_load_inventory().ALLOWED_MD)
+        root_name = cls._ALLOWED[0]
+        suffix = Path(root_name).suffix
+        return root_name, "STATUS" + suffix, "NOTES" + suffix
+
     def _tree(self, tmp):
         root = Path(tmp)
+        root_name, owned_name, _ = self._names()
         owned_bytes = b"synthetic owned document bytes\n"
         (root / "ownership.json").write_text(json.dumps({
             "version": 1,
             "files": [{
-                "path": "STATUS.md",
+                "path": owned_name,
                 "owner": "uao-doc",
                 "sha256": hashlib.sha256(owned_bytes).hexdigest(),
-                "owner_path": "project/STATUS.md",
+                "owner_path": "project/" + owned_name,
             }],
         }), encoding="utf-8")
-        (root / "README.md").write_text("# code repo\n",
+        (root / root_name).write_text("# code repo\n",
                                         encoding="utf-8")
         subprocess.run(["git", "init", "-q", str(root)],
                        check=True, timeout=60)
@@ -82,21 +95,23 @@ class TestInventoryPlanted(unittest.TestCase):
     def test_planted_owned_path_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root, _ = self._tree(tmp)
-            (root / "STATUS.md").write_text("anything\n",
+            _, owned_name, _ = self._names()
+            (root / owned_name).write_text("anything\n",
                                             encoding="utf-8")
             problems = self._check(root)
             self.assertTrue(
-                any(p.startswith("STATUS.md:") for p in problems),
+                any(p.startswith(owned_name + ":") for p in problems),
                 problems)
 
     def test_planted_md_outside_allowlist_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root, _ = self._tree(tmp)
-            (root / "NOTES.md").write_text("notes\n",
+            _, _, notes_name = self._names()
+            (root / notes_name).write_text("notes\n",
                                            encoding="utf-8")
             problems = self._check(root)
             self.assertTrue(
-                any(p.startswith("NOTES.md:") for p in problems),
+                any(p.startswith(notes_name + ":") for p in problems),
                 problems)
 
     def test_renamed_copy_fails_without_ext(self):
@@ -164,8 +179,10 @@ class TestReleaseCheckAndPins(unittest.TestCase):
         # Official invocations in uao-owned files use
         # `bash release-check.sh`, never `./release-check.sh`,
         # so they do not depend on the exec bit surviving.
+        root_name = sorted(
+            _load_inventory().ALLOWED_MD)[0]
         for rel in (".github/workflows/training.yml",
-                    "README.md"):
+                    root_name):
             path = ROOT / rel
             if not path.is_file():
                 continue

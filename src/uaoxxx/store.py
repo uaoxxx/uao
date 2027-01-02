@@ -51,7 +51,7 @@ by id only when changed, and the security snapshot itself is the
 small core registry state -- no full-history rewrite per request.
 
 SQLCipher is not available on the build machine, so
-encryption-at-rest is NOT claimed; see docs/GAPS.md.
+encryption-at-rest is NOT claimed; see uao-map:project/docs/GAPS.md.
 """
 from __future__ import annotations
 import contextlib
@@ -67,7 +67,7 @@ from dataclasses import asdict
 
 from .audit import AuditChain, AuditEntry, GENESIS, _entry_from_dict
 from .categories import canonical_json
-from .errors import AuditError, StateLockedError
+from .errors import AuditError, CapacityError, StateLockedError
 
 _BUSY_TIMEOUT_MS = 30_000
 
@@ -90,6 +90,14 @@ _BUSY_TIMEOUT_MS = 30_000
 NONCE_FRESHNESS_SECONDS = 300.0
 NONCE_RETENTION_SECONDS = 660.0
 NONCE_RETENTION_MARGIN_SECONDS = 60.0
+# Z-22: bounded growth without reopening H-01.  In-window
+# nonces are NEVER evicted by count; when a cap is reached,
+# consuming a NEW nonce is refused (fail closed) until rows
+# pass their own retain_until.  A replayed in-window nonce
+# therefore stays refused after any flood, and memory/disk
+# after N out-of-window requests is bounded by eviction.
+MAX_OUTCOME_NONCES = 100_000
+MAX_OUTCOME_NONCES_PER_SUBJECT = 20_000
 
 
 def _connect(path: str, read_only: bool = False) -> sqlite3.Connection:
@@ -654,7 +662,7 @@ class GatewayStateStore:
         between them consumes without executing -- fail-safe).
         Pre-R3 intent entries lack charge/idempotency detail: their
         fingerprints are still checked, their usage is a declared
-        migration limit (docs/AUDIT_REMEDIATION.md R3)."""
+        migration limit (uao-doc:project/docs/AUDIT_REMEDIATION.md R3)."""
         exp_fp: dict[str, str | None] = {}
         exp_usage: dict[str, dict] = {}
         exp_grant_nonces: set[str] = set()
@@ -832,6 +840,36 @@ class GatewayStateStore:
         with self._lock:
             try:
                 with _immediate_tx(self.conn):
+                    # Z-22 caps, checked inside the write
+                    # transaction: an existing nonce is a
+                    # replay (False); a new nonce at capacity
+                    # is refused, never by evicting an
+                    # in-window nonce (H-01).
+                    exists = self.conn.execute(
+                        "SELECT 1 FROM consumed_outcome_nonces "
+                        "WHERE nonce = ?", (nonce,)).fetchone()
+                    if exists is not None:
+                        return False
+                    total, mine = self.conn.execute(
+                        "SELECT COUNT(*), COALESCE(SUM("
+                        "subject = ?), 0) FROM "
+                        "consumed_outcome_nonces WHERE "
+                        "COALESCE(retain_until, "
+                        "consumed_at + ?) >= ?",
+                        (subject, NONCE_RETENTION_SECONDS,
+                         now)).fetchone()
+                    if mine >= MAX_OUTCOME_NONCES_PER_SUBJECT:
+                        raise CapacityError(
+                            "outcome nonce capacity for this "
+                            "subject reached; refusing new nonce "
+                            "fail-closed, in-window nonces are "
+                            "never evicted (Z-22/H-01)")
+                    if total >= MAX_OUTCOME_NONCES:
+                        raise CapacityError(
+                            "outcome nonce capacity reached; "
+                            "refusing new nonce fail-closed, "
+                            "in-window nonces are never evicted "
+                            "(Z-22/H-01)")
                     self.conn.execute(
                         "INSERT INTO consumed_outcome_nonces "
                         "VALUES (?, ?, ?, ?, ?)",

@@ -47,7 +47,7 @@ def delegation_signing_message(parent: Authority, child: Authority,
     budget/max_calls/expiry/revocation, usage counted per
     authority id); a single-use nonce would contradict
     max_calls>1.  That residual is declared, not hidden, in
-    docs/AUDIT_REMEDIATION.md sec.11."""
+    uao-doc:project/docs/AUDIT_REMEDIATION.md sec.11."""
     canon = canonical_json_legacy if legacy else canonical_json
     parent_fp = (parent.authority_fingerprint_legacy() if legacy
                  else parent.authority_fingerprint())

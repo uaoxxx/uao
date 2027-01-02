@@ -51,11 +51,11 @@ attestation, isolation level, egress destinations, timeouts,
 evidence protocol, contract UUIDs) are caller assertions covered
 by the signer's signature, not verified facts; a development-mode
 kernel's attestation is single-admin, not an M-of-N ceremony.
-M1 remains No-Go (docs/GATES.md); ``learning-record`` and
+M1 remains No-Go (uao-map:project/docs/GATES.md); ``learning-record`` and
 ``shell-mutation`` remain explicitly outside M1 with no exporter
-and no conformance claim (docs/V3_CONFLICTS.md).
+and no conformance claim (uao-map:project/docs/V3_CONFLICTS.md).
 
-Known lossy mappings, declared in ``docs/V3_CONFLICTS.md``:
+Known lossy mappings, declared in ``uao-map:project/docs/V3_CONFLICTS.md``:
 actor kinds machine/agent/service -> workload, institution/state
 -> organization_quorum; inbox stage proposed -> DISCOVERED,
 activated -> ACTIVE; delegation ``allowed_capabilities`` carries

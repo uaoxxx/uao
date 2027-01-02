@@ -52,6 +52,13 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOWED_MD = {
     "README.md",
+    "SECURITY.md",
+    # Round-19 merge (Z-04): Rust kernel code docs, uao-owned,
+    # named explicitly here per the allowlist rule above.
+    "rust/README.md",
+    "rust/PARITY.md",
+    "rust/MUTATIONS.md",
+    "rust/ci/README.md",
     "artifacts/hf/dataset/README.md",
     "artifacts/hf/model/README.md",
     "artifacts/stage3/stage3_dataset_parts/README.md",
@@ -89,7 +96,8 @@ def check(root=ROOT, files=None):
     with open(os.path.join(root, "ownership.json"),
               encoding="utf-8") as fh:
         entries = json.load(fh)["files"]
-    owned = {e["path"]: e["owner"] for e in entries}
+    owned = {e["path"]: e["owner"] for e in entries
+             if e["owner"] in ("uao-doc", "uao-map")}
     if files is None:
         files = tracked_files(root)
     # Content fingerprints (round 10): ownership
@@ -103,6 +111,8 @@ def check(root=ROOT, files=None):
     fingerprints = {}
     max_owned_size = 0
     for entry in entries:
+        if entry["owner"] == "uao":
+            continue
         fingerprints.setdefault(entry["sha256"],
                                 entry["path"])
         owner_file = os.path.join(
@@ -121,6 +131,36 @@ def check(root=ROOT, files=None):
     if not max_owned_size:
         max_owned_size = 10 * 1024 * 1024
     problems = []
+    # Z-10 coverage: ownership.json must be a complete,
+    # unambiguous census -- no duplicate paths, known owners,
+    # well-formed digests, and every uao-owned entry present
+    # with matching bytes; mirror-owned entries absent here.
+    seen_paths = set()
+    for entry in entries:
+        path = entry.get("path")
+        if path in seen_paths:
+            problems.append(f"ownership.json: duplicate {path}")
+        seen_paths.add(path)
+        if entry.get("owner") not in ("uao", "uao-doc", "uao-map"):
+            problems.append(
+                f"ownership.json: unknown owner for {path}")
+        digest = entry.get("sha256") or ""
+        if len(digest) != 64 or any(
+                c not in "0123456789abcdef" for c in digest):
+            problems.append(
+                f"ownership.json: malformed sha256 for {path}")
+        if entry.get("owner") == "uao":
+            own = os.path.join(root, entry.get("owner_path") or "")
+            if not os.path.isfile(own):
+                problems.append(
+                    f"{path}: uao-owned file missing")
+            else:
+                with open(own, "rb") as fh:
+                    if hashlib.sha256(fh.read()).hexdigest() \
+                            != digest:
+                        problems.append(
+                            f"{path}: uao-owned bytes differ "
+                            "from ownership.json sha256")
     ext_root = os.path.realpath(os.path.join(root, "ext"))
     for rel in files:
         # A tracked symlink into ext/ is a duplicate home

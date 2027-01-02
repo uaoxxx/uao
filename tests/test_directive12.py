@@ -921,7 +921,11 @@ class TestGatesT(unittest.TestCase):
         src = ""
         for path in sorted((ROOT / "src").rglob("*.py")):
             src += path.read_text(encoding="utf-8") + "\n"
-        for absent in ("predicate_ast", "Blue-Green", "ML-DSA",
+        # predicate_ast left this list in round 19 (ج-4, Z-05/Z-13):
+        # the typed Rule DSL is now implemented in learning.py and
+        # covered by tests/test_round19_learning_dsl_probe.py.  The
+        # remaining items are still declared absent (ج-7).
+        for absent in ("Blue-Green", "ML-DSA",
                        "Monotonic Ingress", "Crypto-Shredding"):
             assert_not_in(self, absent, src, absent)
         # DomainPack: definition + DEFAULT_DOMAINS entries only.

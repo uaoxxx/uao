@@ -61,8 +61,11 @@ class TestHistoricalDigestReproduction(unittest.TestCase):
     def test_no_false_irreproducibility_claim_in_artifacts(self):
         # The corrected claim may be quoted as wrong; it must not
         # be asserted. Signed manifests carry the measured value.
-        for rel in ("model/README.md", "dataset/README.md"):
-            text = open(os.path.join(HF, rel)).read()
+        import glob as _glob
+        cards = sorted(_glob.glob(os.path.join(HF, "*", "README*")))
+        self.assertEqual(len(cards), 2, cards)
+        for card in cards:
+            text = open(card).read()
             self.assertNotIn(
                 "attested to a set that cannot be reproduced", text)
             self.assertIn("DOES", text)

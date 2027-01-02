@@ -55,7 +55,7 @@ OPERATION_MIN_RISK: dict[str, str] = {
 # (R7-10, below), not by these keys; for other operations the
 # monetary keys below remain a pricing lower bound, and an
 # adapter whose parameters encode value under other names must
-# declare cost (declared residual, docs/GAPS.md).
+# declare cost (declared residual, uao-map:project/docs/GAPS.md).
 _COST_FLOOR_BY_RISK = {"R0": 1.0, "R1": 2.0, "R2": 5.0, "R3": 10.0}
 OPERATION_MIN_COST: dict[str, float] = {
     op: _COST_FLOOR_BY_RISK[risk]
@@ -372,7 +372,7 @@ def parameter_amount_cost(parameters) -> float | None:
 # (shell.OpenAIChatCompletionsAdapter).  This prices the
 # request, not the provider's invoice -- actual per-model
 # pricing remains operator configuration, declared in
-# docs/AUDIT_REMEDIATION.md sec.11.
+# uao-doc:project/docs/AUDIT_REMEDIATION.md sec.11.
 TOKEN_COST_UNIT = 0.01
 
 def parameter_token_cost(parameters) -> float | None:

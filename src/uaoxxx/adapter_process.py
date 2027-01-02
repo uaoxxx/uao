@@ -46,16 +46,18 @@ That channel does not exist for builtin adapters.  Operators who
 register custom adapters accept that residual, or wrap them as
 builtin configurations.
 
-Declared residual R7-11-RESIDUAL-SAME-UID-LOCAL-ACCESS at full
-size: the child runs as the same uid as the kernel.  Network
-namespaces and the seccomp deny list deny socket egress (IP and
-local socket services alike, measured zero bytes), but they are
-not a filesystem, process-execution or uid boundary: same-uid
-local filesystem objects and local services reachable through
-them are not isolated from adapter code, and neither are files
-the uid can read.  Closing that needs a separate uid / mount
-namespace / sandbox the operator provisions; it is not claimed
-here.
+Z-06 filesystem/uid barrier (sandbox.apply_filesystem_barrier,
+applied in the child before adapter code): uid drop when the
+kernel runs as root, user+mount+network namespaces masking the
+kernel's protected paths (state DB, anchor, anchor key), and
+Landlock read-only system/package access with no write and no
+execute anywhere -- so the child cannot write kernel state,
+cannot read the kernel key, and execve/os.system fail inside
+the barrier.  If neither mount masking nor Landlock can be
+applied, dispatch refuses.  Declared residual at full size:
+custom (fork) adapters still start from a copy of kernel
+memory (above), and read access to system/package files
+remains; neither is claimed closed here.
 
 Results cross back as length-prefixed JSON frames.  A child that
 crashes, hangs past the dispatch timeout, or answers garbage is
@@ -231,24 +233,36 @@ def _enter_netns() -> bool:
     return libc.unshare(_CLONE_NEWNET) == 0
 
 
-def apply_os_isolation() -> str:
-    """Apply OS network denial in this (child) process.
+def apply_os_isolation(protected_paths=()) -> str:
+    """Apply OS network + filesystem denial in this (child)
+    process (R7-11/R7-12, Z-06).
 
-    Returns the mechanism(s) in force.  Raises
-    _IsolationUnavailable when neither mechanism could be
-    applied -- the caller must then refuse to execute."""
-    netns = _enter_netns()
+    Order matters: the filesystem barrier enters the user /
+    mount / network namespaces and masks protected paths
+    (mount/unshare are seccomp-denied afterwards), then the
+    seccomp deny list is installed.  Returns the mechanisms
+    in force.  Raises _IsolationUnavailable when network
+    denial or the filesystem barrier cannot be applied --
+    the caller must then refuse to execute."""
+    from .sandbox import SandboxUnavailable, \
+        apply_filesystem_barrier
+    try:
+        fs_mode = apply_filesystem_barrier(protected_paths)
+    except SandboxUnavailable as e:
+        raise _IsolationUnavailable(str(e)) from e
+    netns = "netns" in fs_mode
+    if not netns:
+        netns = _enter_netns()
     seccomp = _install_seccomp()
-    if netns and seccomp:
-        return "netns+seccomp"
-    if netns:
-        return "netns"
+    if not netns and not seccomp:
+        raise _IsolationUnavailable(
+            "OS egress isolation unavailable: neither network "
+            "namespace nor seccomp could be applied; refusing "
+            "to execute adapter unisolated (R7-11/R7-12)")
+    parts = [fs_mode]
     if seccomp:
-        return "seccomp"
-    raise _IsolationUnavailable(
-        "OS egress isolation unavailable: neither network "
-        "namespace nor seccomp could be applied; refusing to "
-        "execute adapter unisolated (R7-11/R7-12)")
+        parts.append("seccomp")
+    return "+".join(parts)
 
 
 # --- frame protocol ---------------------------------------------------
@@ -455,12 +469,16 @@ def _worker_main() -> int:
         pass
     control = socket.socket(
         fileno=int(os.environ["UAOXXX_ADAPTER_CONTROL_FD"]))
+    first = _recv_frame(control, time.monotonic() + 30)
+    # Pre-import the shell before the Z-06 barrier drops the
+    # uid / restricts reads; adapter code itself runs after.
+    from . import shell as _shell  # noqa: F401
     try:
-        mode = apply_os_isolation()
+        mode = apply_os_isolation(
+            first.get("protected_paths") or ())
     except _IsolationUnavailable as e:
         _send_frame(control, {"type": "fatal", "detail": str(e)})
         return 3
-    first = _recv_frame(control, time.monotonic() + 30)
     adapter = _build_adapter(first["config"])
     _send_frame(control, {"type": "ready", "isolation": mode})
     while True:
@@ -563,10 +581,14 @@ def _raise_for_reply(reply: dict) -> dict:
 class _SpawnedWorker:
     """Persistent isolated worker for one builtin adapter config."""
 
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, protected_paths=()):
         self.config = config
-        self.fingerprint = json.dumps(config, sort_keys=True,
-                                      default=str)
+        self.protected_paths = [str(p) for p in protected_paths
+                                if p]
+        self.fingerprint = json.dumps(
+            {"config": config,
+             "protected_paths": self.protected_paths},
+            sort_keys=True, default=str)
         self.lock = threading.Lock()
         self.proc: subprocess.Popen | None = None
         self.control: socket.socket | None = None
@@ -610,8 +632,9 @@ class _SpawnedWorker:
                     pass
         threading.Thread(target=drain, daemon=True).start()
         try:
-            _send_frame(parent, {"type": "config",
-                                 "config": self.config})
+            _send_frame(parent, {
+                "type": "config", "config": self.config,
+                "protected_paths": self.protected_paths})
             frame = _recv_frame(parent, time.monotonic() + 30)
         except Exception as e:
             self._kill()
@@ -670,7 +693,7 @@ class _SpawnedWorker:
 
 
 def _fork_execute(adapter, effect: Effect, allowlist,
-                  timeout: float) -> dict:
+                  timeout: float, protected_paths=()) -> dict:
     """Custom adapter: forked child per dispatch, same OS
     isolation, inherited fds closed, standard channels
     redirected to /dev/null, environment reduced to
@@ -725,7 +748,7 @@ def _fork_execute(adapter, effect: Effect, allowlist,
                 if var not in ("PATH", "LANG", "LC_ALL", "TZ"):
                     del os.environ[var]
             try:
-                mode = apply_os_isolation()
+                mode = apply_os_isolation(protected_paths)
             except _IsolationUnavailable as e:
                 _send_frame(child, {"type": "result",
                                     "error": "unknown",
@@ -759,7 +782,8 @@ def _fork_execute(adapter, effect: Effect, allowlist,
 
 
 def execute_adapter_isolated(adapter, effect: Effect,
-                             allowlist) -> dict:
+                             allowlist,
+                             protected_paths=()) -> dict:
     """Execute one adapter dispatch outside the kernel process
     under OS network denial.  Raises AdapterRejectedError /
     UnknownOutcomeError / RuntimeError with the same meaning the
@@ -778,14 +802,19 @@ def execute_adapter_isolated(adapter, effect: Effect,
                 "custom adapter cannot be isolated on this "
                 "platform (no fork); refusing in-process "
                 "execution (R7-12), outcome unknown")
-        reply = _fork_execute(adapter, effect, allowlist, timeout)
+        reply = _fork_execute(adapter, effect, allowlist,
+                              timeout, protected_paths)
     else:
         worker = getattr(adapter, "_process_worker", None)
-        fingerprint = json.dumps(config, sort_keys=True, default=str)
+        fingerprint = json.dumps(
+            {"config": config,
+             "protected_paths": [str(p) for p in
+                                 protected_paths if p]},
+            sort_keys=True, default=str)
         if worker is None or worker.fingerprint != fingerprint:
             if worker is not None:
                 worker._kill()
-            worker = _SpawnedWorker(config)
+            worker = _SpawnedWorker(config, protected_paths)
             adapter._process_worker = worker
             # Worker dies with its adapter: a long-lived process
             # creating many kernels/adapters must not accumulate

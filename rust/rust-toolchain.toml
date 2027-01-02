@@ -1,0 +1,7 @@
+# Toolchain channel for CI and local builds. The exact rustc version
+# used is printed by CI beside the binary SHA-256; reproducibility is
+# proven there by building twice with the same toolchain and comparing
+# hashes, not claimed from this file alone.
+[toolchain]
+channel = "stable"
+components = ["clippy", "rustfmt", "llvm-tools-preview"]

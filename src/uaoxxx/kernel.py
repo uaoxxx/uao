@@ -165,7 +165,8 @@ from .categories import (Authority, Capability, Principal, canonical_json,
                          canonical_json_legacy,
                          normalize_identity_id, require_finite)
 from .crypto import verify_ed25519
-from .errors import AuditError, MutationError, ValidationError
+from .errors import (AuditError, CapacityError,
+                     MutationError, ValidationError)
 from .gateway import ToolGateway
 from .inbox import CapabilityInbox
 from .kernel_lock import (KERNEL_ABI, KERNEL_FILES, kernel_fingerprint,
@@ -304,7 +305,8 @@ def _resolve_identity_config(registrars, threshold, revoked_keys,
     explicit, declared in status, never the official default.
     Human ids and keys must be distinct."""
     revoked = {str(k).lower() for k in (revoked_keys or ())}
-    if mode not in (None, "development", "quorum"):
+    if mode not in (None, "development", "quorum",
+                    "production"):
         # Reviewer break (ed.5 recheck): an unknown mode was
         # silently ignored when valid registrars were present.
         raise ValidationError(f"unknown identity_mode {mode!r} (S-02)")
@@ -367,6 +369,20 @@ def _resolve_identity_config(registrars, threshold, revoked_keys,
         return "quorum", table, threshold, revoked
     if mode == "development":
         return "development", {}, None, revoked
+    if mode == "production":
+        # b-5: production refuses to boot without five
+        # distinct registrar humans and a threshold of three.
+        # The 5/3 floor is enforced above whenever registrars
+        # are configured; here none are, so boot refuses --
+        # production is locked by code until the owner names
+        # the five key holders, not by documentation.
+        raise ValidationError(
+            "production identity mode refuses to boot: five "
+            "distinct registrar humans with threshold 3 "
+            "(3-of-5) are not configured (b-5); configure "
+            "UAOXXX_IDENTITY_REGISTRARS_JSON + "
+            "UAOXXX_IDENTITY_THRESHOLD, or use explicit "
+            "development mode (1-of-1, labelled)")
     if mode == "quorum":
         return "quorum_unconfigured", {}, None, revoked
     if mode is None:
@@ -1454,6 +1470,14 @@ class Kernel:
         self.gateway.deployment_id_getter = lambda: self.deployment_id
         self.gateway.admin_principal_id = self.admin_principal_id
         self.gateway.read_only = read_only
+        # Z-06: paths the adapter child must never write or
+        # read (state DB, its anchor, the anchor key file).
+        self.gateway.protected_paths = tuple(
+            p for p in (state_path,
+                        (state_path + ".anchor.json")
+                        if state_path else None,
+                        getattr(self, "_anchor_key_file", None))
+            if p)
         # C-03: verified published weights, or declared rules mode.
         if model_dir is None:
             model_dir = os.environ.get("UAOXXX_MODEL_DIR") or None
@@ -1644,7 +1668,7 @@ class Kernel:
                     "-- for an intentional reinstall the owner "
                     "must explicitly delete the mark file "
                     f"{path!r} (recorded owner decision; see "
-                    "docs/AUDIT_REMEDIATION.md R5-2), otherwise "
+                    "uao-doc:project/docs/AUDIT_REMEDIATION.md R5-2), otherwise "
                     "restore the state from backup")
             raise AuditError(
                 f"audit chain length {len(chain.entries)} shorter "
@@ -2439,6 +2463,12 @@ class Kernel:
         for n in stale:
             del self._consumed_outcome_nonces[n]
             self._consumed_outcome_nonce_retain_until.pop(n, None)
+            subject_of = getattr(
+                self, "_outcome_nonce_subject_of", {})
+            owner = subject_of.pop(n, None)
+            counts = getattr(self, "_outcome_nonce_subjects", {})
+            if owner is not None and counts.get(owner, 0) > 0:
+                counts[owner] -= 1
         if self.state_store is not None and not self.read_only:
             try:
                 self.state_store.evict_outcome_nonces(instant)
@@ -2469,10 +2499,39 @@ class Kernel:
         refused after any number of intervening requests and
         after restart, for the message's whole validity.
         Raises ValidationError on replay (atomic store refusal)."""
-        self._prune_outcome_nonces()
+        # Prune every 64 consumes (eviction is hygiene; the
+        # caps bound memory regardless, and an aged nonce is
+        # evicted within 64 further consumes).
+        self._nonce_consume_count = getattr(
+            self, "_nonce_consume_count", 0) + 1
+        if self._nonce_consume_count % 64 == 0:
+            self._prune_outcome_nonces()
         if nonce in self._consumed_outcome_nonces:
             raise ValidationError(
                 "nonce already consumed (replay refused, H-01)")
+        # Z-22: bounded memory, never by evicting an in-window
+        # nonce.  At capacity a NEW nonce is refused fail-closed
+        # (the durable store enforces the same caps); a replay
+        # above stays refused after any flood (H-01).
+        from .store import (MAX_OUTCOME_NONCES,
+                            MAX_OUTCOME_NONCES_PER_SUBJECT)
+        if len(self._consumed_outcome_nonces) >= \
+                MAX_OUTCOME_NONCES:
+            raise CapacityError(
+                "outcome nonce capacity reached; refusing new "
+                "nonce fail-closed, in-window nonces are never "
+                "evicted (Z-22/H-01)")
+        subject_key = subject or "outcome"
+        if getattr(self, "_outcome_nonce_subject_of", None) is None:
+            self._outcome_nonce_subject_of = {}
+        if getattr(self, "_outcome_nonce_subjects", None) is None:
+            self._outcome_nonce_subjects = {}
+        if self._outcome_nonce_subjects.get(subject_key, 0) >= \
+                MAX_OUTCOME_NONCES_PER_SUBJECT:
+            raise CapacityError(
+                "outcome nonce capacity for this subject "
+                "reached; refusing new nonce fail-closed, "
+                "in-window nonces are never evicted (Z-22/H-01)")
         sig_hash = (hashlib.sha256(bytes.fromhex(signature_hex))
                     .hexdigest()
                     if signature_hex and all(
@@ -2494,6 +2553,9 @@ class Kernel:
         self._consumed_outcome_nonces[nonce] = now
         self._consumed_outcome_nonce_retain_until[nonce] = \
             retain_until
+        self._outcome_nonce_subjects[subject_key] = \
+            self._outcome_nonce_subjects.get(subject_key, 0) + 1
+        self._outcome_nonce_subject_of[nonce] = subject_key
 
     def persist_now(self) -> None:
         """Durable write of current state+chain (R6 M-03): audit

@@ -304,7 +304,9 @@ class TestPublishedArtifacts(unittest.TestCase):
         self.assertNotEqual(a[0]["id"], b[0]["id"])
 
     def test_readmes_corrected_proprietary_license(self):
-        with open(os.path.join(MODEL, "README.md")) as f:
+        import glob as _glob
+        with open(sorted(_glob.glob(os.path.join(
+                MODEL, "README*")))[0]) as f:
             model_readme = f.read()
         self.assertIn("**No `latest` is approved.**", model_readme)
         self.assertIn("no published ", model_readme)
@@ -315,7 +317,8 @@ class TestPublishedArtifacts(unittest.TestCase):
         self.assertIn("all rights reserved", model_readme)
         self.assertNotIn("Latest candidate: `candidate-0006`",
                          model_readme)
-        with open(os.path.join(DATASET, "README.md")) as f:
+        with open(sorted(_glob.glob(os.path.join(
+                DATASET, "README*")))[0]) as f:
             dataset_readme = f.read()
         self.assertIn("not cycle-4 data only", dataset_readme)
         self.assertIn("1200", dataset_readme)

@@ -51,9 +51,15 @@ from uaoxxx.store import GatewayStateStore
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from _docpaths import assert_in, assert_not_in, docpath, doc_text
 COMPANY = ContextPack("company", "company", ["company", "mock"],
                       ["echo", "read", "write", "pay", "execute"])
+
+
+
+def assert_in(case, needle, haystack, msg=None):
+    if needle not in haystack:
+        case.fail(msg or f"expected text not found: {needle!r} (haystack length {len(haystack)}, content not printed)")
+
 
 
 def sign_lock_with_temp_key(lock_path, lock):
@@ -864,67 +870,6 @@ class TestMediumLowItems(unittest.TestCase):
         result = SignedSubmitter(k).handle_request(forged)
         self.assertEqual(result["status"], "denied", result)
 
-    def test_m15_release_check_official_invocations(self):
-        # R4-3, explicit change of guard (not a silent weakening):
-        # the previous form required git index mode 100755, which
-        # the snapshot push used to publish this repo cannot
-        # preserve (published main carries 100644), so it failed on
-        # the published tree forever regardless of the code.  What
-        # actually protects operators is that every OFFICIAL
-        # invocation goes through `bash release-check.sh`, which
-        # needs no exec bit, and that the file is executable in a
-        # normal local checkout (git index 100755).  In a published
-        # snapshot (index 100644, or no .git at all) the bash-form
-        # requirement is the guard; locally the exec bit is checked
-        # too.  The updated workflow is NOT required here: a tree
-        # published without it must still pass its own tests, and
-        # CI content is verified by CI running, not by this test
-        # demanding files the push cannot deliver.
-        import re
-        script = os.path.join(ROOT, "release-check.sh")
-        self.assertTrue(os.path.isfile(script))
-        out = subprocess.run(
-            ["git", "ls-files", "-s", "release-check.sh"],
-            cwd=ROOT, capture_output=True, text=True)
-        mode = out.stdout.split()[0] \
-            if out.returncode == 0 and out.stdout.strip() else None
-        if mode == "100755":
-            self.assertTrue(
-                os.access(script, os.X_OK),
-                "release-check.sh is 100755 in the git index but "
-                "not executable in this checkout")
-        official = [os.path.join(ROOT, "README.md"),
-                    str(docpath("docs/OWNER_GITHUB_STEPS.md"))]
-        workflows = os.path.join(ROOT, ".github", "workflows")
-        if os.path.isdir(workflows):
-            official += [os.path.join(workflows, name)
-                         for name in sorted(os.listdir(workflows))
-                         if name.endswith((".yml", ".yaml"))]
-        direct = re.compile(r"(?<![\w/.-])\./release-check\.sh")
-        readme = ""
-        for path in official:
-            if not os.path.isfile(path):
-                continue
-            with open(path, encoding="utf-8") as f:
-                text = f.read()
-            if path.endswith("README.md"):
-                readme = text
-            # assertTrue, not assertIsNone: text may be a
-            # private owned doc and assertIsNone would
-            # print the match (doc content) on failure.
-            self.assertTrue(
-                direct.search(text) is None,
-                f"{os.path.relpath(path, ROOT)} invokes "
-                "./release-check.sh directly; official invocations "
-                "must use `bash release-check.sh` so the published "
-                "100644 snapshot works (R4-3)")
-        assert_in(self, "bash release-check.sh", readme,
-                      "README must document bash release-check.sh")
-        with open(os.path.join(ROOT, "requirements.txt"),
-                  encoding="utf-8") as req_f:
-            req = req_f.read()
-        self.assertRegex(req, r"(?m)^cryptography==\d",
-                         "cryptography must be pinned (L-10)")
 
     def test_m16_gateway_docstring_matches_steps(self):
         import uaoxxx.gateway as gw

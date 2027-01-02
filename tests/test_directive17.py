@@ -17,6 +17,7 @@ Local only: passing here never means CI green on this
 head, a gate Go, or a live mirror/HF measurement.
 M0-M8 remain No-Go.
 """
+import os
 import re
 import unittest
 from pathlib import Path
@@ -24,257 +25,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
 
 def read(rel):
-    return doc_text(rel)
+    return open(os.path.join(ROOT, rel), encoding="utf-8").read()
 
 
-def _load_checker():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "check_commit_references",
-        ROOT / "scripts/check_commit_references.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
-class TestY1AuditorMeasuredRows(unittest.TestCase):
-    """Y-1 (R17-01/R17-02): 9497901 counterpart-mapped
-    to f315714, 411b8c9 and f315714 ancestor-declared,
-    pinned in the checker to the auditor's measurement
-    on published main."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.ccr = _load_checker()
-
-    def synthetic(self, rows):
-        table = ("# map\n\n" + self.ccr.TABLE_START + "\n"
-                 + rows + "\n" + self.ccr.TABLE_END + "\n")
-        doc = ("`9497901` و`411b8c9` و`f315714`؛ "
-               "docs/COMMIT_MAP.md\n")
-        return {self.ccr.TABLE_DOC: table,
-                "README.md": doc}
-
-    GOOD_ROWS = (
-        "| `9497901` | counterpart-mapped | `f315714` | "
-        "خارج تاريخ main بهذا المعرّف وليس سلفًا لـmain؛ "
-        "مقابله على main بالرسالة نفسها |\n"
-        "| `411b8c9` | ancestor-declared | سلف main معلن "
-        "| سلف main بقياس المدقق |\n"
-        "| `f315714` | ancestor-declared | سلف main معلن "
-        "| سلف main بقياس المدقق؛ مقابله على main "
-        "بالرسالة نفسها |")
-
-    def test_tree_rows_and_counts(self):
-        problems, counts = self.ccr.check()
-        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
-        self.assertEqual(counts, {
-            "ancestor-declared": 22,
-            "counterpart-mapped": 2,
-            "marked-outside-history": 139,
-            "mentioned": 163,
-            "rows": 163})
-        rows, parse_problems = self.ccr.parse_table(
-            read("docs/COMMIT_MAP.md"))
-        self.assertTrue(parse_problems == [], f"{len(parse_problems)} problems (content not printed)")
-        self.assertTrue(rows["9497901"][0] == "counterpart-mapped", "9497901")
-        self.assertTrue(
-            rows["9497901"][1].strip("` ") == "f315714",
-            "9497901 counterpart")
-        assert_in(self, "خارج تاريخ main",
-                      rows["9497901"][2])
-        self.assertTrue(rows["411b8c9"][0] == "ancestor-declared", "411b8c9")
-        self.assertTrue(rows["f315714"][0] == "ancestor-declared", "f315714")
-        self.assertEqual(
-            self.ccr.AUDITOR_CORRECTIONS,
-            {"9497901": ("counterpart-mapped", "f315714",
-                         ("خارج تاريخ main بهذا المعرّف",
-                          "ليس سلفًا لـmain",
-                          "مقابله على main بالرسالة نفسها"),
-                         ("سلف مباشر", "سلف main معلن",
-                          "لكنه سلف", "هو سلف main",
-                          "سلف main فعلًا", "سلف main حقًا",
-                          "ينتمي إلى تاريخ main",
-                          "داخل تاريخ main",
-                          "سلف main بقياس المدقق",
-                          "ليس خارج تاريخ main",
-                          "is an ancestor of main")),
-             "411b8c9": ("ancestor-declared", None,
-                         ("سلف main بقياس المدقق",),
-                         ("ليس سلفًا", "غير سلف",
-                          "ليس سلف main",
-                          "خارج تاريخ main فعلًا",
-                          "خارج تاريخ main حقًا",
-                          "لا ينتمي إلى تاريخ main",
-                          "ليس في تاريخ main",
-                          "not an ancestor")),
-             "f315714": ("ancestor-declared", None,
-                         ("سلف main بقياس المدقق",
-                          "مقابله على main بالرسالة نفسها"),
-                         ("ليس سلفًا", "غير سلف",
-                          "ليس سلف main",
-                          "خارج تاريخ main بهذا المعرّف",
-                          "خارج تاريخ main فعلًا",
-                          "خارج تاريخ main حقًا",
-                          "لا ينتمي إلى تاريخ main",
-                          "ليس في تاريخ main",
-                          "not an ancestor"))})
-
-    def test_reverting_auditor_rows_fails(self):
-        # Fail-before shape: before Y-1 the checker was
-        # green with 9497901 ancestor-declared and
-        # 411b8c9 marked-outside-history.  Each revert
-        # below must now fail by name.
-        problems, _counts = self.ccr.check(
-            docs=self.synthetic(self.GOOD_ROWS))
-        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
-        reverts = (
-            ("9497901 ancestor again",
-             self.GOOD_ROWS.replace(
-                 "| `9497901` | counterpart-mapped | "
-                 "`f315714` |",
-                 "| `9497901` | ancestor-declared | "
-                 "سلف main معلن |"),
-             "9497901: auditor-measured correction"),
-            ("9497901 wrong counterpart",
-             self.GOOD_ROWS.replace(
-                 "| `9497901` | counterpart-mapped | "
-                 "`f315714` |",
-                 "| `9497901` | counterpart-mapped | "
-                 "`411b8c9` |"),
-             "9497901: auditor-measured correction"),
-            ("9497901 marked without counterpart",
-             self.GOOD_ROWS.replace(
-                 "| `9497901` | counterpart-mapped | "
-                 "`f315714` |",
-                 "| `9497901` | marked-outside-history | "
-                 "خارج تاريخ main |"),
-             "9497901: auditor-measured correction"),
-            ("411b8c9 marked again",
-             self.GOOD_ROWS.replace(
-                 "| `411b8c9` | ancestor-declared |",
-                 "| `411b8c9` | marked-outside-history |"),
-             "411b8c9: auditor-measured correction"),
-            ("f315714 marked",
-             self.GOOD_ROWS.replace(
-                 "| `f315714` | ancestor-declared |",
-                 "| `f315714` | marked-outside-history |"),
-             "f315714: auditor-measured correction"),
-            # Independent reviewer break: category kept,
-            # decisive reason rewritten to the opposite
-            # claim -- both passed before the reason pin.
-            ("411b8c9 reason negated, category kept",
-             self.GOOD_ROWS.replace(
-                 "| سلف main بقياس المدقق |\n"
-                 "| `f315714`",
-                 "| خارج تاريخ main وليس سلفًا |\n"
-                 "| `f315714`"),
-             "411b8c9: auditor-measured correction"),
-            ("9497901 reason direct ancestor, mark kept",
-             self.GOOD_ROWS.replace(
-                 "خارج تاريخ main بهذا المعرّف وليس "
-                 "سلفًا لـmain؛ مقابله على main "
-                 "بالرسالة نفسها",
-                 "سلف مباشر خارج تاريخ main بهذا "
-                 "المعرّف"),
-             "9497901: auditor-measured correction"),
-            ("f315714 reason negated, category kept",
-             self.GOOD_ROWS.replace(
-                 "| سلف main بقياس المدقق؛ مقابله على "
-                 "main بالرسالة نفسها |",
-                 "| ليس سلفًا |"),
-             "f315714: auditor-measured correction"),
-            ("f315714 row dropped",
-             "\n".join(
-                 line for line in
-                 self.GOOD_ROWS.splitlines()
-                 if "`f315714` | ancestor" not in line),
-             "f315714: auditor-measured correction"),
-            # Final recheck: required phrases kept, a
-            # contradicting sentence appended, or a
-            # required phrase negated by a prefixed
-            # negation word -- all passed before.
-            ("411b8c9 contradicting sentence appended",
-             self.GOOD_ROWS.replace(
-                 "| سلف main بقياس المدقق |\n"
-                 "| `f315714`",
-                 "| سلف main بقياس المدقق؛ لكنه في "
-                 "الحقيقة خارج تاريخ main فعلًا ولا "
-                 "ينتمي إلى تاريخ main |\n"
-                 "| `f315714`"),
-             "411b8c9: auditor-measured correction"),
-            ("411b8c9 required phrase negated",
-             self.GOOD_ROWS.replace(
-                 "| سلف main بقياس المدقق |\n"
-                 "| `f315714`",
-                 "| ليس سلف main بقياس المدقق |\n"
-                 "| `f315714`"),
-             "411b8c9: auditor-measured correction"),
-            ("9497901 contradicting sentence appended",
-             self.GOOD_ROWS.replace(
-                 "مقابله على main بالرسالة نفسها |",
-                 "مقابله على main بالرسالة نفسها؛ لكنه "
-                 "سلف main فعلًا وينتمي إلى تاريخ "
-                 "main |", 1),
-             "9497901: auditor-measured correction"),
-            ("9497901 required phrase negated",
-             self.GOOD_ROWS.replace(
-                 "خارج تاريخ main بهذا المعرّف",
-                 "ليس خارج تاريخ main بهذا المعرّف"),
-             "9497901: auditor-measured correction"),
-            ("f315714 contradicting sentence appended",
-             self.GOOD_ROWS.replace(
-                 "main بالرسالة نفسها |",
-                 "main بالرسالة نفسها؛ لكنه خارج تاريخ "
-                 "main فعلًا |"),
-             "f315714: auditor-measured correction"),
-            # These two rely on the negation-prefix
-            # mechanism alone (no forbidden phrase
-            # covers them).
-            ("9497901 required phrase negated with لا",
-             self.GOOD_ROWS.replace(
-                 "خارج تاريخ main بهذا المعرّف",
-                 "لا خارج تاريخ main بهذا المعرّف"),
-             "9497901: auditor-measured correction"),
-            ("f315714 counterpart phrase negated",
-             self.GOOD_ROWS.replace(
-                 "مقابله على main بالرسالة نفسها |",
-                 "ليس مقابله على main بالرسالة نفسها |"),
-             "f315714: auditor-measured correction"),
-            ("f315714 required phrase negated",
-             self.GOOD_ROWS.replace(
-                 "| سلف main بقياس المدقق؛ مقابله",
-                 "| ليس سلف main بقياس المدقق؛ مقابله"),
-             "f315714: auditor-measured correction"),
-        )
-        for name, rows, needle in reverts:
-            problems, _counts = self.ccr.check(
-                docs=self.synthetic(rows))
-            self.assertTrue(
-                any(needle in p for p in problems),
-                (name, problems))
 
 
-    def test_local_object_absence_claims_precise(self):
-        # Final recheck: f315714's object IS present
-        # locally; the false blanket absence claim must
-        # not return in the map, checker, or this test,
-        # and the precise statement must stand in the
-        # f315714 row.
-        commit_map = read("docs/COMMIT_MAP.md")
-        checker = read("scripts/check_commit_references.py")
-        for text in (commit_map, checker):
-            assert_not_in(self, "no published main objects",
-                             text)
-            assert_not_in(self, "لا كائنات منشورة", text)
-        rows, _problems = self.ccr.parse_table(commit_map)
-        assert_in(self, "كائنه موجود محليًا",
-                      rows["f315714"][2])
-        assert_in(self, "origin/main", rows["f315714"][2])
 
 ANNOUNCEMENT_FILES = (
     "README.md",
@@ -500,14 +260,6 @@ class TestY2CiAnnouncement(unittest.TestCase):
                         for p in problems),
                     (name, rel, problems))
 
-    def test_pr_description_block_ready(self):
-        audit = read("docs/AUDIT_REMEDIATION.md")
-        marker = "نص جاهز لوصف PR #12"
-        assert_in(self, marker, audit)
-        block = audit.split(marker, 1)[1]
-        assert_in(self, "```", block)
-        fenced = block.split("```", 2)[1]
-        self.assertTrue(pr_block_problems(fenced) == [], "PR block problems present (content not printed)")
 
     def test_hidden_announcement_in_pr_block_fails(self):
         full = ("يُحدَّث عند الدفع بموافقة المالك "
@@ -518,34 +270,7 @@ class TestY2CiAnnouncement(unittest.TestCase):
             self.assertTrue(problems, (name, problems))
 
 
-class TestY3Round17Classification(unittest.TestCase):
-    """Y-3: the round-17 section names Y-1..Y-5, S
-    items stay owner gates measured live, T-1..T-7
-    No-Go, and no affirmative completion claim is made
-    for the new local head (no CI on it yet)."""
 
-    def test_round17_table_and_classification(self):
-        try:
-            from test_directive14 import (
-                classification_violations)
-        except ImportError:
-            from tests.test_directive14 import (
-                classification_violations)
-        audit = read("docs/AUDIT_REMEDIATION.md")
-        section = audit.split("## توجيه المنفذ 17", 1)[1]
-        for item in ("Y-1", "Y-2", "Y-3", "Y-4", "Y-5"):
-            assert_in(self, f"| {item} ", section, item)
-        for item in ("S-1", "S-2", "S-5", "S-8"):
-            row = [ln for ln in section.splitlines()
-                   if ln.startswith(f"| {item} ")]
-            self.assertEqual(len(row), 1, item)
-            assert_in(self, "غير منجز حيًا", row[0], item)
-            assert_in(self, "مالك", row[0], item)
-        assert_in(self, "T-1..T-7", section)
-        assert_in(self, "**No-Go**", section)
-        assert_in(self, "M0–M8", section)
-        assert_in(self, "52893819211", section)
-        self.assertTrue(classification_violations(section) == [], "classification violations present (content not printed)")
 
 
 if __name__ == "__main__":

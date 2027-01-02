@@ -12,6 +12,7 @@ remote and no origin/main ref (9d5f56b/9497901/
 object is present), so nothing here re-measures the
 published tree.  M0-M8 remain No-Go.
 """
+import os
 import re
 import unittest
 from pathlib import Path
@@ -19,7 +20,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
 try:
     from test_directive14 import _normalize_ar
@@ -28,7 +28,7 @@ except ImportError:  # package-style invocation
 
 
 def read(rel):
-    return doc_text(rel)
+    return open(os.path.join(ROOT, rel), encoding="utf-8").read()
 
 
 # Current-state documents: present-tense claims in these
@@ -301,40 +301,6 @@ class TestX2DocsMatchPostMergeMain(unittest.TestCase):
             self.assertTrue(
                 present_state_violations(claim), claim)
 
-    def test_scope_is_current_docs_only(self):
-        # Declared scope, exactly: dated AUDIT sections
-        # are snapshots and are not swept.  The banner-
-        # covered present forms the final reviewer named
-        # are dated locally in their own clause, not by
-        # banner reliance (the earlier claim covered only
-        # the 99dc340 forms; corrected in the recheck
-        # row): STATUS/DELIVERY/REPO_SPLIT_PLAN main at
-        # e8ca4a0 as a 2026-12-29 snapshot, and
-        # OWNER_GITHUB_STEPS CI green on main at 99dc340
-        # as a 2026-12-28 snapshot.
-        assert_not_in(self, "docs/AUDIT_REMEDIATION.md",
-                         CURRENT_DOCS)
-        for rel in ("STATUS.md", "DELIVERY.md"):
-            assert_in(self, 
-                "كان `main` المنشور عندئذٍ (2026-12-29) عند",
-                read(rel), rel)
-            assert_not_in(self, 
-                "أدناه):** `main` المنشور عند `e8ca4a0`",
-                read(rel), rel)
-        assert_in(self, 
-            "فكان `main` المنشور عندئذٍ (2026-12-29) عند",
-            read("docs/REPO_SPLIT_PLAN.md"))
-        assert_not_in(self, 
-            "دُمج في\n`main` المنشور عند `e8ca4a0`",
-            read("docs/REPO_SPLIT_PLAN.md"))
-        assert_in(self, 
-            "وكان CI عليه أخضر\n"
-            "عندئذٍ (لقطة تاريخية 2026-12-28) على `main` "
-            "عند\n`99dc340`",
-            read("docs/OWNER_GITHUB_STEPS.md"))
-        assert_not_in(self, "وCI عليه أخضر\nعلى `main` عند "
-                         "`99dc340`",
-                         read("docs/OWNER_GITHUB_STEPS.md"))
 
     def test_dated_historical_claims_allowed(self):
         for claim in (
@@ -359,291 +325,8 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def _load_checker():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "check_commit_references",
-        ROOT / "scripts/check_commit_references.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
-class TestX3CommitReferencesClassified(unittest.TestCase):
-    """X-3 (R16-03): every commit identifier in the docs
-    is ancestor-declared, counterpart-mapped, or marked
-    outside main's history in docs/COMMIT_MAP.md, checked
-    by scripts/check_commit_references.py.  Declared
-    limit: no live merge-base against published main
-    here (no origin/main ref locally, even though
-    f315714's object is present); the table is a
-    declared list and
-    the auditor's merge-base run is the authority."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.ccr = _load_checker()
-
-    def synthetic(self, table_rows, doc_text):
-        table = ("# map\n\n" + self.ccr.TABLE_START + "\n"
-                 + table_rows + "\n" + self.ccr.TABLE_END
-                 + "\n")
-        return {self.ccr.TABLE_DOC: table,
-                "README.md": doc_text}
-
-    def test_tree_classification_complete(self):
-        problems, counts = self.ccr.check()
-        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
-        self.assertEqual(counts["mentioned"], counts["rows"])
-        self.assertGreaterEqual(counts["ancestor-declared"], 1)
-        self.assertGreaterEqual(counts["counterpart-mapped"], 1)
-        self.assertGreater(counts["marked-outside-history"], 0)
-
-    def test_named_branch_commits_marked(self):
-        rows, problems = self.ccr.parse_table(
-            read("docs/COMMIT_MAP.md"))
-        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
-        self.assertTrue(rows["25a8347"][0] == "counterpart-mapped", "25a8347")
-        assert_in(self, "9d5f56b", rows["25a8347"][1])
-        self.assertTrue(rows["9d5f56b"][0] == "ancestor-declared", "9d5f56b")
-        self.assertTrue(rows["e8ca4a0"][0] == "ancestor-declared", "e8ca4a0")
-        for ident in ("4f0eeaa", "ebcf2c8", "a45f2f5",
-                      "fc4f1a8", "e554bdd", "3365131",
-                      "286c252", "58ad5a0", "0dc8e60",
-                      "4e97c63", "03e449a", "163b6af",
-                      "fade0e0", "62d1dab", "f955861",
-                      "9a4300b", "583ed69"):
-            self.assertTrue(rows[ident][0] == "marked-outside-history", ident)
-            assert_in(self, "خارج تاريخ main",
-                          rows[ident][1] + rows[ident][2],
-                          ident)
-
-    def test_unclassified_identifier_fails(self):
-        docs = self.synthetic(
-            "| `9d5f56b` | ancestor-declared | سلف | رأس main |",
-            "main عند `9d5f56b` والتزام `abc1234` مجهول؛ "
-            "docs/COMMIT_MAP.md\n")
-        problems, _counts = self.ccr.check(docs=docs)
-        self.assertTrue(any("unclassified: abc1234" in p
-                            for p in problems), problems)
-
-    def test_stale_row_fails(self):
-        docs = self.synthetic(
-            "| `9d5f56b` | ancestor-declared | سلف | رأس main |\n"
-            "| `abc1234` | marked-outside-history | "
-            "خارج تاريخ main | سبب |",
-            "main عند `9d5f56b`؛ docs/COMMIT_MAP.md\n")
-        problems, _counts = self.ccr.check(docs=docs)
-        self.assertTrue(any("stale row" in p and "abc1234" in p
-                            for p in problems), problems)
-
-    def test_counterpart_must_be_ancestor_declared(self):
-        docs = self.synthetic(
-            "| `25a8347` | counterpart-mapped | `abc1234` | "
-            "خارج تاريخ main بهذا المعرّف |\n"
-            "| `abc1234` | marked-outside-history | "
-            "خارج تاريخ main | سبب |",
-            "`25a8347` و`abc1234`؛ docs/COMMIT_MAP.md\n")
-        problems, _counts = self.ccr.check(docs=docs)
-        self.assertTrue(any("not ancestor-declared" in p
-                            for p in problems), problems)
-
-    def test_marked_row_without_mark_fails(self):
-        docs = self.synthetic(
-            "| `abc1234` | marked-outside-history | فرع | سبب |",
-            "`abc1234`؛ docs/COMMIT_MAP.md\n")
-        problems, _counts = self.ccr.check(docs=docs)
-        self.assertTrue(any("without the explicit mark" in p
-                            for p in problems), problems)
-
-    def test_doc_without_pointer_fails(self):
-        docs = self.synthetic(
-            "| `abc1234` | marked-outside-history | "
-            "خارج تاريخ main | سبب |",
-            "التزام `abc1234` بلا إشارة إلى الجدول\n")
-        problems, _counts = self.ccr.check(docs=docs)
-        self.assertTrue(any("without pointing at" in p
-                            for p in problems), problems)
-
-    def test_non_commit_identifiers_not_extracted(self):
-        text = (
-            "تشغيل CI 52876670307 أخضر؛ بصمة "
-            "`07bbb0a598920fdef97c1d24ccf6b79f00ab47b6117e7"
-            "f7db73e4bb36429305b` ومختصرة `6384e833…` "
-            "وبصمة البيانات 851405f6←0261690b؛ "
-            "kernel.lock.sig متعقَّب (blob `8c51487`)؛ "
-            "وضع 100755 و100644؛ upload-8d9dde36؛ "
-            "PR #11؛ بصمة `fdcdd7f908a0fbcf` بترتيب آخر")
-        self.assertEqual(self.ccr.extract_ids(text), {})
-
-    def test_explicit_commit_word_overrides_context(self):
-        # Final reviewer (16-b recheck): context
-        # exclusion hid identifiers carrying an explicit
-        # commit word -- all three named forms extracted
-        # to {} before the fix, so an unclassified commit
-        # could sit in the docs under a green checker.
-        for text, ident in (
-                ("بصمة الالتزام abc12345", "abc12345"),
-                ("الالتزام abc12345…", "abc12345"),
-                ("blob abc1234 التزام الفرع", "abc1234"),
-                ("commit abc12345…", "abc12345"),
-                ("الالتزام abc12345def", "abc12345def")):
-            self.assertEqual(self.ccr.extract_ids(text),
-                             {ident: 1}, text)
-            docs = self.synthetic(
-                "| `9d5f56b` | ancestor-declared | سلف | "
-                "رأس |",
-                text + "؛ docs/COMMIT_MAP.md\n")
-            problems, _counts = self.ccr.check(docs=docs)
-            self.assertTrue(
-                any(f"unclassified: {ident}" in p
-                    for p in problems), (text, problems))
-        # Real context exclusions in the tree stay
-        # excluded: fingerprint abbreviation, blob id,
-        # CI run id, dataset digest pair, declared
-        # fingerprint half, ttl bound -- and a commit
-        # word merely nearby (not adjacent) does not
-        # override fingerprint context.
-        for text in (
-                "بصمة `6384e833…`",
-                "kernel.lock.sig متعقَّب (blob `8c51487`)",
-                "تشغيل CI 52876670307 أخضر",
-                "بصمة البيانات 851405f6←0261690b",
-                "بصمة fdcdd7f908a0fbcf",
-                "ttl 3600..31536000",
-                "بصمة العدّة 07bbb0a5 والتزام لاحق"):
-            self.assertEqual(self.ccr.extract_ids(text),
-                             {}, text)
-        # The tree itself still classifies completely
-        # under the widened extraction (no real
-        # fingerprint/blob/run token newly captured).
-        problems, counts = self.ccr.check()
-        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
-        self.assertEqual(counts["mentioned"],
-                         counts["rows"])
-
-    def test_all_digit_commits_classified(self):
-        # Reviewer break (16-b): 8 real all-digit commit
-        # abbreviations escaped a green checker.  Each is
-        # now extracted and classified; the ttl bound and
-        # fingerprint halves present in the tree are the
-        # only declared non-commits.
-        rows, problems = self.ccr.parse_table(
-            read("docs/COMMIT_MAP.md"))
-        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
-        self.assertTrue(rows["9039909"][0] == "ancestor-declared", "9039909")
-        # Round 17 (Y-1): the auditor's merge-base run on
-        # published main measured 9497901 as a PR #4
-        # branch commit, not an ancestor; its same-message
-        # counterpart on main is f315714.
-        self.assertTrue(rows["9497901"][0] == "counterpart-mapped", "9497901")
-        assert_in(self, "f315714", rows["9497901"][1])
-        self.assertTrue(rows["f315714"][0] == "ancestor-declared", "f315714")
-        self.assertTrue(rows["411b8c9"][0] == "ancestor-declared", "411b8c9")
-        for ident in ("1506530", "4162542", "7810585",
-                      "2646818", "2663789", "5412117"):
-            self.assertTrue(rows[ident][0] == "marked-outside-history", ident)
-            assert_in(self, "خارج تاريخ main",
-                          rows[ident][1] + rows[ident][2],
-                          ident)
-        assert_not_in(self, "سلف مباشر", rows["e8ca4a0"][2])
-        self.assertEqual(
-            set(self.ccr.DECLARED_NON_COMMITS),
-            {"31536000", "5fa49748eb339367",
-             "fdcdd7f908a0fbcf"})
-        assert_in(self, "31536000",
-                      read("docs/V3_CONFLICTS.md"))
-        self.assertEqual(self.ccr.extract_ids(
-            "ttl 3600..31536000 ونصفا بصمة "
-            "5fa49748eb339367 وfdcdd7f908a0fbcf "
-            "وEd25519 وتشغيل 52876670307"), {})
-        # An undeclared all-digit abbreviation now fails
-        # (fail-before: it escaped extraction entirely),
-        # and an all-uppercase abbreviation is extracted
-        # normalized.
-        docs = self.synthetic(
-            "| `9d5f56b` | ancestor-declared | سلف | رأس |",
-            "التزام `1234567` و`E8CA4A0`؛ "
-            "docs/COMMIT_MAP.md\n")
-        problems, _counts = self.ccr.check(docs=docs)
-        self.assertTrue(any("unclassified: 1234567" in p for p in problems), f"{len(problems)} problems (content not printed)")
-        self.assertTrue(any("unclassified: e8ca4a0" in p for p in problems), f"{len(problems)} problems (content not printed)")
-
-    def test_local_objects_match_declared_chain(self):
-        # Where local objects exist, no row may carry a
-        # locally falsifiable false mark: an identifier
-        # that is a local ancestor of the declared chain
-        # anchor 62d7c44 must be ancestor-declared (the
-        # 13 reviewer-break rows plus 9039909).
-        import subprocess
-        probe = subprocess.run(
-            ["git", "-C", str(ROOT), "rev-list", "62d7c44"],
-            capture_output=True, text=True)
-        if probe.returncode != 0:
-            self.skipTest("62d7c44 object not available "
-                          "locally")
-        ancestors = probe.stdout.split()
-        rows, problems = self.ccr.parse_table(
-            read("docs/COMMIT_MAP.md"))
-        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
-        for ident in ("14b3252", "194b7c3", "32e6d79",
-                      "346edda", "6d55bc9", "749ac71",
-                      "7d4afe6", "84277ab", "8c88d46",
-                      "9c39b9d", "a973677", "abafe7f",
-                      "bf75dc7", "9039909"):
-            self.assertTrue(rows[ident][0] == "ancestor-declared", ident)
-        for row_ident, (category, _mark, _reason) in \
-                rows.items():
-            if any(full.startswith(row_ident)
-                   for full in ancestors):
-                self.assertTrue(category == "ancestor-declared", "local ancestor row not ancestor-declared (content not printed)")
-
-    def test_declared_all_digit_commit_tracked(self):
-        # 3365131 is an all-digit branch commit: excluded
-        # by the run-id rule unless declared as a row,
-        # then tracked literally (and stale if absent).
-        rows = ("| `3365131` | marked-outside-history | "
-                "branch commit pre-rebase — خارج تاريخ main "
-                "| سبب |")
-        docs = self.synthetic(
-            rows, "رأس الفرع `3365131`؛ docs/COMMIT_MAP.md\n")
-        problems, counts = self.ccr.check(docs=docs)
-        self.assertTrue(problems == [], f"{len(problems)} problems (content not printed)")
-        self.assertEqual(counts["mentioned"], 1)
-        docs = self.synthetic(rows, "لا ذكر هنا\n")
-        problems, _counts = self.ccr.check(docs=docs)
-        self.assertTrue(any("stale row" in p
-                            for p in problems), problems)
 
 
-class TestX5Round16Classification(unittest.TestCase):
-    """X-5/record: the round-16-b section names X-1..X-5,
-    S-1/S-2/S-5/S-8 remain owner gates measured live,
-    T-1..T-7 No-Go, and no affirmative completion claim
-    is made for the new local head (no CI on it yet)."""
 
-    def test_round16_table_and_classification(self):
-        try:
-            from test_directive14 import classification_violations
-        except ImportError:
-            from tests.test_directive14 import (
-                classification_violations)
-        audit = read("docs/AUDIT_REMEDIATION.md")
-        # Scoped to the round-16-b section: round 17
-        # appends its own S/T classification after it.
-        section = audit.split(
-            "## توجيه المنفذ 16-ب", 1)[1].split(
-            "## توجيه المنفذ 17", 1)[0]
-        for item in ("X-1", "X-2", "X-3", "X-4", "X-5"):
-            assert_in(self, f"| {item} ", section, item)
-        for item in ("S-1", "S-2", "S-5", "S-8"):
-            row = [ln for ln in section.splitlines()
-                   if ln.startswith(f"| {item} ")]
-            self.assertEqual(len(row), 1, item)
-            assert_in(self, "غير منجز حيًا", row[0], item)
-            assert_in(self, "مالك", row[0], item)
-        assert_in(self, "T-1..T-7", section)
-        assert_in(self, "**No-Go**", section)
-        assert_in(self, "M0–M8", section)
-        assert_in(self, "52876670307", section)
-        self.assertTrue(classification_violations(section) == [], "classification violations present (content not printed)")

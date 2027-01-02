@@ -15,11 +15,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
+
+
+
+
+def assert_not_in(case, needle, haystack, msg=None):
+    if needle in haystack:
+        case.fail(msg or f"forbidden text found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 def read(rel):
-    return doc_text(rel)
+    return open(os.path.join(ROOT, rel), encoding="utf-8").read()
 
 
 
@@ -905,70 +911,11 @@ class TestOwnerPasteS6(unittest.TestCase):
                     continue_on_error_keys(text), [], text)
 
 
-class TestHfCardsS8(unittest.TestCase):
-    def test_cards_declare_stale_and_authoritative(self):
-        for rel in ("docs/mirror-kits/hf/model-card-addendum.md.txt",
-                    "docs/mirror-kits/hf/dataset-card-addendum.md.txt"):
-            text = read(rel)
-            assert_in(self, "متأخرة عن نسخة المستودع الموقّعة", text, rel)
-            assert_in(self, "dataset_digest.json", text, rel)
-            assert_in(self, "published_bundle_signature.json", text, rel)
-            assert_in(self, "signature_valid: false", text, rel)
-            assert_in(self, "verify_bundle", text, rel)
-            assert_in(self, "HF_TOKEN", text, rel)
-            assert_in(self, "قرار مالك", text, rel)
-            # Break 4 scope, updated X-2 (directive 16-b):
-            # the post-HF-02 verifier is on published main
-            # 9d5f56b after the PR #11 merge and fails on
-            # the HF copy; historically both copies passed
-            # on pre-merge main e8ca4a0 per audit __35;
-            # pasting/uploading is an owner decision.
-            assert_in(self, "متحقق ما بعد HF-02",
-                          " ".join(text.replace("> ", "").split()), rel)
-            assert_in(self, "9d5f56b", text, rel)
-            assert_in(self, "e8ca4a0", text, rel)
-            assert_in(self, "وكانت النسختان تمرّان على", text, rel)
-            assert_in(self, "بحسب تدقيق __35", text, rel)
-            assert_in(self, "لصق هذه البطاقة/الرفع قرار", text, rel)
-            assert_not_in(self, "غير المدموج بعد", text, rel)
-        status = read("STATUS.md")
-        assert_in(self, "S-8، HF-01/HF-02", status)
-        assert_in(self, "المعتمدة نسخة", status)
-        assert_in(self, "كان الفشل قبل الدمج صفة متحقق الفرع المحلي "
-                      "`audit-31-remediation` وحده",
-                      " ".join(status.split()))
-        assert_in(self, "المتحقق الآن على `main` المنشور "
-                      "`9d5f56b` بعد الدمج", status)
 
 
-class TestSigningAndCoverageS9(unittest.TestCase):
-    def test_unencrypted_default_declared(self):
-        security = read("SECURITY.md")
-        assert_in(self, "الافتراضي غير مشفَّر صراحة", security)
-        assert_in(self, "NoEncryption", security)
-        assert_in(self, "UAOXXX_TRAINING_KEY_PASSPHRASE", security)
 
 
 class TestGatesT(unittest.TestCase):
-    def test_t1_t7_all_no_go_with_defect_numbers(self):
-        gates = read("docs/GATES.md")
-        section = gates.split("T-1..T-7", 1)[1].split("## مقاييس", 1)[0]
-        for item in ("T-1", "T-2", "T-3", "T-4", "T-5", "T-6", "T-7"):
-            row = [ln for ln in section.splitlines()
-                   if ln.startswith(f"| {item} ")]
-            self.assertEqual(len(row), 1, item)
-            assert_in(self, "**No-Go**", row[0], item)
-        for defect in ("G-01", "G-02", "G-03", "G-08", "G-04",
-                       "G-05", "G-07", "G-09", "I-06", "I-08"):
-            assert_in(self, defect, section, defect)
-        assert_in(self, "السياقات 6 لا 10+", section)
-        assert_in(self, "غير مستخدم", section)  # DomainPack
-        for absent in ("predicate_ast", "Blue-Green", "ML-DSA",
-                       "Monotonic Ingress", "Crypto-Shredding"):
-            assert_in(self, absent, section, absent)
-        # No bypass method is published in the public tree.
-        assert_not_in(self, "ctypes.CDLL", section)
-        assert_not_in(self, "egress_probe", section)
 
     def test_absent_items_really_absent_and_domainpack_unused(self):
         src = ""
@@ -984,181 +931,12 @@ class TestGatesT(unittest.TestCase):
             for ln in uses), uses)
 
 
-class TestVerifyBundleScopeRound2(unittest.TestCase):
-    """Re-review round 2 item 2, updated X-2 (directive
-    16-b): every present-tense verify_bundle pass/fail
-    claim about HF carries its scope -- the post-HF-02
-    verifier, on published main 9d5f56b after the PR #11
-    merge, fails; historically both copies passed on
-    pre-merge main e8ca4a0 per audit __35.  The sweep
-    covers the current-state documents; dated historical
-    rounds in AUDIT_REMEDIATION are snapshots scoped by
-    their section, so only its P11-05 row is pinned
-    here."""
-
-    CURRENT = ("STATUS.md", "README.md", "DELIVERY.md",
-               "METRICS.md", "docs/GATES.md", "docs/GAPS.md",
-               "docs/mirror-kits/hf/model-card-addendum.md.txt",
-               "docs/mirror-kits/hf/dataset-card-addendum.md.txt")
-    CLAIM = re.compile(
-        r"passed: False|يفشل في `verify_bundle`|"
-        r"تمرّ `?verify_bundle|كلتاهما تمرّ")
-
-    def test_hf_verify_claims_carry_scope(self):
-        for rel in self.CURRENT:
-            text = " ".join(read(rel).split())
-            for m in self.CLAIM.finditer(text):
-                window = text[max(0, m.start() - 700):
-                              m.end() + 700]
-                assert_in(self, "9d5f56b", window,
-                              f"{rel}: offset {m.start()}, "
-                              f"content not printed")
-                assert_in(self, "e8ca4a0", window,
-                              f"{rel}: offset {m.start()}, "
-                              f"content not printed")
-                assert_in(self, "__35", window,
-                              f"{rel}: offset {m.start()}, "
-                              f"content not printed")
-        # The three spots the re-review named, pinned
-        # directly so a window coincidence cannot pass.
-        gates = " ".join(read("docs/GATES.md").split())
-        assert_in(self, "يفشل في `verify_bundle` بمتحقق ما بعد "
-                      "إصلاح HF-02", gates)
-        gaps = " ".join(read("docs/GAPS.md").split())
-        assert_in(self, "بمتحقق ما بعد HF-02 تفشل نسخة HF في "
-                      "`verify_bundle`", gaps)
-        assert_not_in(self, "كلتاهما تمرّ verify_bundle", gaps)
-        audit = read("docs/AUDIT_REMEDIATION.md")
-        row = [ln for ln in audit.splitlines()
-               if ln.startswith("| P11-05 ")][0]
-        assert_in(self, "بصيغة الفرع المحلي بعد HF-02", row)
-        assert_in(self, "e8ca4a0", row)
-        assert_in(self, "__35", row)
 
 
-class TestCoverageScopeRound2(unittest.TestCase):
-    """Coverage scope: docnum coverage markers are
-    computed in CI from its own coverage run
-    (--coverage-json) on the current tree (S-FINAL round
-    3) and must say so beside the marker; the ~80%/TOTAL
-    gate-floor figures and the GATES saved measurement
-    remain the 2026-12-29 measurement on 756 tests / CI
-    total on published c04a5b7.  Historical round
-    snapshots in AUDIT_REMEDIATION carry their own
-    section scope and are not swept here."""
-
-    DOCS = ("STATUS.md", "README.md", "DELIVERY.md",
-            "METRICS.md", "docs/GATES.md",
-            "docs/TEST_PROGRAM.md",
-            "docs/OWNER_GITHUB_STEPS.md",
-            "docs/AUDIT_REMEDIATION.md")
-
-    def test_coverage_figures_carry_scope(self):
-        for rel in self.DOCS:
-            text = " ".join(read(rel).split())
-            for m in re.finditer(r"docnum:coverage_pct", text):
-                window = text[m.start():m.end() + 400]
-                assert_in(self, "--coverage-json", window, rel)
-                assert_in(self, "الشجرة الحالية", window, rel)
-            for m in re.finditer(r"~80%|TOTAL ‏80%", text):
-                window = text[max(0, m.start() - 400):
-                              m.end() + 400]
-                self.assertTrue(
-                    "c04a5b7" in window
-                    or "2026-12-29" in window,
-                    f"{rel}: coverage figure without scope "
-                    f"at offset {m.start()} (window length "
-                    f"{len(window)}, content not printed)")
-            # Final re-review: the GATES saved-measurement
-            # figures are not docnum markers and carry no
-            # ~, so the sweeps above never saw them; the
-            # old guard passed with their scope stripped
-            # (probed).  Both spellings require the
-            # 2026-12-29-on-756 scope in their vicinity.
-            for m in re.finditer(
-                    r"الإجمالي 80% \(8356/10443\)"
-                    r"|دون المقاس 80(?!\d)", text):
-                window = text[max(0, m.start() - 400):
-                              m.end() + 400]
-                assert_in(self, "2026-12-29", window,
-                          f"{rel}: offset {m.start()}")
-                assert_in(self, "756", window,
-                          f"{rel}: offset {m.start()}")
-        metrics = " ".join(read("METRICS.md").split())
-        assert_in(self, "يُحسب في CI من تشغيل التغطية نفسه "
-                      "(--coverage-json) على الشجرة الحالية",
-                      metrics)
-        # Pin the two GATES spellings directly so the
-        # sweep cannot silently stop matching them.
-        gates = " ".join(read("docs/GATES.md").split())
-        assert_in(self, "الإجمالي 80% (8356/10443)", gates)
-        assert_in(self, "دون المقاس 80 بعشر نقاط", gates)
-        assert_in(self, "قياس 2026-12-29 على 756 اختبارًا",
-                      gates)
 
 
-class TestReviewerBreakDocs(unittest.TestCase):
-    def test_directive12_section_wording_and_commit_note(self):
-        # Break 2: the section opening must not use the
-        # treated-locally wording about an unpushed head
-        # with no CI; the old commit message is documented,
-        # not rewritten.
-        audit = read("docs/AUDIT_REMEDIATION.md")
-        section = audit.split("## توجيه المنفذ 12", 1)[1]
-        opening = section.split("كسور المراجع", 1)[0]
-        assert_in(self, 
-            "نُفذ محليًا، غير مدفوع، بلا CI، "
-            "بانتظار تحقق مستقل", opening)
-        assert_not_in(self, "عولج محليًا", opening)
-        assert_in(self, "2e51e09", section)
-        assert_in(self, "لا تُعاد كتابتها", section)
-        # Break 3: directive-12 kit lifecycle in the plan's
-        # closed deletion list, owner + condition each.
-        plan = read("docs/REPO_SPLIT_PLAN.md")
-        closed = plan.split("قائمة الحذف المغلقة", 1)[1] \
-            .split("## قرار مالك", 1)[0]
-        for item in ("docs/mirror-kits/",
-                     "scripts/mirror_reference.json",
-                     "tests/test_directive12.py"):
-            assert_in(self, item, closed, item)
-        assert_in(self, "يُحدَّث أو يُحذف في PR حذف", closed)
-        assert_in(self, "حتى لا يحمر", closed)
-        # Break 6: T-3 row carries audit __35 numbers on
-        # published main; coverage markers scoped to the
-        # CI coverage run on the current tree; skipped
-        # difference explained where the count is quoted.
-        gates = read("docs/GATES.md")
-        t3 = [ln for ln in gates.splitlines()
-              if ln.startswith("| T-3 ")][0]
-        for number in ("71.0", "20.147ms", "208.6",
-                       "54.598ms", "3294ms", "__35", "main"):
-            assert_in(self, number, t3, number)
-        for rel in ("STATUS.md", "DELIVERY.md"):
-            text = read(rel)
-            assert_in(self, "--coverage-json", text, rel)
-            assert_in(self, "على الشجرة الحالية", text, rel)
-            assert_in(self, "skipped=1", text, rel)
-            assert_in(self, "skipped=4", text, rel)
-            assert_in(self, 
-                "test_start_joinable_thread_spelling_"
-                "cut_under_guard", text, rel)
-        # Final re-review low note: the docnum markers in
-        # the 2026-12-26 AUDIT section are regenerated
-        # from the current tree, not that date's counts;
-        # the surrounding wording must say so and the old
-        # "current counts when this section was written"
-        # phrasing must not return.
-        audit = read("docs/AUDIT_REMEDIATION.md")
-        section = audit.split(
-            "## التدقيق الشامل — 2026-12-26", 1)[1] \
-            .split("### قرارات", 1)[0]
-        assert_in(self, "علامات docnum مولّدة من الشجرة الحالية",
-                      section)
-        assert_in(self, "لا أعداد تاريخ هذا القسم", section)
-        # (Row 10 quotes the old phrasing to name it; the
-        # absence claim is scoped to the dated section.)
-        assert_not_in(self, 
-            "الأعداد الحالية وقت كتابة هذا القسم", section)
+
+
 
 
 if __name__ == "__main__":

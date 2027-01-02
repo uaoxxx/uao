@@ -33,8 +33,17 @@ from uaoxxx.shell import Adapter, ContextPack, egress_guard
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from _docpaths import assert_in, assert_not_in, docpath, doc_text
 
+
+
+def assert_in(case, needle, haystack, msg=None):
+    if needle not in haystack:
+        case.fail(msg or f"expected text not found: {needle!r} (haystack length {len(haystack)}, content not printed)")
+
+
+def assert_not_in(case, needle, haystack, msg=None):
+    if needle in haystack:
+        case.fail(msg or f"forbidden text found: {needle!r} (haystack length {len(haystack)}, content not printed)")
 
 class _CountingServer:
     def __enter__(self):
@@ -534,41 +543,6 @@ class TestContractSemanticForgery(unittest.TestCase):
                         alice_key.public_key_hex)))
 
 
-class TestMeasurementsStage4(unittest.TestCase):
-    def test_cases_distinct_isolated_no_confidence_claim(self):
-        sys.path.insert(0, os.path.join(ROOT, "scripts"))
-        import measure_stage4 as ms
-        cases = ms.generate_cases()
-        self.assertEqual(len(cases), 10000)
-        distinct = {json.dumps(
-            {k: v for k, v in c.items()
-             if k not in ("case_id", "label", "category",
-                          "self_labelled_novel_"
-                          "no_reference_distribution")},
-            sort_keys=True) for c in cases}
-        self.assertEqual(len(distinct), 10000)
-        self.assertEqual(sum(c["label"] for c in cases), 4000)
-        novel = "self_labelled_novel_no_reference_distribution"
-        self.assertGreaterEqual(
-            sum(c[novel] for c in cases), 2000)
-        self.assertTrue(all("ood" not in c for c in cases))
-        # Isolation: every reject repairs to accept by one rule.
-        for c in cases:
-            if c["label"] == 0:
-                self.assertEqual(
-                    ms.oracle_label(ms.repair_case(c)), 1, c)
-        # Axes actually vary within a category.
-        low = [c for c in cases if c["category"] == "accept_low_risk"]
-        self.assertGreater(len({c["resource"] for c in low}), 1)
-        self.assertGreater(len({c["cost"] for c in low}), 100)
-        self.assertGreater(
-            len({tuple(c["authority_operations"]) for c in low}), 1)
-        # The wrong statistical-confidence note is gone.
-        with open(str(docpath("docs/GATES.md")),
-                  encoding="utf-8") as f:
-            gates = f.read()
-        assert_not_in(self, "قاعدة الثلاثة", gates)
-        assert_in(self, "لا ادعاء ثقة إحصائية", gates)
 
 
 class TestD3FeatureParity(unittest.TestCase):

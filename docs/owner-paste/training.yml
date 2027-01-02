@@ -1,0 +1,62 @@
+# CI only: this workflow does NOT train anything (L-21). Training
+# cycles ran manually outside CI; the file keeps its historical name
+# training.yml, the workflow itself is named ci.
+# L-22: actions are pinned by tag (@v4/@v5), NOT by full commit SHA.
+# Pinning by SHA is an owner step; no SHA is invented here.
+# R7-04: uao tests code only. No submodule fetch, no doc-number
+# step (moved to uao-doc CI), no verify_roadmap_v3 step (single
+# copy in uao-map, runs in uao-map CI; a tool pass never declares
+# M0 fulfilled -- M0 closes only by owner signature, R7-30).
+# A clean clone without ext/ must pass the full suite.
+name: ci
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt
+      - name: No duplication (ownership list)
+        run: python scripts/repo_split_inventory.py
+      - name: Verify pinned v3 contracts
+        run: PYTHONPATH=src:. python scripts/verify_roadmap.py
+      - name: Verify local weights manifest and bundle signature
+        run: PYTHONPATH=src:. python scripts/verify_local_artifacts.py
+      - name: Kernel lock key matches owner variable
+        env:
+          UAOXXX_PINNED_KERNEL_KEY_HEX: ${{ vars.KERNEL_LOCK_PUBKEY }}
+        run: |
+          test -n "$UAOXXX_PINNED_KERNEL_KEY_HEX"
+          PYTHONPATH=src python -c "import os,sys,uaoxxx.kernel_lock as k; sys.exit(0 if k.PINNED_KERNEL_LOCK_PUBLIC_KEY_HEX==os.environ['UAOXXX_PINNED_KERNEL_KEY_HEX'] else 1)"
+      - name: Release check (kernel.lock + demo + benchmark smoke)
+        env:
+          UAOXXX_PINNED_KERNEL_KEY_HEX: ${{ vars.KERNEL_LOCK_PUBKEY }}
+          RELEASE_CHECK_SKIP_UNIT_TESTS: "1"
+        run: bash release-check.sh
+      - name: Coverage (gated at 80%, R7-52)
+        run: |
+          PYTHONPATH=src:. python -m coverage run \
+            --source=src/uaoxxx,training -m unittest discover -s tests
+          python -m coverage report --fail-under=80

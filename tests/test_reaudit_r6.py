@@ -24,7 +24,13 @@ from uaoxxx.policy import OPERATION_MIN_COST
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from _docpaths import assert_in, assert_not_in, docpath, doc_text
+
+
+
+def assert_in(case, needle, haystack, msg=None):
+    if needle not in haystack:
+        case.fail(msg or f"expected text not found: {needle!r} (haystack length {len(haystack)}, content not printed)")
+
 
 
 def submit(k, alice, auth, key, e, adapter="mock"):
@@ -302,15 +308,6 @@ class TestGenesisDocsN08N15(ApiCase):
         self.assertEqual(code, 403)
         self.assertIsNone(k.admin_principal_id)
 
-    def test_genesis_variable_documented(self):
-        # README.md rewritten by S-FINAL 4.6; genesis variable is
-        # documented in the owned docs and infra compose file.
-        for rel in ("SECURITY.md", "DELIVERY.md",
-                    os.path.join("infra", "docker-compose.yml"),
-                    os.path.join("infra", "README.md")):
-            with open(docpath(rel)) as f:
-                assert_in(self, "UAOXXX_GENESIS_PUBLIC_KEY_HEX",
-                              f.read(), rel)
 
 
 class TestBundleFingerprintsN05N10N14(unittest.TestCase):
